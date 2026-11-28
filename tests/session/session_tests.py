@@ -413,8 +413,9 @@ def ptyxis(session, checks, out_dir):
 @test
 def ptyxis_quit(session, checks, out_dir):
     """Ctrl+Q, which configure-ptyxis.sh binds to the quit action of patches/ptyxis/quit-action.patch, asks first while
-    a program runs in a tab of another window, and cancelling changes nothing. Confirmed, Ptyxis quits, and its next
-    start restores both windows to their workspaces, also the one with the program."""
+    a program runs in a tab of another window, and cancelling changes nothing. Confirmed, Ptyxis quits, the program ends
+    with it, and its next start restores both windows to their workspaces, also the one with the program. Quitting a
+    Ptyxis started for a single command keeps the session saved before."""
     session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
     session.gsettings("org.gnome.Ptyxis.Shortcuts", "quit", "'<ctrl>q'")
     session.login()
@@ -454,6 +455,7 @@ def ptyxis_quit(session, checks, out_dir):
     session.press("q", "Alt_L")
     gone = wait_for(lambda: not session.windows(PTYXIS) and not processes_of("ptyxis"), 15)
     checks.check("confirmed, Ptyxis quits", bool(gone), str([window_summary(w) for w in session.windows(PTYXIS)]))
+    checks.check("the program ends with Ptyxis", bool(wait_for(lambda: not processes(r"^sleep 600$"), 10)))
 
     session.call("activateWorkspace", 3)
     session.call("clickDockIcon", PTYXIS)
@@ -461,8 +463,32 @@ def ptyxis_quit(session, checks, out_dir):
     after = wait_for(lambda: (lambda ws: ws if len(ws) == 3 else None)(session.windows(PTYXIS)), 15) or session.windows(PTYXIS)
     checks.check("the next start restores both windows to their workspaces, also the one with the program",
                  sorted(w["workspace"] for w in after) == [1, 2, 3], str([window_summary(w) for w in after]))
+
+    # Quitting saves these three windows. A Ptyxis started for a single command, as a desktop file with Terminal=true
+    # starts it, has not restored the saved session, and quitting it leaves the session as it is.
+    time.sleep(5)
+    session.press("q", "Control_L")
+    checks.check("Ctrl+Q without a running program quits at once",
+                 bool(wait_for(lambda: not session.windows(PTYXIS) and not processes_of("ptyxis"), 15)))
+    session.call("activateWorkspace", 4)
+    session.call("spawnCommandLine", "ptyxis -x 'sleep 300'")
+    command = shown_window(session, PTYXIS, lambda w: w["workspace"] == 4, 30)
+    checks.check("a window opens for the command, and nothing is restored",
+                 bool(command) and len(session.windows(PTYXIS)) == 1, str([window_summary(w) for w in session.windows(PTYXIS)]))
+    time.sleep(2)
+    session.press("q", "Control_L")
+    time.sleep(2)
+    session.press("q", "Alt_L")
+    checks.check("Ctrl+Q there asks about the command, and confirmed, Ptyxis quits",
+                 bool(wait_for(lambda: not session.windows(PTYXIS) and not processes_of("ptyxis"), 15)))
+    session.call("activateWorkspace", 5)
+    session.call("clickDockIcon", PTYXIS)
+    shown_window(session, PTYXIS, lambda w: w["workspace"] == 5, 30)
+    kept = wait_for(lambda: (lambda ws: ws if len(ws) == 4 else None)(session.windows(PTYXIS)), 15) or session.windows(PTYXIS)
+    checks.check("the next start still restores the three windows saved before the command",
+                 sorted(w["workspace"] for w in kept) == [1, 2, 3, 5], str([window_summary(w) for w in kept]))
     session.logout()
-    return {"after": after}
+    return {"after": after, "kept": kept}
 
 
 # For each Ptyxis window, its workspace, whether a workspace thumbnail of the overview shows it, and the size of its actor,

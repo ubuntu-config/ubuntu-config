@@ -209,7 +209,7 @@ and V-Shell has closed the dialog it opens meanwhile:
                   have no icon. Its own menu bar toolbar stays collapsed after two taps of Alt, which open and close the
                   menu of the application's name, and after a menu which the top bar opens, in the main window and in a
                   message window opened from a file, and View > Toolbars does not list the menu bar. GNOME Shell finds
-                  the quit action of quit-action.patch, and Quit in the menu of the application's name quits
+                  the quit action of quit-action.patch, and Quit in the menu of the application's name then quits
                   Thunderbird with both windows. The test reads the state of the windows with Marionette.
   global-menu-reenable
                   Disabling the extension makes global-menu-registrar give up its name and removes Signal's menu from

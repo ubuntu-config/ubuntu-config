@@ -68,8 +68,9 @@ quit-action.patch
     and RefPtr cannot hold a GDBusConnection: Thunderbird exports the action "quit" on the session bus, which every
     toplevel window and dialog announces on Wayland, so that Quit in GNOME Shell's dash and app grid, in Ubuntu Dock and
     in the menu of the application's name of the global menu quits Thunderbird as a whole, and not by closing its
-    windows one by one. The session test global-menu-thunderbird checks that GNOME Shell finds the action, and that Quit
-    in the menu of the application's name ends Thunderbird with its main window and a message window open. Drop the
+    windows one by one. The session test global-menu-thunderbird checks that GNOME Shell finds the action, which fails
+    without the patch, and that Quit in the menu of the application's name then ends Thunderbird with its main window and
+    a message window open. Drop the
     patch together with its Firefox counterpart.
 
 build-id-from-changelog.patch (debian-series)

@@ -1,11 +1,12 @@
 Description: Add a quit action, which quits with every window kept for the next start, and a shortcut for it.
  Ptyxis exports no "quit" action, so Quit in GNOME Shell's dash, app grid and Ubuntu Dock closed its windows one by one,
- and with save-session-on-change.patch each closed window left the session, so the next start restored none of them.
- The action app.quit now saves the session with every window and quits, and GNOME Shell activates it for Quit. When
- programs run in any tab, it first asks once in a dialog which lists them all. Closing a window ends the programs of
- its tabs first, after which the tabs leave the session. A confirmed quit does not, so that the tabs stay in the
- session, and the programs end when Ptyxis ends. The new shortcut "quit" activates the action. It is unbound by
- default, and the preferences list it next to Close Window.
+ and with save-session-on-change.patch each closed window left the session, so the next start restored none of them. The
+ action app.quit now saves the session with every window and quits, and GNOME Shell activates it for Quit. When programs
+ run in any tab, it first asks once in a dialog which lists them all. Closing a window ends the programs of its tabs
+ first, after which the tabs leave the session. A confirmed quit does not, so that the tabs stay in the session, and the
+ programs end when Ptyxis ends. The quit leaves the saved session as it is under the conditions which a queued save of
+ save-session-on-change.patch has, as when Ptyxis was started for a single command before it restored the session. The
+ new shortcut "quit" activates the action. It is unbound by default, and the preferences list it next to Close Window.
 Author: Mitar
 Forwarded: not-needed
 Last-Update: 2026-11-28
@@ -39,7 +40,7 @@ Last-Update: 2026-11-28
  };
  
  G_DEFINE_FINAL_TYPE (PtyxisApplication, ptyxis_application, ADW_TYPE_APPLICATION)
-@@ -2794,3 +2800,89 @@
+@@ -2794,3 +2800,98 @@
  
    ptyxis_make_default ();
  }
@@ -53,7 +54,16 @@ Last-Update: 2026-11-28
 +{
 +  g_assert (PTYXIS_IS_APPLICATION (self));
 +
-+  ptyxis_application_save_session (self);
++  /* The saved session stays as it is under the same conditions as for a
++   * queued save: in a standalone instance, while the saved session is still to
++   * be restored, as when Ptyxis was started for a single command, and when no
++   * window is left whose tabs are saved.
++   */
++  if (!is_standalone (self) &&
++      may_replace_saved_session (self) &&
++      has_session_window (self))
++    ptyxis_application_save_session (self);
++
 +  g_application_quit (G_APPLICATION (self));
 +}
 +
