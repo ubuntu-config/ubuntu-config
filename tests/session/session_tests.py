@@ -2808,6 +2808,96 @@ def dock_quit_firefox(session, checks, out_dir):
 
 
 @test
+def global_menu_quit_firefox_warning(session, checks, out_dir):
+    """With "Confirm before closing multiple tabs" of Firefox's settings, browser.tabs.warnOnClose, Quit in the menu of
+    Firefox's name first shows Firefox's warning about closing its windows, which the quit action of
+    patches/firefox/quit-action.patch lets Firefox show. Cancelling the warning with Escape keeps Firefox running with all
+    its windows, and confirming it with Return quits Firefox so that its next start restores them."""
+    process = r"^/usr/lib/firefox/firefox( |$)"
+    pages = pathlib.Path.home() / "pages"
+    write_pages(pages, ["page-1", "page-2"])
+    server = serve(pages)
+    try:
+        return quit_firefox_warning(session, checks, process)
+    finally:
+        server.terminate()
+
+
+def quit_firefox_warning(session, checks, process):
+    """The steps of global_menu_quit_firefox_warning, while its web server runs."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{FIREFOX}']")
+    install_global_menu(session)
+    session.login()
+
+    def quit_item():
+        count = len(session.windows(FIREFOX))
+        return "Quit" if count == 1 else f"Quit {count} Windows"
+
+    def gone():
+        return wait_for(lambda: not session.windows(FIREFOX) and not processes(process), 30)
+
+    # The first start creates the profile, which then receives the preference.
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", FIREFOX)
+    shown_window(session, FIREFOX, lambda w: True, 60)
+    time.sleep(5)
+    click_path(session, ["Firefox", quit_item()])
+    checks.check("with one tab, Quit quits at once", bool(gone()))
+    home = pathlib.Path.home()
+    profiles = [p.parent for p in [*home.glob(".config/mozilla/firefox/*/prefs.js"), *home.glob(".mozilla/firefox/*/prefs.js")]]
+    checks.check("Firefox created a profile", bool(profiles), str(profiles))
+    for profile in profiles:
+        (profile / "user.js").write_text('user_pref("browser.tabs.warnOnClose", true);\n')
+
+    # The start restores the window of the first start and opens a new one for the launch, two tabs in all.
+    session.call("clickDockIcon", FIREFOX)
+    before = wait_for(lambda: (lambda ws: ws if len(ws) >= 2 else None)(session.windows(FIREFOX)), 60) or []
+    checks.check("the next start opens two windows", len(before) == 2, str([window_summary(w) for w in before]))
+    if len(before) != 2:
+        return {"before": before}
+    for window, page in zip(before, ["page-1", "page-2"]):
+        session.call("activateWindow", window["id"])
+        time.sleep(1)
+        session.press("l", "Control_L")
+        time.sleep(0.5)
+        session.type_text(f"localhost:{WEB_PORT}/{page}.html\n")
+        wait_for(lambda: find(session.windows(FIREFOX), titled(page)), 30)
+    # Firefox saves its session within a few seconds of a change.
+    time.sleep(5)
+    before = session.windows(FIREFOX)
+
+    click_path(session, ["Firefox", quit_item()])
+    time.sleep(3)
+    checks.check("Quit shows the warning, and Firefox keeps running with all its windows",
+                 len(session.windows(FIREFOX)) == len(before) and bool(processes(process)),
+                 str([window_summary(w) for w in session.windows(FIREFOX)]))
+    session.press("Escape")
+    time.sleep(3)
+    checks.check("cancelling the warning keeps Firefox running with all its windows",
+                 len(session.windows(FIREFOX)) == len(before) and bool(processes(process)),
+                 str([window_summary(w) for w in session.windows(FIREFOX)]))
+
+    click_path(session, ["Firefox", quit_item()])
+    time.sleep(3)
+    session.press("Return")
+    checks.check("confirming the warning quits Firefox", bool(gone()),
+                 str([window_summary(w) for w in session.windows(FIREFOX)]))
+    checks.check("the session is saved for the next start", firefox_session_saved())
+
+    session.call("activateWorkspace", 3)
+    session.call("clickDockIcon", FIREFOX)
+    after = wait_for(lambda: (lambda ws: ws if len(ws) > len(before) else None)(session.windows(FIREFOX)), 60) or \
+        session.windows(FIREFOX)
+    time.sleep(5)
+    after = session.windows(FIREFOX)
+    for page in ("page-1", "page-2"):
+        checks.check(f"the next start restores the window with {page}", bool(find(after, titled(page))),
+                     str([window_summary(w) for w in after]))
+    session.logout()
+    return {"before": before, "after": after}
+
+
+@test
 def dock_quit_isolated(session, checks, out_dir):
     """With the windows of other workspaces hidden from Ubuntu Dock, which the configured desktop sets, Quit in the menu
     of Ptyxis's icon in the dock closes only the windows of the current workspace while Ptyxis has windows on another

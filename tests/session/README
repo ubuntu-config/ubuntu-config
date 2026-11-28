@@ -236,6 +236,11 @@ and V-Shell has closed the dialog it opens meanwhile:
                   menu of the application's name quits Firefox, and its next start restores every window to its
                   workspace. GNOME Shell activates the quit action of patches/firefox/ for it. Closing the windows one
                   by one instead makes Firefox restore at most 5 of them.
+  global-menu-quit-firefox-warning
+                  With "Confirm before closing multiple tabs" of Firefox's settings, browser.tabs.warnOnClose, and two
+                  windows with a page each, Quit in the menu of the application's name shows Firefox's warning about
+                  closing the windows. Escape cancels it, and Firefox keeps running with both windows. Return confirms
+                  it, Firefox quits, and its next start restores both windows.
 
 The tests text-editor, ptyxis and firefox also check that no restored window demands attention. The test chromium
 only records such windows in its result.json: Chromium asks mutter to activate every window it restores, without an

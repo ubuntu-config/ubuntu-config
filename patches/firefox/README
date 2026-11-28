@@ -233,7 +233,9 @@ quit-action.patch
 
     The session tests global-menu-quit-firefox and dock-quit-firefox check that GNOME Shell finds the action and that
     Quit of 7 windows, each on its own workspace, from the global menu and from the dock, quits Firefox so that its next
-    start restores all 7. Without the patch, the next start restores 5 of them. Mozilla bug 1827994 asks for such an
+    start restores all 7. Without the patch, the next start restores 5 of them. global-menu-quit-firefox-warning checks,
+    with "Confirm before closing multiple tabs" on, that Quit shows Firefox's warning, that cancelling it keeps Firefox
+    running with its windows, and that confirming it quits. Mozilla bug 1827994 asks for such an
     action; the patch is not proposed there. After a version bump, check that nsWindow::RefreshWindowClass still runs
     when a toplevel window is shown.
 
