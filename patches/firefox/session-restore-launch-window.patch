@@ -6,11 +6,12 @@ Description: Keep the window opened for a launch as it was opened and restore th
  opens external links in a new window, as they do while Firefox runs. A launch without a URL opens no new window
  either, unlike a launch while Firefox runs.
  .
- The window opened for the launch now keeps its page, the URL or the start page, every saved window is
- restored into a new window, and the window opened for the launch is the one focused afterwards. With a URL this
- follows where external links open. Without one it holds for every start by the user, also a recovery after a
- crash, but not for a restart by Firefox itself (browser.sessionstore.resume_session_once), such as after an
- update, which reopens the windows as they were.
+ The window opened for the launch now keeps its page, the URL or the start page, every saved window is restored into a
+ new window, and the window opened for the launch is the one focused afterwards. Firefox leaves the start page of that
+ window to session restore (gBrowserInit.uriToLoadPromise), so the session store loads it there. With a URL this
+ follows where external links open. Without one it holds for every start by the user, also a recovery after a crash,
+ but not for a restart by Firefox itself (browser.sessionstore.resume_session_once), such as after an update, which
+ reopens the windows as they were.
  .
  On Wayland every window opened during startup session restore waits hidden until it is restored, and a window
  which is not restored is shown when session restore finishes (wayland-session-restore-show-waiting-windows.patch).
@@ -23,7 +24,7 @@ Description: Keep the window opened for a launch as it was opened and restore th
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2090730
 Forwarded: no
-Last-Update: 2026-11-23
+Last-Update: 2026-11-28
 diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/components/sessionstore/SessionStore.sys.mjs
 --- a/browser/components/sessionstore/SessionStore.sys.mjs
 +++ b/browser/components/sessionstore/SessionStore.sys.mjs
@@ -37,7 +38,7 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
   * @property {string} [trigger]
   *   The reason recorded when the restore opens a Smart Window.
   */
-@@ -466,6 +469,11 @@ class _SessionStore {
+@@ -466,6 +469,11 @@
    // open a new tab for the user.
    #isUserConfiguredRestore = false;
  
@@ -49,7 +50,7 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
    // True when a URL was provided on the command line at startup
    // (e.g. `firefox https://example.com`). When true, the new-tab-on-restore
    // feature is preempted since the user already has a destination.
-@@ -962,6 +970,10 @@ class _SessionStore {
+@@ -962,6 +970,10 @@
          this.#isUserConfiguredRestore = true;
        }
  
@@ -60,7 +61,7 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
        // at this point, we've as good as resumed the session, so we can
        // clear the resume_session_once flag, if it's set
        if (
-@@ -1905,6 +1917,16 @@ class _SessionStore {
+@@ -1905,6 +1917,16 @@
              firstWindow: true,
              overwriteTabs: overwrite,
              restoreSource: "automatic_startup",
@@ -77,7 +78,7 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
            };
            this.#restoreWindows(aWindow, aInitialState, options);
          }
-@@ -6583,15 +6605,18 @@ class _SessionStore {
+@@ -6583,15 +6605,18 @@
     *
     * @param {BrowserWindow[]} windows
     *        unordered array of windows to restore
@@ -98,11 +99,20 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
      this.#restoreWindowsFeaturesAndTabs(windows);
    }
  
-@@ -6654,6 +6679,21 @@ class _SessionStore {
+@@ -6654,6 +6679,30 @@
        return;
      }
  
 +    if (aOptions.restoreIntoNewWindows) {
++      // The window opened for the launch has not loaded its start page, which
++      // gBrowserInit.uriToLoadPromise leaves to session restore. Pages from the
++      // command line it loaded itself.
++      if (aWindow.arguments?.[0] && !this.#cmdLineHasURL(aWindow)) {
++        aWindow.loadOneOrMoreURIs(aWindow.arguments[0], {
++          newWindowLoad: true,
++        });
++      }
++
 +      this.#openWindows(root).then(windows => {
 +        // #openWindows() skips windows without tabs and counts them as
 +        // restored, so with none left the restore is complete.
@@ -120,11 +130,10 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
      let firstWindowData = root.windows.splice(0, 1);
      let firstWindowState = firstWindowData[0];
      if (!this.#canRestoreIntoExistingWindow(aWindow, firstWindowState)) {
-@@ -7690,6 +7730,39 @@ class _SessionStore {
-     return !hasFirstArgument;
+@@ -7691,6 +7740,39 @@
    }
  
-+  /**
+   /**
 +   * Whether the window was opened with pages from the command line, other than
 +   * the default arguments, which open the start page.
 +   *
@@ -157,6 +166,7 @@ diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/comp
 +    return where == Ci.nsIBrowserDOMWindow.OPEN_NEWWINDOW;
 +  }
 +
-   /**
++  /**
     * on popup windows, the AppWindow's attributes seem not to be set correctly
     * we use thus JSDOMWindow attributes for sizemode and normal window attributes
+    * (and hope for reasonable values when maximized/minimized - since then

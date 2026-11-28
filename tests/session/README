@@ -47,6 +47,11 @@ The tests:
                   of patches/firefox/. Otherwise the next start recovers from a crash, and the window opened for the
                   launch after logging in replaces the first restored one. No restored window may demand attention,
                   which needs wayland-session-restore-no-activation.patch of patches/firefox/.
+  firefox-launch-window
+                  After a start which restores the previous session, the window Firefox opens for the launch shows the
+                  start page, which session-restore-launch-window.patch of patches/firefox/ loads into it, and not an
+                  empty page, which has no history. Quit in Firefox's File menu saves both windows, and the next start
+                  restores them.
   chromium        Chromium's helpers are in the scope its launch put it into, while the browser process moves into a
                   scope of its own. Logging out ends it without a crash and with the exit type SessionEnded, and its
                   windows return to their workspaces, positions and sizes.
@@ -274,9 +279,10 @@ the repository, and the packages of the local repository:
       apt-get update -q && apt-get install -y -q ca-certificates &&
       cp /repo/sources.list.d/xtradeb-ubuntu-apps-resolute.sources /etc/apt/sources.list.d/ &&
       /repo/tests/session/prepare-container.sh /debs &&
-      /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox chromium \
-        chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown lock-screen workspace-attention \
-        portal-inhibit overview-thumbnails restore-monitors restart-bus portal-after-logout'
+      /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
+        firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
+        lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors restart-bus \
+        portal-after-logout'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local
 repository. prepare-container.sh can run again on a prepared container, for example without DEBS_DIR to install a

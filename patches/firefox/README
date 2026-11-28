@@ -101,16 +101,19 @@ session-restore-launch-window.patch
     The session store restores the first saved window into the window Firefox opens for the launch, so a URL becomes a
     tab of that window, on whichever workspace it returns to, and a launch from the dock opens nothing new. With the
     patch, every saved window is restored into a window of its own and the window opened for the launch keeps the page
-    it opened. With a URL this follows where external links open: in a new window when
-    browser.link.open_newwindow.override.external is 2, otherwise the URL still becomes a tab of the first saved
-    window (Mozilla bug 1565050). Without a URL it holds for every start by the user, also a recovery after a crash,
-    but not for a restart by Firefox itself, such as after an update, which restores the windows as they were. The
-    window opened for the launch is shown when session restore finishes
-    (wayland-session-restore-show-waiting-windows.patch), after the restored ones, so GNOME places it on the current
-    workspace, and wayland-session-restore-no-activation.patch gives it the activation token of the launch.
+    it opened. Firefox leaves loading the start page of that window to session restore, so the patch loads it there.
+    Otherwise the window would show an empty page, which has no history, and Firefox would not save the window. With a
+    URL this follows where external links open: in a new window when browser.link.open_newwindow.override.external is 2,
+    otherwise the URL still becomes a tab of the first saved window (Mozilla bug 1565050). Without a URL it holds for
+    every start by the user, also a recovery after a crash, but not for a restart by Firefox itself, such as after an
+    update, which restores the windows as they were. The window opened for the launch is shown when session restore
+    finishes (wayland-session-restore-show-waiting-windows.patch), after the restored ones, so GNOME places it on the
+    current workspace, and wayland-session-restore-no-activation.patch gives it the activation token of the launch.
 
-    tests/firefox/run-session.sh checks it with every scenario, see tests/firefox/README. Mozilla bug 2090730 asks
-    whether and in which form Mozilla would accept the change, which is not proposed yet.
+    tests/firefox/run-session.sh checks it with every scenario, see tests/firefox/README, and the session test
+    firefox-launch-window checks that the window opened for the launch shows the start page and returns at the next
+    start. Mozilla bug 2090730 asks whether and in which form Mozilla would accept the change, which is not proposed
+    yet.
 
 sigterm-handler-after-app-shell.patch
 tab-crash-without-frame-loader.patch
