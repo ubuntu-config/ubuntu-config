@@ -587,7 +587,7 @@ apparmor_parser_option() {
 # sudo, then has systemd reload. The unit is not restarted, so a changed ordering applies from the next time the unit
 # is started or stopped.
 install_dropin() {
-  local path=$1 src=$REPO_DIR/systemd/$1 dst=/etc/systemd/system/$1
+  local src=$REPO_DIR/systemd/$1 dst=/etc/systemd/system/$1
   cmp -s "$src" "$dst" && return 0
   echo "  install $dst"
   CHANGED=$((CHANGED+1))
@@ -665,7 +665,7 @@ add_global_wants() {
 # /etc/systemd/user through sudo, where it applies to every user, then has your service manager reload, which applies
 # it also to the units already running.
 install_user_dropin() {
-  local path=$1 src=$REPO_DIR/systemd/user/$1 dst=/etc/systemd/user/$1
+  local src=$REPO_DIR/systemd/user/$1 dst=/etc/systemd/user/$1
   cmp -s "$src" "$dst" && return 0
   echo "  install $dst"
   CHANGED=$((CHANGED+1))
