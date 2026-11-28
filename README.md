@@ -415,7 +415,10 @@ which programs watch files, instead of 128, which the session tests used up when
 the desktop (`sysctl.d/`). systemd records how much every unit reads from and writes to the disk, system services and
 the units of the session alike, so that the writes to the SSD can be traced to the units which cause them
 (`systemd/system.conf.d/`, `systemd/user.conf.d/`, `systemd/user@.service.d/`). Its totals count every write three
-times, once for each layer it passes: the LVM volume, the LUKS device and the NVMe drive.
+times, once for each layer it passes: the LVM volume, the LUKS device and the NVMe drive. `/tmp`, where packages are
+built, may hold 4 million files instead of systemd's 1 million, as the unpacked source of Firefox alone is nearly
+600,000 files (`systemd/tmp.mount.d/`). The daily cron jobs start at 05:00, after the daily measurement of cooling and
+performance at 04:00 and before the laptop is in use, instead of from 07:30 (`systemd/anacron.timer.d/`).
 
 ## Additions
 

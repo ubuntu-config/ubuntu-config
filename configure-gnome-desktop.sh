@@ -32,7 +32,8 @@
 # Runs as your own user, because these settings live in your dconf and would land in root's under sudo. Installing
 # packages, the console's boot-time unit, the udev rules, the module options, and the login screen settings need root,
 # as do the kernel parameters, the rules added to AppArmor profiles and the option added to AppArmor's parser
-# configuration, the drop-ins for GDM's unit, for the unit of each user's service manager and for application scopes,
+# configuration, the drop-ins for GDM's unit, for the unit of each user's service manager, for application scopes, for
+# the mount of /tmp and for the timer of anacron,
 # the user service which stops application scopes and its script, the script which starts applications at login once
 # there is a tray, Chromium's flags and policy, its Ctrl+Q extension with the native messaging host and script it uses,
 # Firefox's and Thunderbird's policies, the patched Firefox add-on, and the option added to /etc/crypttab, so those
@@ -823,6 +824,30 @@ echo "=== disk I/O accounting ==="
 install_manager_conf system.conf.d/50-io-accounting.conf
 install_dropin user@.service.d/50-delegate-io.conf
 install_manager_conf user.conf.d/50-io-accounting.conf
+
+echo "=== /tmp, where builds run ==="
+# The drop-in raises how many files /tmp holds, see its comment. systemd applies it when it mounts /tmp at boot, so
+# the mounted /tmp is also remounted with the new limit when it has a lower one, which keeps its contents.
+install_dropin tmp.mount.d/50-nr-inodes.conf
+want=$(grep '^Options=' "$REPO_DIR/systemd/tmp.mount.d/50-nr-inodes.conf" | grep -o 'nr_inodes=[0-9]*[kKmMgG]\?' | cut -d= -f2)
+have=$(findmnt -no FSTYPE,OPTIONS /tmp | awk '$1 == "tmpfs"' | grep -o 'nr_inodes=[0-9]*' | cut -d= -f2)
+if [ -n "$have" ] && [ "$have" -lt "$(numfmt --from=iec "${want^^}")" ]; then
+  echo "  remount /tmp with nr_inodes=$want (now $have)"
+  CHANGED=$((CHANGED+1))
+  if [ "$MODE" = apply ]; then
+    sudo mount -o remount,nr_inodes="$want" /tmp
+  fi
+fi
+
+echo "=== daily cron jobs ==="
+# The drop-in adds a run at 05:00, see its comment. The timer is restarted so that it schedules its next run with the
+# added trigger. anacron runs the daily jobs at most once a day, so a run the restart starts does nothing new.
+if ! cmp -s "$REPO_DIR/systemd/anacron.timer.d/50-start-at-5.conf" /etc/systemd/system/anacron.timer.d/50-start-at-5.conf; then
+  install_dropin anacron.timer.d/50-start-at-5.conf
+  if [ "$MODE" = apply ]; then
+    sudo systemctl restart anacron.timer
+  fi
+fi
 
 echo "=== disk encryption ==="
 # Without the option, systemd tries to close the encrypted device holding the root filesystem during the regular
