@@ -189,6 +189,8 @@ set_key $S toggle-fullscreen  "'<ctrl><shift>f'"
 set_key $S zoom-in            "'<ctrl>plus'"
 set_key $S zoom-out           "'<ctrl>minus'"
 set_key $S zoom-one           "'<ctrl>0'"
+# Quits with every window kept for the next start. The key only exists with patches/ptyxis/quit-action.patch.
+set_key $S quit               "'<ctrl>q'"
 # Shifted slots, left free by the common actions sitting on plain Control.
 # The key only exists once patches/ptyxis is built in, and set_key reports it as skipped until then.
 set_key $S copy-html          "'<ctrl><shift>c'"

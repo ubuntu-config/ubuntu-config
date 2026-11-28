@@ -112,6 +112,18 @@ launch-opens-new-window.patch
     first frame, since one on another workspace is not shown, and at most a second. Each launch
     adds a window to the session, which the next start restores.
 
+quit-action.patch
+    Adds the action app.quit, which saves the session with every window and quits, so that the
+    next start restores all windows, and the shortcut "quit" for it, which configure-ptyxis.sh
+    binds to Ctrl+Q. Ptyxis exported no quit action, so Quit in GNOME Shell's dash, app grid and
+    Ubuntu Dock, and in the menu of the application's name of the global menu, closed its windows
+    one by one, and each closed window left the session with save-session-on-change.patch. GNOME
+    Shell activates the action now. While programs run in any tab, the action asks once in the
+    dialog of closing a window, with Quit as its heading and button, and lists them all. Closing
+    a window ends the programs of its tabs first, after which the tabs leave the session. A
+    confirmed quit does not, so that the tabs stay in the session, and the programs end when
+    Ptyxis ends, as they do at the end of the desktop session.
+
 The patches exist because none of this is reachable through settings. A shortcut in Ptyxis is
 spread across four places, and only the first is visible from outside:
 
@@ -149,6 +161,9 @@ by hand after a rebuild.
   close the last window with its close button, start Terminal
                                should open one new window in the home directory, and bring
                                back no tabs and no dimmed screens
+  two windows, sleep 60 in one, Ctrl+Q in the other
+                               should ask "Quit Terminal?" and list sleep; Quit should end
+                               Terminal, and the next start bring back both windows
 
 The first start after installing restore-window-placement.patch has no window names saved yet,
 so the windows are placed from the second start on.

@@ -8,3 +8,4 @@ global-menu-disabled-items.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch
 collapse-menubar-toolbar-with-global-menu.patch
+quit-action.patch

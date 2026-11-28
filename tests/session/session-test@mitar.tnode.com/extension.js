@@ -39,6 +39,26 @@ function appById(appId) {
 }
 
 /**
+ * Returns the icon of an application in the Ubuntu Dock. The dock shows an icon for every favorite and running
+ * application.
+ *
+ * @param {string} appId - the ID of the application's desktop file
+ * @returns {Promise<object>} the icon, a DockAppIcon of the dock's appIcons.js
+ * @throws {Error} when the dock is not running or shows no icon for the application
+ */
+async function dockAppIcon(appId) {
+    const dock = Main.extensionManager.lookup('ubuntu-dock@ubuntu.com');
+    if (!dock)
+        throw new Error('No Ubuntu Dock');
+    // The same module the dock imported, which holds the running dock.
+    const {DockManager} = await import(`file://${dock.path}/docking.js`);
+    const icon = DockManager.getDefault().mainDock.dash.getAppIcons().find(i => i.app?.get_id() === appId);
+    if (!icon)
+        throw new Error(`No dock icon for ${appId}`);
+    return icon;
+}
+
+/**
  * Waits for a while.
  *
  * @param {number} ms - how long, in milliseconds
@@ -268,15 +288,36 @@ class SessionTest {
      * @param {number} button - the mouse button, 1 for the left one and 2 for the middle one
      */
     async clickDockIcon(appId, button = 1) {
-        const dock = Main.extensionManager.lookup('ubuntu-dock@ubuntu.com');
-        if (!dock)
-            throw new Error('No Ubuntu Dock');
-        // The same module the dock imported, which holds the running dock.
-        const {DockManager} = await import(`file://${dock.path}/docking.js`);
-        const icon = DockManager.getDefault().mainDock.dash.getAppIcons().find(i => i.app?.get_id() === appId);
-        if (!icon)
-            throw new Error(`No dock icon for ${appId}`);
-        icon.activate(button);
+        (await dockAppIcon(appId)).activate(button);
+    }
+
+    /**
+     * @param {string} appId - the ID of the application's desktop file
+     * @returns {Promise<number>} the number of the application's windows which the Ubuntu Dock shows, and which the
+     *   Quit item of the menu of its icon counts
+     */
+    async dockWindowCount(appId) {
+        return (await dockAppIcon(appId)).getInterestingWindows().length;
+    }
+
+    /**
+     * Opens the menu of an application's icon in the Ubuntu Dock, the menu which a right click opens, and chooses its
+     * Quit item.
+     *
+     * @param {string} appId - the ID of the application's desktop file
+     * @returns {Promise<string>} the label of the Quit item, such as "Quit 2 Windows"
+     * @throws {Error} when the menu shows no Quit item
+     */
+    async quitFromDock(appId) {
+        const icon = await dockAppIcon(appId);
+        icon.popupMenu();
+        await sleep(500);
+        const item = icon._menu._quitMenuItem;
+        if (!icon._menu.isOpen || !item.visible)
+            throw new Error(`No Quit item in the dock's menu of ${appId}`);
+        const label = item.label.get_text();
+        item.activate(Clutter.get_current_event());
+        return label;
     }
 
     /**

@@ -1,0 +1,250 @@
+Description: Export a quit action over D-Bus, which GNOME Shell activates for Quit of the application.
+ The quit-action.patch of patches/firefox/, ported to Gecko 140, where nsIAppStartup::Quit() has a result of its own
+ and RefPtr cannot hold a GDBusConnection. GNOME Shell quits an application, for Quit in its dash and app grid, and in
+ Ubuntu Dock with patches/gnome-shell-ubuntu-extensions/, with shell_app_request_quit(), which activates the
+ parameterless action "quit" of the application's action group, and without such an action closes the windows one by
+ one.
+ .
+ Thunderbird now exports an action group with the action "quit" at /org/mozilla/Application on the session bus, once
+ the first window asked for it and the session bus is connected, and every toplevel window and dialog announces it
+ with gdk_wayland_window_set_dbus_properties_libgtk_only(), which libgdk-3 exports for GtkApplication, found with
+ dlsym(). The action quits with the calls of the Quit of the macOS Dock: it notifies quit-application-requested, which
+ can cancel the quit, and calls nsIAppStartup::Quit(eForceQuit). Only Wayland windows announce the action, as X11
+ needs the window properties _GTK_UNIQUE_BUS_NAME and _GTK_APPLICATION_OBJECT_PATH instead, which this does not set.
+Author: Mitar
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=1827994
+Forwarded: no
+Last-Update: 2026-11-28
+--- a/widget/gtk/moz.build
++++ b/widget/gtk/moz.build
+@@ -201,6 +201,7 @@
+         "AsyncDBus.cpp",
+         "DBusMenu.cpp",
+         "DBusService.cpp",
++        "QuitAction.cpp",
+     ]
+     CXXFLAGS += CONFIG["MOZ_DBUS_CFLAGS"]
+ 
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -106,6 +106,9 @@
+ #include "SystemTimeConverter.h"
+ #include "WidgetUtilsGtk.h"
+ #include "NativeMenuGtk.h"
++#ifdef MOZ_ENABLE_DBUS
++#  include "QuitAction.h"
++#endif
+ 
+ #ifdef ACCESSIBILITY
+ #  include "mozilla/a11y/LocalAccessible.h"
+@@ -6462,6 +6465,13 @@
+     sGdkWaylandWindowSetApplicationId(gdkWindow, mGtkWindowAppClass.get());
+   }
+ #endif /* MOZ_WAYLAND */
++
++#if defined(MOZ_WAYLAND) && defined(MOZ_ENABLE_DBUS)
++  if (mWindowType == WindowType::TopLevel ||
++      mWindowType == WindowType::Dialog) {
++    AnnounceQuitAction(gdkWindow);
++  }
++#endif
+ }
+ 
+ void nsWindow::SetWindowClass(const nsAString& xulWinType,
+--- /dev/null
++++ b/widget/gtk/QuitAction.h
+@@ -0,0 +1,28 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef widget_gtk_QuitAction_h
++#define widget_gtk_QuitAction_h
++
++#include <gdk/gdk.h>
++
++namespace mozilla::widget {
++
++// Announces for the toplevel window aWindow the action group of the
++// application on the session bus, with the action "quit", which quits the
++// application as a whole. Desktops which quit an application through such an
++// action, as GNOME Shell does for Quit of an application, otherwise close its
++// windows one by one, which session restore treats as windows the user closed.
++//
++// The first call exports the group, once the session bus is connected, and
++// the windows announce it then. A window announces it with the D-Bus
++// properties of the gtk_shell1 Wayland protocol, so nothing is announced on
++// other displays than Wayland.
++void AnnounceQuitAction(GdkWindow* aWindow);
++
++}  // namespace mozilla::widget
++
++#endif  // widget_gtk_QuitAction_h
+--- /dev/null
++++ b/widget/gtk/QuitAction.cpp
+@@ -0,0 +1,163 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "QuitAction.h"
++
++#include <dlfcn.h>
++
++#include "WidgetUtilsGtk.h"
++#include "mozilla/GRefPtr.h"
++#include "mozilla/GUniquePtr.h"
++#include "mozilla/Services.h"
++#include "nsComponentManagerUtils.h"
++#include "nsIAppStartup.h"
++#include "nsIObserverService.h"
++#include "nsPrintfCString.h"
++#include "nsISupportsPrimitives.h"
++#include "nsServiceManagerUtils.h"
++#include "nsTArray.h"
++#include "nsThreadUtils.h"
++
++namespace mozilla::widget {
++
++// The object path of the action group. A path of its own is enough, as the
++// windows announce it together with the unique name of the connection.
++static const char kQuitActionObjectPath[] = "/org/mozilla/Application";
++
++static GDBusConnection* sQuitActionConnection = nullptr;
++static GSimpleActionGroup* sQuitActionGroup = nullptr;
++static bool sQuitActionBusRequested = false;
++// The windows which asked for the announcement before the group was exported.
++static nsTArray<RefPtr<GdkWindow>>* sQuitActionPendingWindows = nullptr;
++
++// Quits the application with the calls of the Quit of the macOS Dock, in
++// applicationShouldTerminate: of MacApplicationDelegate.mm. An observer of
++// quit-application-requested can cancel the quit, as the warning about closing
++// several tabs does, and a beforeunload prompt can keep a window open.
++static void QuitApplication() {
++  nsCOMPtr<nsIObserverService> obsServ = services::GetObserverService();
++  if (!obsServ) {
++    return;
++  }
++
++  nsCOMPtr<nsISupportsPRBool> cancelQuit =
++      do_CreateInstance(NS_SUPPORTS_PRBOOL_CONTRACTID);
++  if (!cancelQuit) {
++    return;
++  }
++
++  cancelQuit->SetData(false);
++  obsServ->NotifyObservers(cancelQuit, "quit-application-requested", nullptr);
++
++  bool abortQuit = false;
++  cancelQuit->GetData(&abortQuit);
++  if (abortQuit) {
++    return;
++  }
++
++  nsCOMPtr<nsIAppStartup> appStartup =
++      do_GetService("@mozilla.org/toolkit/app-startup;1");
++  if (appStartup) {
++    bool userAllowedQuit = true;
++    appStartup->Quit(nsIAppStartup::eForceQuit, 0, &userAllowedQuit);
++  }
++}
++
++static void QuitActionActivated(GSimpleAction* aAction, GVariant* aParameter,
++                                gpointer aUserData) {
++  // The quit can show prompts with event loops of their own, so it runs after
++  // the D-Bus call is handled.
++  NS_DispatchToMainThread(
++      NS_NewRunnableFunction("QuitActionActivated", [] { QuitApplication(); }));
++}
++
++static void SetQuitActionProperties(GdkWindow* aWindow) {
++  static auto sGdkWaylandWindowSetDBusProperties =
++      (void (*)(GdkWindow*, const char*, const char*, const char*, const char*,
++                const char*, const char*))
++          dlsym(RTLD_DEFAULT,
++                "gdk_wayland_window_set_dbus_properties_libgtk_only");
++  if (!sGdkWaylandWindowSetDBusProperties ||
++      gdk_window_is_destroyed(aWindow)) {
++    return;
++  }
++
++  // The application ID, the menus and the actions of the window are left
++  // unset, so that the window keeps the application and the menus it has.
++  sGdkWaylandWindowSetDBusProperties(
++      aWindow, nullptr, nullptr, nullptr, nullptr, kQuitActionObjectPath,
++      g_dbus_connection_get_unique_name(sQuitActionConnection));
++}
++
++static void ExportQuitAction(GDBusConnection* aConnection) {
++  RefPtr<GSimpleActionGroup> group = dont_AddRef(g_simple_action_group_new());
++  static const GActionEntry kEntries[] = {
++      {"quit", QuitActionActivated, nullptr, nullptr, nullptr, {0, 0, 0}}};
++  g_action_map_add_action_entries(G_ACTION_MAP(group.get()), kEntries,
++                                  G_N_ELEMENTS(kEntries), nullptr);
++
++  GUniquePtr<GError> error;
++  if (!g_dbus_connection_export_action_group(
++          aConnection, kQuitActionObjectPath, G_ACTION_GROUP(group.get()),
++          getter_Transfers(error))) {
++    NS_WARNING(nsPrintfCString("Failed to export the quit action: %s",
++                               error ? error->message : "Unknown Error")
++                   .get());
++    return;
++  }
++
++  // The group stays exported until the application exits.
++  sQuitActionGroup = group.forget().take();
++  sQuitActionConnection = aConnection;
++  g_object_ref(sQuitActionConnection);
++
++  for (const auto& window : *sQuitActionPendingWindows) {
++    SetQuitActionProperties(window);
++  }
++}
++
++static void QuitActionBusReady(GObject* aSourceObject, GAsyncResult* aResult,
++                               gpointer aUserData) {
++  GUniquePtr<GError> error;
++  GDBusConnection* connection =
++      g_bus_get_finish(aResult, getter_Transfers(error));
++  if (connection) {
++    ExportQuitAction(connection);
++    g_object_unref(connection);
++  } else {
++    NS_WARNING(nsPrintfCString("Failed to connect to the session bus: %s",
++                               error ? error->message : "Unknown Error")
++                   .get());
++  }
++
++  delete sQuitActionPendingWindows;
++  sQuitActionPendingWindows = nullptr;
++}
++
++void AnnounceQuitAction(GdkWindow* aWindow) {
++  if (!aWindow || !GdkIsWaylandDisplay()) {
++    return;
++  }
++
++  if (sQuitActionGroup) {
++    SetQuitActionProperties(aWindow);
++    return;
++  }
++
++  if (!sQuitActionBusRequested) {
++    sQuitActionBusRequested = true;
++    sQuitActionPendingWindows = new nsTArray<RefPtr<GdkWindow>>();
++    g_bus_get(G_BUS_TYPE_SESSION, nullptr, QuitActionBusReady, nullptr);
++  }
++
++  // Without a group after the bus was connected, there is nothing to announce.
++  if (sQuitActionPendingWindows &&
++      !sQuitActionPendingWindows->Contains(aWindow)) {
++    sQuitActionPendingWindows->AppendElement(aWindow);
++  }
++}
++
++}  // namespace mozilla::widget

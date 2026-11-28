@@ -221,6 +221,22 @@ global-menu-icons.patch
     phabricator.services.mozilla.com, and global-menu-icons.patch is proposed as D346464 for bug 2098059. Drop the first
     four once the PPA's Firefox is 162 or newer, and global-menu-mnemonics.patch once it is 163 or newer.
 
+quit-action.patch
+    Exports the action "quit" on the session bus, in an action group which every toplevel window and dialog announces
+    through the gtk_shell1 Wayland protocol. GNOME Shell quits an application with shell_app_request_quit(), for Quit in
+    its dash and app grid, in Ubuntu Dock with patches/gnome-shell-ubuntu-extensions/, and in the menu of the
+    application's name of the global menu. It activates such an action, and otherwise closes the windows one by one, of
+    which the next start of Firefox restored at most browser.sessionstore.max_windows_undo, 5 by default (Mozilla bug
+    1827994). The action quits Firefox with the calls of the Quit of the macOS Dock: quit-application-requested, whose
+    observers can cancel the quit, as the warning about closing several tabs does, and nsIAppStartup::Quit(eForceQuit).
+    Windows on X11 do not announce the action.
+
+    The session tests global-menu-quit-firefox and dock-quit-firefox check that GNOME Shell finds the action and that
+    Quit of 7 windows, each on its own workspace, from the global menu and from the dock, quits Firefox so that its next
+    start restores all 7. Without the patch, the next start restores 5 of them. Mozilla bug 1827994 asks for such an
+    action; the patch is not proposed there. After a version bump, check that nsWindow::RefreshWindowClass still runs
+    when a toplevel window is shown.
+
 wasm-sandboxed-libraries.patch (debian-series)
     Builds graphite, ogg, hunspell, expat, woff2 and soundtouch as wasm sandboxed libraries, as Mozilla's own
     builds do, where the packaging disables them. Ubuntu 26.04's wasm32 toolchain has two bugs which block that,

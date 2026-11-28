@@ -63,6 +63,15 @@ collapse-menubar-toolbar-with-global-menu.patch
     and a menu which the top bar opens leave the toolbar collapsed in the main window and in a message window, and that
     View > Toolbars does not list the menu bar.
 
+quit-action.patch
+    The quit-action.patch of patches/firefox/, ported to Gecko 140, where nsIAppStartup::Quit() has a result of its own
+    and RefPtr cannot hold a GDBusConnection: Thunderbird exports the action "quit" on the session bus, which every
+    toplevel window and dialog announces on Wayland, so that Quit in GNOME Shell's dash and app grid, in Ubuntu Dock and
+    in the menu of the application's name of the global menu quits Thunderbird as a whole, and not by closing its
+    windows one by one. The session test global-menu-thunderbird checks that GNOME Shell finds the action, and that Quit
+    in the menu of the application's name ends Thunderbird with its main window and a message window open. Drop the
+    patch together with its Firefox counterpart.
+
 build-id-from-changelog.patch (debian-series)
     The same as in patches/firefox/: every rebuild has a build ID of its own, so that a profile discards the scripts it
     compiled from an earlier build of the same release, and a changed patch to JavaScript, like

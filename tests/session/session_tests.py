@@ -410,6 +410,61 @@ def ptyxis(session, checks, out_dir):
     return {"before": before, "after": after, "dialogs": dialogs, "screens": ended, "texts": texts}
 
 
+@test
+def ptyxis_quit(session, checks, out_dir):
+    """Ctrl+Q, which configure-ptyxis.sh binds to the quit action of patches/ptyxis/quit-action.patch, asks first while
+    a program runs in a tab of another window, and cancelling changes nothing. Confirmed, Ptyxis quits, and its next
+    start restores both windows to their workspaces, also the one with the program."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
+    session.gsettings("org.gnome.Ptyxis.Shortcuts", "quit", "'<ctrl>q'")
+    session.login()
+    opened = {}
+    for workspace in (1, 2):
+        session.call("activateWorkspace", workspace)
+        session.call("clickDockIcon", PTYXIS)
+        opened[workspace] = shown_window(session, PTYXIS, lambda w, ws=workspace: w["workspace"] == ws)
+        time.sleep(1)
+    checks.check("a window opened on each of two workspaces", all(opened.values()),
+                 str([window_summary(w) for w in session.windows(PTYXIS)]))
+    if not all(opened.values()):
+        return {}
+    session.type_text("sleep 600\n")
+    running = wait_for(lambda: processes(r"^sleep 600$"), 10)
+    checks.check("a program runs in the window of the second workspace", bool(running))
+    # Ptyxis saves its session 3 seconds after a change.
+    time.sleep(5)
+    session.call("activateWorkspace", 1)
+    session.call("activateWindow", opened[1]["id"])
+    wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] == opened[1]["id"] and w["focused"]), 10)
+
+    session.press("q", "Control_L")
+    time.sleep(3)
+    checks.check("Ctrl+Q while a program runs asks, and Ptyxis keeps running with both windows",
+                 len(session.windows(PTYXIS)) == 2 and bool(processes_of("ptyxis")),
+                 str([window_summary(w) for w in session.windows(PTYXIS)]))
+    session.press("Escape")
+    time.sleep(2)
+    checks.check("cancelling keeps both windows and the program",
+                 len(session.windows(PTYXIS)) == 2 and processes(r"^sleep 600$") == running,
+                 str([window_summary(w) for w in session.windows(PTYXIS)]))
+
+    session.press("q", "Control_L")
+    time.sleep(2)
+    # The mnemonic of the dialog's Quit button.
+    session.press("q", "Alt_L")
+    gone = wait_for(lambda: not session.windows(PTYXIS) and not processes_of("ptyxis"), 15)
+    checks.check("confirmed, Ptyxis quits", bool(gone), str([window_summary(w) for w in session.windows(PTYXIS)]))
+
+    session.call("activateWorkspace", 3)
+    session.call("clickDockIcon", PTYXIS)
+    shown_window(session, PTYXIS, lambda w: w["workspace"] == 3, 30)
+    after = wait_for(lambda: (lambda ws: ws if len(ws) == 3 else None)(session.windows(PTYXIS)), 15) or session.windows(PTYXIS)
+    checks.check("the next start restores both windows to their workspaces, also the one with the program",
+                 sorted(w["workspace"] for w in after) == [1, 2, 3], str([window_summary(w) for w in after]))
+    session.logout()
+    return {"after": after}
+
+
 # For each Ptyxis window, its workspace, whether a workspace thumbnail of the overview shows it, and the size of its actor,
 # which the thumbnail clones. WorkspaceThumbnail keeps its workspace in metaWorkspace and its clones in _windows.
 OVERVIEW_THUMBNAILS = """(() => {
@@ -2482,7 +2537,8 @@ def global_menu_thunderbird(session, checks, out_dir):
     application's name, do not show the menu bar in the window, nor does a menu which the global menu opens, and View >
     Toolbars does not list the menu bar. A message opened from a file, in a window of its own, does not show the menu
     bar toolbar either. The top bar names the application Thunderbird, as its desktop file does with
-    desktop-name.patch, and not Thunderbird Mail. Marionette reads the state of the windows."""
+    desktop-name.patch, and not Thunderbird Mail. Thunderbird exports a quit action (quit-action.patch), and Quit in the
+    menu of the application's name quits it with both windows. Marionette reads the state of the windows."""
     profile = pathlib.Path.home() / "thunderbird-profile"
     profile.mkdir(parents=True, exist_ok=True)
     (profile / "user.js").write_text(THUNDERBIRD_PREFS)
@@ -2563,6 +2619,14 @@ def global_menu_thunderbird(session, checks, out_dir):
         time.sleep(2)
         state["message"] = menubar("chrome://messenger/content/messageWindow.xhtml") if opened else None
 
+    def exports_quit():
+        return session.eval("imports.gi.Shell.AppSystem.get_default().lookup_app('thunderbird.desktop')"
+                            "?.action_group?.has_action('app.quit') ?? false")
+
+    def quit_thunderbird(window):
+        count = len(session.windows("thunderbird.desktop"))
+        click_path(session, [menu_state(session)["titles"][0], "Quit" if count == 1 else f"Quit {count} Windows"])
+
     try:
         return electron_or_browser(
             session, checks, "Thunderbird", f"env MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 {thunderbird} --marionette",
@@ -2579,7 +2643,12 @@ def global_menu_thunderbird(session, checks, out_dir):
              (toolbars, "View > Toolbars does not list the menu bar",
               lambda window: bool(state.get("toolbars")) and "Menu Bar" not in state["toolbars"]),
              (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
-              lambda window: hidden(state.get("message")))])
+              lambda window: hidden(state.get("message"))),
+             (lambda window: None, "GNOME Shell finds the quit action of Thunderbird (quit-action.patch)",
+              lambda window: wait_for(exports_quit, 10)),
+             (quit_thunderbird, "Quit in the menu of the application's name quits Thunderbird with both windows",
+              lambda window: wait_for(lambda: not session.windows("thunderbird.desktop") and
+                                      not processes(r"^/usr/lib/thunderbird/thunderbird( |$)"), 30))])
     finally:
         for key in ("alt", "file", "message"):
             if key in state and not hidden(state[key]):
@@ -2618,19 +2687,21 @@ def global_menu_libreoffice(session, checks, out_dir):
                                                                   more_windows(session))])
 
 
-def quit_from_global_menu(session, checks, app, name, process, saved, count=7):
-    """Opens count windows of a browser, each on a workspace of its own and with a page, chooses Quit in the menu of
-    the application's name, and checks that the next start restores every window to its workspace. process is a
+def quit_browser(session, checks, app, name, process, saved, dock=False, count=7):
+    """Opens count windows of a browser, each on a workspace of its own and with a page, checks that the browser exports
+    a quit action, chooses Quit in the menu of the application's name in the top bar, or with dock in the menu of its
+    icon in the Ubuntu Dock, and checks that the next start restores every window to its workspace. process is a
     regular expression for the command line of the browser's processes, and saved() returns whether the browser saved
-    its session for the next start. The default count is more than the 5 windows which Firefox restores of those
-    closed one by one until it quits."""
+    its session for the next start. The default count is more than the 5 windows which Firefox restores of those closed
+    one by one until it quits."""
     home = pathlib.Path.home()
     pages = home / "pages"
     opened = [(i + 1, f"page-{i + 1}") for i in range(count)]
     write_pages(pages, [page for _, page in opened])
     server = serve(pages)
     session.gsettings("org.gnome.shell", "favorite-apps", f"['{app}']")
-    install_global_menu(session)
+    if not dock:
+        install_global_menu(session)
     url = f"localhost:{WEB_PORT}"
     try:
         session.login()
@@ -2648,12 +2719,29 @@ def quit_from_global_menu(session, checks, app, name, process, saved, count=7):
             wait_for(lambda: find(session.windows(app), titled(page)), 30)
         # Both browsers save their sessions within a few seconds of a change.
         time.sleep(5)
+        exports = wait_for(lambda: session.eval(f"imports.gi.Shell.AppSystem.get_default().lookup_app('{app}')"
+                                                "?.action_group?.has_action('app.quit') ?? false"), 10)
+        checks.check(f"{name}: GNOME Shell finds the quit action of the browser", bool(exports))
         before = session.windows(app)
-        title = menu_state(session)["titles"][0]
-        started = time.time()
-        click_path(session, [title, f"Quit {count} Windows"])
+        if dock:
+            # The dock shows only the windows of the current workspace with its isolate-workspaces, and also with
+            # current-workspace-only of GNOME Shell's application switcher, both of which the configured desktop
+            # sets, and with which the click above on a workspace without a window of the browser opened a new one.
+            session.gsettings("org.gnome.shell.extensions.dash-to-dock", "isolate-workspaces", "false")
+            session.gsettings("org.gnome.shell.app-switcher", "current-workspace-only", "false")
+            wait_for(lambda: session.call("dockWindowCount", app) == count, 10)
+            started = time.time()
+            label = session.call("quitFromDock", app)
+            checks.check(f"{name}: the menu of the icon in the dock offers to quit all its windows",
+                         label == f"Quit {count} Windows", label)
+            where = "in the menu of its icon in the dock"
+        else:
+            title = menu_state(session)["titles"][0]
+            started = time.time()
+            click_path(session, [title, f"Quit {count} Windows"])
+            where = "in the menu of the application's name"
         gone = wait_for(lambda: not session.windows(app) and not processes(process), 30)
-        checks.check(f"{name}: Quit {count} Windows in the menu of the application's name quits it", gone,
+        checks.check(f"{name}: Quit {count} Windows {where} quits it", gone,
                      str([window_summary(w) for w in session.windows(app)]))
         checks.check(f"{name}: the session is saved for the next start", saved())
         crashes = [line for line in session.journal(started) if re.search(r"(SIGTRAP|SIGSEGV|core dumped|Crashpad)", line)]
@@ -2675,50 +2763,85 @@ def quit_from_global_menu(session, checks, app, name, process, saved, count=7):
 
 
 @test
-def global_menu_quit_chromium(session, checks, out_dir):
-    """Quit in the menu of Chromium's name ends Chromium so that its next start restores all its windows: GNOME Shell
-    sends SIGTERM to Chromium, with patches/gnome-shell/quit-with-sigterm.patch, which Chromium handles as the end of the
-    session. Closing the windows one by one makes Chromium restore only the window closed last."""
-    def saved():
-        preferences = json.loads((pathlib.Path.home() / ".config/chromium/Default/Preferences").read_text())
-        return preferences.get("profile", {}).get("exit_type") in ("SessionEnded", "Normal")
-    return quit_from_global_menu(session, checks, CHROMIUM, "Chromium", r"^/usr/lib/chromium/chromium( |$)", saved)
-
-
-@test
 def global_menu_quit_firefox(session, checks, out_dir):
-    """Quit in the menu of Firefox's name ends Firefox so that its next start restores all its windows: GNOME Shell
-    sends SIGTERM to Firefox, with patches/gnome-shell/quit-with-sigterm.patch, which Firefox handles with
-    patches/firefox/sigterm-handler-after-app-shell.patch. Closing the windows one by one makes Firefox restore at most
-    browser.sessionstore.max_windows_undo of them, 5 by default."""
-    return quit_from_global_menu(session, checks, FIREFOX, "Firefox", r"^/usr/lib/firefox/firefox( |$)",
-                                 firefox_session_saved)
+    """Quit in the menu of Firefox's name quits Firefox so that its next start restores all its windows: GNOME Shell
+    activates the quit action which Firefox exports with patches/firefox/quit-action.patch. Closing the windows one by
+    one makes Firefox restore at most browser.sessionstore.max_windows_undo of them, 5 by default."""
+    return quit_browser(session, checks, FIREFOX, "Firefox", r"^/usr/lib/firefox/firefox( |$)", firefox_session_saved)
 
 
 @test
-def global_menu_quit_window_backed(session, checks, out_dir):
-    """Quit in the menu of the name of a window-backed application, one which GNOME Shell matched to no desktop file,
-    closes its window and sends its process no SIGTERM, with patches/gnome-shell/quit-with-sigterm.patch, as the
-    process of such a window can be a proxy, such as ssh for windows forwarded with ssh -X. The GTK 3 test window has no
-    desktop file and exports no quit action."""
-    install_global_menu(session)
-    log = out_dir / "menuapp-gtk3.log"
+def dock_quit_firefox(session, checks, out_dir):
+    """Quit in the menu of Firefox's icon in the Ubuntu Dock, while the dock shows all of Firefox's windows, quits
+    Firefox so that its next start restores all its windows: the dock asks Firefox to quit, with
+    patches/gnome-shell-ubuntu-extensions/dock-quit-requests-app-quit.patch, and GNOME Shell activates the quit action
+    of patches/firefox/quit-action.patch. The dock otherwise closes the windows one by one, of which Firefox restores at
+    most browser.sessionstore.max_windows_undo, 5 by default."""
+    return quit_browser(session, checks, FIREFOX, "Firefox", r"^/usr/lib/firefox/firefox( |$)", firefox_session_saved,
+                        dock=True)
+
+
+@test
+def dock_quit_isolated(session, checks, out_dir):
+    """With the windows of other workspaces hidden from Ubuntu Dock, which the configured desktop sets, Quit in the menu
+    of Ptyxis's icon in the dock closes only the windows of the current workspace while Ptyxis has windows on another
+    one, and Ptyxis keeps running with those. Once the windows of the current workspace are all of Ptyxis's windows,
+    Quit ends Ptyxis so that its next start restores them: the dock asks Ptyxis to quit, with
+    patches/gnome-shell-ubuntu-extensions/dock-quit-requests-app-quit.patch, and GNOME Shell activates the quit action
+    of patches/ptyxis/quit-action.patch. Ptyxis leaves a window out of its session once it is closed, the last one too,
+    so the windows closed one by one would leave nothing to restore."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
     session.login()
-    session.call("spawnCommandLine", f"python3 {APPS_DIR}/menuapp.py gtk3 {log}")
-    window = shown_window(session, None, lambda w: w["title"] == "menu-test-gtk3", 30)
-    checks.check("the window opened, of a window-backed application", bool(window) and window["app"].startswith("window:"),
-                 str(window))
-    if not window:
-        return {}
-    process = r"menuapp\.py gtk3"
-    title = wait_menu(session, lambda s: s["shown"] and s["titles"][1:] == ["File", "Edit", "View"], 30)["titles"][0]
-    click_path(session, [title, "Quit"])
-    gone = wait_for(lambda: not find(session.windows(), lambda w: w["id"] == window["id"]) and not processes(process), 15)
-    events = [e for e in read_events(log) if e["event"] in ("close", "signal")]
-    checks.check("Quit ends the application", gone, str(events))
-    checks.check("Quit closes the window and sends no SIGTERM", events == [{"event": "close", "value": True}], str(events))
+    for workspace in (1, 2):
+        session.call("activateWorkspace", workspace)
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        # A click in the dock opens a new window on a workspace without a window of Ptyxis, and activates the window
+        # on a workspace with one.
+        session.call("clickDockIcon", PTYXIS)
+        first = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
+        session.call("openNewWindow", PTYXIS)
+        shown_window(session, PTYXIS, lambda w: w["id"] not in known and w["id"] != (first or {}).get("id"))
+    before = session.windows(PTYXIS)
+    placed = sorted(w["workspace"] for w in before)
+    checks.check("two windows opened on each of two workspaces", placed == [1, 1, 2, 2],
+                 str([window_summary(w) for w in before]))
+    if placed != [1, 1, 2, 2]:
+        return {"before": before}
+    # Ptyxis saves its session 3 seconds after a change.
+    time.sleep(5)
+
+    session.call("activateWorkspace", 1)
+    time.sleep(1)
+    label = session.call("quitFromDock", PTYXIS)
+    checks.check("on the first workspace, the menu of the icon in the dock offers to quit its 2 windows",
+                 label == "Quit 2 Windows", label)
+    closed = wait_for(lambda: (lambda ws: ws if sorted(w["workspace"] for w in ws) == [2, 2] else None)(
+        session.windows(PTYXIS)), 15)
+    checks.check("Quit closes the windows of the first workspace and leaves those of the second", bool(closed),
+                 str([window_summary(w) for w in session.windows(PTYXIS)]))
+    time.sleep(3)
+    checks.check("Ptyxis keeps running with the windows of the second workspace", bool(processes_of("ptyxis")))
+    time.sleep(2)
+
+    session.call("activateWorkspace", 2)
+    time.sleep(1)
+    label = session.call("quitFromDock", PTYXIS)
+    checks.check("on the second workspace, with all of Ptyxis's windows, the menu of the icon in the dock offers to quit "
+                 "its 2 windows", label == "Quit 2 Windows", label)
+    gone = wait_for(lambda: not session.windows(PTYXIS) and not processes_of("ptyxis"), 15)
+    checks.check("Quit ends Ptyxis", bool(gone), str([window_summary(w) for w in session.windows(PTYXIS)]))
+
+    session.call("activateWorkspace", 3)
+    session.call("clickDockIcon", PTYXIS)
+    new = shown_window(session, PTYXIS, lambda w: w["workspace"] == 3, 30)
+    checks.check("the next start opens a new window on the current workspace", bool(new),
+                 str([window_summary(w) for w in session.windows(PTYXIS)]))
+    time.sleep(2)
+    after = session.windows(PTYXIS)
+    checks.check("the next start restores the two windows of the second workspace, and none of the first",
+                 sorted(w["workspace"] for w in after) == [2, 2, 3], str([window_summary(w) for w in after]))
     session.logout()
-    return {"events": events}
+    return {"before": before, "after": after}
 
 
 # The state of an inactive extension, ExtensionState.INACTIVE in GNOME Shell's misc/extensionUtils.js.

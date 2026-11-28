@@ -14,3 +14,4 @@ global-menu-no-placeholder-items.patch
 global-menu-disabled-items.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch
+quit-action.patch

@@ -206,32 +206,34 @@ shows for the application, such as New Window and the actions of its desktop fil
 and Close for the window, then Quit, or Quit with the number of windows when the application has several, counted on
 every workspace, as Quit quits them all. An application without menus has only this one. While the desktop has the
 focus, the top bar shows no menus. Quit runs the quit action of an application which exports one, as GTK applications
-do, and in most GTK applications this is the action of Ctrl+Q. Other applications with a desktop file, such as Firefox,
-Chromium and Electron applications, receive SIGTERM, as at the end of the session (`patches/gnome-shell/`), so that
-Chromium and Firefox restore all their windows at their next start. The Quit of the dash and of the app grid does the
-same, while the Quit of Ubuntu Dock closes the windows the dock shows for the application one by one, with its
-isolate-workspaces only those on the active workspace. A tap of the Alt key (which after the key rotation of [Keyboard
-like on macOS](#keyboard-like-on-macos) is only the left physical Win key) or F10 opens the menu of the title under the
-pointer, or else of the application's name, and Alt with the underlined letter of a menu opens that menu. In an open
-menu the letters are underlined while Alt is held, and once the keyboard opened the menu or was used in it, and pressing
-the letter of an item acts on that item, while a letter which no item has opens the menu with that letter, so after a
-tap of Alt the letter of a menu alone opens it. A tap of Alt in a menu opened with the mouse underlines the letters and
-leaves the menu open. Space and Return act on the item with the keyboard focus, and in a menu opened with the mouse,
-before an item has the focus, they close the menu, as they do on its title, which stays selected: Space or Return opens
-its menu again, Down opens it with the keyboard focus on its first item, Left and Right select the next title, and
-Escape, a click or another key returns the keyboard to the window, which receives that other key. Escape closes one
-level at a time: an open submenu, then the menu, whose title stays selected when the keyboard opened the menu or moved
-the focus in it, and then the selection. A menu which only the pointer used, or which Left or Right opened without going
-into it, closes at once. Some Electron applications export their menus without underlined letters, so there Alt with a
-letter stays with the application. The window stays active while one of these menus is open, and the keys of the menu go
-to the menu, while a shortcut of the window, a key with Ctrl or Super, Insert or Delete with Shift, or a function key,
-closes the menu and acts in the window. While the middle of the top bar is empty, as it is with the clock moved to the
-right by Just Perfection, the menus have the whole width of the top bar up to the status icons, which keep their full
-width, and follow indicators which extensions add or remove. Otherwise they end before the middle. Menus which do not
-fit are submenus of a » button after the last menu which fits. A submenu opens inside its menu, also a submenu inside
-another submenu, such as a folder of Thunderbird's folder menus. A long item, such as a page with a long title in
-Firefox's History and Bookmarks menus, ends with an ellipsis where Firefox ends its own menu items, so that its menu
-fits on the monitor.
+do, and in most GTK applications this is the action of Ctrl+Q. Ptyxis, Firefox and Thunderbird export one with
+`patches/ptyxis/`, `patches/firefox/` and `patches/thunderbird/`, and quit with every window kept for their next start.
+Quit closes the windows of any other application one by one: Chromium then restores only
+the window closed last, Electron applications keep running in the tray, and LibreOffice asks whether to save its
+documents. The Quit of the dash and of the app grid does the same, and so does the Quit of Ubuntu Dock when the dock
+shows all windows of the application (`patches/gnome-shell-ubuntu-extensions/`). With isolate-workspaces, while the
+application has windows on other workspaces, the dock's Quit closes only the windows on the active workspace, one by
+one. A tap of the Alt key (which after the key rotation of [Keyboard like on macOS](#keyboard-like-on-macos) is only the
+left physical Win key) or F10 opens the menu of the title under the pointer, or else of the application's name, and Alt
+with the underlined letter of a menu opens that menu. In an open menu the letters are underlined while Alt is held, and
+once the keyboard opened the menu or was used in it, and pressing the letter of an item acts on that item, while a
+letter which no item has opens the menu with that letter, so after a tap of Alt the letter of a menu alone opens it. A
+tap of Alt in a menu opened with the mouse underlines the letters and leaves the menu open. Space and Return act on the
+item with the keyboard focus, and in a menu opened with the mouse, before an item has the focus, they close the menu, as
+they do on its title, which stays selected: Space or Return opens its menu again, Down opens it with the keyboard focus
+on its first item, Left and Right select the next title, and Escape, a click or another key returns the keyboard to the
+window, which receives that other key. Escape closes one level at a time: an open submenu, then the menu, whose title
+stays selected when the keyboard opened the menu or moved the focus in it, and then the selection. A menu which only the
+pointer used, or which Left or Right opened without going into it, closes at once. Some Electron applications export
+their menus without underlined letters, so there Alt with a letter stays with the application. The window stays active
+while one of these menus is open, and the keys of the menu go to the menu, while a shortcut of the window, a key with
+Ctrl or Super, Insert or Delete with Shift, or a function key, closes the menu and acts in the window. While the middle
+of the top bar is empty, as it is with the clock moved to the right by Just Perfection, the menus have the whole width
+of the top bar up to the status icons, which keep their full width, and follow indicators which extensions add or
+remove. Otherwise they end before the middle. Menus which do not fit are submenus of a » button after the last menu
+which fits. A submenu opens inside its menu, also a submenu inside another submenu, such as a folder of Thunderbird's
+folder menus. A long item, such as a page with a long title in Firefox's History and Bookmarks menus, ends with an
+ellipsis where Firefox ends its own menu items, so that its menu fits on the monitor.
 
 GTK 3 and GTK 4 applications, Qt applications, Chromium, Firefox, Thunderbird, LibreOffice and Electron applications
 such as Signal, Slack, Claude Desktop and Visual Studio Code show their menus there. GTK applications show their menu
@@ -274,6 +276,8 @@ Ptyxis, Ubuntu's terminal, is patched and configured (`patches/ptyxis/`, `config
 
 - Ctrl+G moves to the next search match, and Ctrl+Shift+G to the previous one.
 - A keyboard shortcut for copying as HTML.
+- Ctrl+Q quits with every window kept for the next start, after asking once while programs run in any tab. The quit
+  action is also what Quit in the dash, the dock and the top bar runs.
 - Palettes can set the selection highlight colours.
 
 Its windows return with their tabs and the last screen of each, also after a crash (see
@@ -877,14 +881,14 @@ time, so that a save of a large document cannot replace newer saved state with o
 It is also patched to save when the cursor moves, a window is resized or maximized, a tab is selected or moved, or the
 language or encoding of a document changes, so that a crash restores all of them as they were a few seconds before.
 
-When the terminal starts after a crash, SIGTERM, a reset of the machine or a logout with terminal windows open, its
-windows return to their workspaces and places, each tab in the directory it had, with the last screen it showed dimmed
-above the prompt of a new shell, as Terminal on macOS does. Ptyxis saves its tabs only when its last window is closed,
-so it would bring back the tabs of the last time that happened
-([Ptyxis issue 603](https://gitlab.gnome.org/chergert/ptyxis/-/work_items/603)). It is patched to save its session a
-few seconds after every change, including the screens, which are kept in a file readable only by you
+When the terminal starts after quitting it with Ctrl+Q or Quit in the dash, the dock or the top bar, a crash, SIGTERM, a
+reset of the machine or a logout with terminal windows open, its windows return to their workspaces and places, each tab
+in the directory it had, with the last screen it showed dimmed above the prompt of a new shell, as Terminal on macOS
+does. Ptyxis saves its tabs only when its last window is closed, so it would bring back the tabs of the last time that
+happened ([Ptyxis issue 603](https://gitlab.gnome.org/chergert/ptyxis/-/work_items/603)). It is patched to save its
+session a few seconds after every change, including the screens, which are kept in a file readable only by you
 (`patches/ptyxis/`). A window you close is not brought back, the last one neither, so after you close every terminal
-window the next start opens just a new one.
+window the next start opens just a new one. Quitting asks once while programs run in any of its tabs, and lists them.
 
 ### Firefox runs with its whole sandbox
 

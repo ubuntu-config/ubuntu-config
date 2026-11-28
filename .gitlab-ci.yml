@@ -331,6 +331,9 @@ test_session:
           - firefox
           - chromium
           - chromium-quit
+          - dock-quit-firefox
+          - dock-quit-isolated
+          - ptyxis-quit
           - shutdown
           - lock-screen
           - workspace-attention
@@ -380,7 +383,6 @@ test_global_menu:
           - global-menu-date-menu
           - global-menu-lock
           - global-menu-overflow
-          - global-menu-quit-window-backed
         SESSION_TEST_APPS: gtk
       - TEST: global-menu-qt
         SESSION_TEST_APPS: qt
@@ -396,7 +398,6 @@ test_global_menu:
           - global-menu-chromium
           - global-menu-firefox
           - global-menu-app-name
-          - global-menu-quit-chromium
           - global-menu-quit-firefox
         SESSION_TEST_APPS: ""
 

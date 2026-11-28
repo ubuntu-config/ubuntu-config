@@ -37,3 +37,33 @@ ding-manage-window-before-map.patch
     The package has no tests of Desktop Icons NG. In the session test container, with a focused Text Editor window,
     each of 8 restarts of the desktop process moved the focus to the desktop for a moment without the patch, and none
     of 8 did with it. The desktop window stays a desktop window on every workspace and out of the window list.
+
+dock-quit-requests-app-quit.patch
+    Makes Quit in the menu of an application's icon in Ubuntu Dock call shell_app_request_quit(), which
+    Quit in GNOME Shell's dash and app grid calls too, when the dock shows all windows of the
+    application. The dock closed each window it shows one by one, also for an application which
+    exports a quit action, and the applications treat such windows as windows the user closed: the
+    next start of Firefox restores at most 5 of them, and Ptyxis and Text Editor, which leave a
+    closed window out of their session with patches/ptyxis/ and patches/gnome-text-editor/, none.
+    shell_app_request_quit() activates the quit action of an application which exports one, which
+    Text Editor does, and Ptyxis, Firefox and Thunderbird do with patches/ptyxis/, patches/firefox/
+    and patches/thunderbird/. Their quit actions keep every window for the next start. The windows of
+    any other application, such as Chromium, it closes one by one. The dock shows only the windows of
+    the active workspace with its isolate-workspaces, and also with current-workspace-only of GNOME
+    Shell's application switcher, both of which configure-gnome-desktop.sh sets. While the
+    application has windows on other workspaces, Quit, labelled with the number of windows the dock
+    shows, still closes only those, one by one. The icons of locations, such as the trash, replace
+    request_quit() of their application with a function which closes only their windows.
+
+    Upstream dash-to-dock (github.com/ubuntu/dash-to-dock) has the same code. Its issue 2059 is about
+    Firefox restoring only some of its windows after Quit in the dock, and a comment there proposes
+    the change. Drop the patch once Ubuntu 26.04 ships a gnome-shell-ubuntu-extensions whose Ubuntu
+    Dock calls request_quit() of the application for Quit.
+
+    The package has no tests of Ubuntu Dock. The session test dock-quit-firefox quits Firefox with 7
+    windows, each on its own workspace, from the menu of its icon in the dock, with the windows of all
+    workspaces shown in the dock, and checks that its next start restores all 7. dock-quit-isolated,
+    with the windows of other workspaces hidden from the dock, opens two Ptyxis windows on each of two
+    workspaces, checks that Quit on the first workspace closes only its two windows while Ptyxis keeps
+    running, and that Quit on the second workspace quits Ptyxis, whose next start restores the two
+    windows of that workspace. Without the patch, Firefox restores 5 of its windows, and Ptyxis none.

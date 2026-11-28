@@ -1,0 +1,37 @@
+Description: Ubuntu Dock: Quit asks the application to quit when the dock shows all its windows.
+ Quit in the menu of an application's icon, and the click action Quit, closed each window which the dock shows for
+ the application, one by one, also for an application which exports a quit action. An application treats such windows
+ as windows the user closed: the next start of Firefox restores at most browser.sessionstore.max_windows_undo of them
+ (Mozilla bug 1827994). When the dock shows all windows of the application, Quit now calls shell_app_request_quit(),
+ which Quit in GNOME Shell's dash and app grid calls too. It activates the quit action of an application which exports
+ one over D-Bus, such as Text Editor, and closes the windows of any other application one by one. With
+ isolate-workspaces or isolate-monitors, the dock shows only the windows of the current workspace or monitor, and when
+ the application has windows elsewhere, Quit still closes only the windows the dock shows.
+Author: Mitar
+Bug: https://github.com/ubuntu/dash-to-dock/issues/2059
+Forwarded: https://github.com/ubuntu/dash-to-dock/issues/2059#issuecomment-7245490894
+Last-Update: 2026-11-28
+---
+--- a/subprojects/dash-to-dock/appIcons.js
++++ b/subprojects/dash-to-dock/appIcons.js
+@@ -872,9 +872,19 @@
+         }
+     }
+ 
+-    // This closes all windows of the app.
++    // Closes the windows the dock shows for the app. When these are all the
++    // windows of the app, the app is asked to quit instead, with
++    // request_quit(), which Quit in GNOME Shell's dash and app grid calls too.
++    // An app which exports a quit action then ends as a whole and keeps its
++    // windows for its next start, while windows closed one by one are windows
++    // the user closed, which a browser restores only some of.
+     closeAllWindows() {
+         const windows = this.getInterestingWindows();
++        if (this.getWindows().every(w => w.skipTaskbar || windows.includes(w))) {
++            this.app.request_quit();
++            return;
++        }
++
+         const time = global.get_current_time();
+         windows.forEach(w => w.delete(time));
+     }
