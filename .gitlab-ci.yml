@@ -504,7 +504,9 @@ test_ptyxis_session:
     TEST_PACKAGES: ptyxis
 
   script:
-    - dpkg -i build/gtk4/libgtk-4-1_*.deb build/ptyxis/ptyxis_*.deb
+    # The build's libgtk-4-1 depends on libgtk-4-common of at least its own version, which carries the suffix of the
+    # rebuild, so the archive's does not satisfy it.
+    - dpkg -i build/gtk4/libgtk-4-common_*.deb build/gtk4/libgtk-4-1_*.deb build/ptyxis/ptyxis_*.deb
     # Ptyxis starts each shell with systemd-run in a scope of the systemd user instance whenever systemd-run is
     # installed, and the container runs no systemd. Without systemd-run, Ptyxis starts the shells directly.
     - mv /usr/bin/systemd-run /usr/bin/systemd-run.disabled
@@ -531,7 +533,8 @@ test_libportal_token:
     TEST_PACKAGES: gir1.2-gtk-3.0 gir1.2-gtk-4.0
 
   script:
-    - dpkg -i build/gtk4/libgtk-4-1_*.deb build/gtk4/gir1.2-gtk-4.0_*.deb
+    # The build's libgtk-4-1 depends on libgtk-4-common of at least its own version, see test_ptyxis_session.
+    - dpkg -i build/gtk4/libgtk-4-common_*.deb build/gtk4/libgtk-4-1_*.deb build/gtk4/gir1.2-gtk-4.0_*.deb
     - mkdir /tmp/libportal-root
     - for p in libportal1 libportal-gtk4-1 libportal-gtk3-1 gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 gir1.2-xdpgtk3-1.0; do dpkg-deb -x build/libportal/${p}_*.deb /tmp/libportal-root; done
     - su tester -c "tests/libportal/run-libportal-token.sh /tmp/mutter-root /tmp/libportal-root out/libportal-token"
