@@ -53,8 +53,9 @@ Scope before exec: run-scope-test.sh, scope_test.py, fake_systemd.py and fake_jo
     directory its libglib2.0-0t64 package was extracted into, with LD_LIBRARY_PATH and GIO_LAUNCH_DESKTOP, so the
     installed GLib stays as it is. With rootless Docker, from the root of the repository:
 
-      mkdir /tmp/glib-root
-      dpkg-deb -x /usr/local/lib/debs/libglib2.0-0t64_*.deb /tmp/glib-root
+      mkdir -p /tmp/debs /tmp/glib-root
+      (cd /tmp/debs && apt-get download libglib2.0-0t64)
+      dpkg-deb -x /tmp/debs/libglib2.0-0t64_*.deb /tmp/glib-root
       docker run --rm --privileged -v "$PWD:/repo:ro" -v /tmp/glib-root:/glib-root:ro \
         registry.gitlab.com/tozd/docker/base:ubuntu-resolute bash -c '
           apt-get update -q && apt-get install -y -q --no-install-recommends dbus dbus-user-session python3 \

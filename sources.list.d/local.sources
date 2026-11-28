@@ -1,0 +1,13 @@
+# Installed as /etc/apt/sources.list.d/local.sources by lockdown-apt-sources.sh, which overwrites edits made there.
+#
+# The local repository, for .deb files placed in /usr/local/lib/debs by hand. It is not signed and needs no signature,
+# since only root can write to the directory. Regenerate its index after adding or removing a file:
+#
+#   cd /usr/local/lib/debs && dpkg-scanpackages . /dev/null | gzip -9c | sudo tee Packages.gz >/dev/null
+#
+# lockdown-apt-sources.sh pins it at 1001, with the repository of ubuntu-config, above every other repository, and
+# unattended-upgrades-holds holds every package in it.
+Types: deb
+URIs: file:/usr/local/lib/debs
+Suites: ./
+Trusted: yes

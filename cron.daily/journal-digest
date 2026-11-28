@@ -4,6 +4,11 @@
 # root-owned files. run-parts ignores any name containing a dot, so the name must stay extensionless.
 #
 # The digest prints nothing when no unit failed and nothing was logged as an error since the previous one, so mail
-# arrives only when something did. cron.daily/rebuild-patched-packages describes where that mail goes.
+# arrives only when something did.
+#
+# The program which runs cron.daily decides where that mail goes. With anacron installed, which is the default, the
+# entries in /etc/crontab are skipped by their own test -x /usr/sbin/anacron guard and anacron runs these jobs instead.
+# It mails output to the user it runs as, root, or to MAILTO if that is assigned in /etc/anacrontab. Setting MAILTO in
+# /etc/crontab has no effect on these jobs while anacron is installed.
 
 exec /usr/local/bin/journal-digest

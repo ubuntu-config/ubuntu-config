@@ -13,10 +13,11 @@ Session restore: run-session.sh and driver.py
     a desktop.
 
     Only the mutter package has mutter's binary. Instead of installing it, extract it with its library from the
-    local repository, or from any build to test:
+    APT repository of this repository, downloaded with apt-get download, or from any build to test:
 
-      mkdir /tmp/mutter-root
-      for p in mutter libmutter-18-0; do dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/mutter-root; done
+      mkdir -p /tmp/debs /tmp/mutter-root
+      (cd /tmp/debs && apt-get download mutter libmutter-18-0)
+      for p in mutter libmutter-18-0; do dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/mutter-root; done
       ./run-session.sh /tmp/mutter-root - /usr/lib/firefox/firefox ubuntu:GNOME /tmp/session-test menu-restore
 
     The second argument is "-" for the installed GTK, or a directory libgtk-3-0t64 was extracted into. The
@@ -116,8 +117,9 @@ Handlers chosen as executables: test_local_handler.py
     terminal on this desktop. GLib names the scope after the Exec key up to its first space, so the output directory
     has to be a path which needs no quoting. Instead of installing the GLib, extract it and point Firefox to it:
 
-      mkdir /tmp/glib-root
-      dpkg-deb -x /usr/local/lib/debs/libglib2.0-0t64_*.deb /tmp/glib-root
+      mkdir -p /tmp/debs /tmp/glib-root
+      (cd /tmp/debs && apt-get download libglib2.0-0t64)
+      dpkg-deb -x /tmp/debs/libglib2.0-0t64_*.deb /tmp/glib-root
       LD_LIBRARY_PATH=/tmp/glib-root/usr/lib/x86_64-linux-gnu \
         GIO_LAUNCH_DESKTOP=/tmp/glib-root/usr/lib/x86_64-linux-gnu/glib-2.0/gio-launch-desktop \
         python3 -I test_local_handler.py /usr/lib/firefox/firefox /tmp/local-handler-test --scope

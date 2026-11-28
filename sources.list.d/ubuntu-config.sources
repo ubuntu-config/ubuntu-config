@@ -1,0 +1,21 @@
+# Installed as /etc/apt/sources.list.d/ubuntu-config.sources by lockdown-apt-sources.sh, which overwrites edits made
+# there.
+#
+# The APT repository the CI of this repository publishes: the patched packages of patches/ with their source packages
+# and debug symbols, and the packages of vendors without an APT repository, see ci/apt-repository.py.
+# Signed by the key 17C9F7DE74A0F0978ED6B1EAD188EF245488AA00, embedded here so that APT trusts it for this repository
+# only. The publish job refuses to sign with any other key.
+Types: deb
+URIs: https://ubuntu-config.gitlab.io/ubuntu-config
+Suites: resolute
+Components: main vendor debug
+Signed-By:
+ -----BEGIN PGP PUBLIC KEY BLOCK-----
+ .
+ mDMEaws/ixYJKwYBBAHaRw8BAQdAflY8D5HowTk1abWYdj+XDOcxnn1ZqmlC99Cv
+ AGgAFPq0HHVidW50dS1jb25maWcgYXB0IHJlcG9zaXRvcnmIkAQTFgoAOBYhBBfJ
+ 9950oPCXjtax6tGI7yRUiKoABQJrCz+LAhsDBQsJCAcCBhUKCQgLAgQWAgMBAh4B
+ AheAAAoJENGI7yRUiKoA7CYBANcwNfeBOlMGilD/vjeZ5EzdU8+fcFOc4DtEracy
+ OBS8AP0TSlCWG4E8wVU/dt74tqz67supdlSq46UR2KPcFL3UBA==
+ =QMan
+ -----END PGP PUBLIC KEY BLOCK-----

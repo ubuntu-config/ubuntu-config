@@ -9,10 +9,11 @@ Chromium session restore: run-chromium-session.sh and chromium_session.py
     their workspaces, which needs a desktop. The test also runs next to your own Chromium without touching it.
 
     Only the mutter package has mutter's binary. Instead of installing it, extract it with its library from the
-    local repository, or from any build to test:
+    APT repository of this repository, downloaded with apt-get download, or from any build to test:
 
-      mkdir /tmp/mutter-root
-      for p in mutter libmutter-18-0; do dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/mutter-root; done
+      mkdir -p /tmp/debs /tmp/mutter-root
+      (cd /tmp/debs && apt-get download mutter libmutter-18-0)
+      for p in mutter libmutter-18-0; do dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/mutter-root; done
       ./run-chromium-session.sh /tmp/mutter-root /tmp/chromium-session-test
 
     Chromium and chromedriver default to the installed ones (packages chromium and chromium-driver), and can be

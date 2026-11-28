@@ -45,11 +45,13 @@ Text Editor session restore: run-text-editor-session.sh, text_editor_session.py 
     your own Text Editor without touching it.
 
     Mutter's binary is only in the mutter package, and Text Editor and GTK are tested without installing them, so
-    all three are extracted, mutter from the local repository and the other two from the build to test:
+    all three are extracted, mutter from the APT repository of this repository, downloaded with apt-get download, and
+    the other two from the build to test, here from that repository too:
 
-      mkdir /tmp/mutter-root /tmp/text-editor-root
-      for p in mutter libmutter-18-0; do dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/mutter-root; done
-      for p in gnome-text-editor libgtk-4-1; do dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/text-editor-root; done
+      mkdir -p /tmp/debs /tmp/mutter-root /tmp/text-editor-root
+      (cd /tmp/debs && apt-get download mutter libmutter-18-0 gnome-text-editor libgtk-4-1)
+      for p in mutter libmutter-18-0; do dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/mutter-root; done
+      for p in gnome-text-editor libgtk-4-1; do dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/text-editor-root; done
       ./run-text-editor-session.sh /tmp/mutter-root /tmp/text-editor-root /tmp/text-editor-session-test
 
     The fourth argument says which session manager the D-Bus session has. With unsupported, the default,

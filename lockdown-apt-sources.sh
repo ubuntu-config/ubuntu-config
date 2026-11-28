@@ -6,8 +6,9 @@
 # Each third-party origin has an allowlist of the packages actually in use, followed by a default-deny for
 # everything else from that origin. A denied version is never installable whatever its version number, so a vendor
 # repository cannot replace a core Ubuntu package by publishing a higher version under the same name.
-# unattended-upgrades is likewise restricted to Ubuntu's own hosts and the PPAs of the two browsers, see Unattended
-# upgrades below.
+# unattended-upgrades is likewise restricted to Ubuntu's own hosts, the PPAs of the two browsers and the APT repository
+# the CI of this repository publishes, see Unattended upgrades below. That repository and the local repository in
+# /usr/local/lib/debs are configured here too, and both outrank every other repository.
 #
 #
 # Usage
@@ -26,6 +27,13 @@
 # moved into the backup directory, see REPLACED. Ubuntu's own sources are left to Ubuntu, and ProtonVPN's to Proton's
 # protonvpn-stable-release package, which --apply installs when it is missing, see PROTON_RELEASE_URL. The dry-run
 # and --apply list any other source file, which something outside this repository added.
+#
+# ubuntu-config.sources configures the APT repository the CI of this repository publishes, with the patched packages
+# and the vendor packages, see ci/apt-repository.py. local.sources configures the local repository in
+# /usr/local/lib/debs, for .deb files placed there by hand, which --apply creates with an empty index when it is
+# missing, since apt update fails on a repository without one. Regenerate its index after adding or removing a file:
+#
+#   cd /usr/local/lib/debs && dpkg-scanpackages . /dev/null | gzip -9c | sudo tee Packages.gz >/dev/null
 #
 # A vendor's new signing key therefore does not arrive by itself: apt update fails for that repository until the
 # key in its file here is replaced and --apply runs again. Claude Desktop does not add a source of its own while one
@@ -71,6 +79,10 @@
 # which Chromium is installed. Most releases of both browsers are security fixes, so they are installed unattended
 # like Ubuntu's security updates. Launchpad writes the Release files of PPAs and names each Origin after its PPA, so
 # the Origin together with the site matches exactly one PPA. The pins above still limit each PPA to its browser.
+#
+# It allows the APT repository the CI of this repository publishes too, in UU_OWN, which unattended-upgrades has to be
+# allowed to install from, or it installs Ubuntu's unpatched build of a patched package instead. Which of its packages
+# unattended-upgrades installs is decided by the holds unattended-upgrades-holds.py writes.
 #
 #
 # Adding a package from a repository already configured here
@@ -140,10 +152,14 @@ UU_PPAS='
 LP-PPA-mozillateam:${distro_codename}                   ppa.launchpadcontent.net
 LP-PPA-xtradeb-apps:${distro_codename}                  ppa.launchpadcontent.net
 '
+# The APT repository the CI of this repository publishes, in the same form, see Unattended upgrades above.
+UU_OWN='
+ubuntu-config:${distro_codename}                        ubuntu-config.gitlab.io
+'
 REPO_DIR=$(dirname "$(readlink -f "$0")")
 # The sources of the third-party repositories: deb822 files kept in this repository, each with its signing key
 # embedded, installed into /etc/apt/sources.list.d. Ubuntu's own sources, ubuntu.sources and the ESM ones, are left
-# to Ubuntu, local.list to install-rebuild-patched-packages.sh, and protonvpn-stable.sources to Proton's package.
+# to Ubuntu, and protonvpn-stable.sources to Proton's package.
 SOURCES_SRC=$REPO_DIR/sources.list.d
 SOURCES_DEST=/etc/apt/sources.list.d
 # Those sources replace the files the repositories were configured with before, and the keys these named.
@@ -152,6 +168,7 @@ SOURCES_DEST=/etc/apt/sources.list.d
 # left alone. code writes microsoft.gpg only while its debconf answer allows it, see VSCODE_REPO_QUESTION.
 REPLACED='
 /etc/apt/sources.list.d/claude-desktop.list
+/etc/apt/sources.list.d/local.list
 /etc/apt/sources.list.d/mozilla.list
 /etc/apt/sources.list.d/naps2.list
 /etc/apt/sources.list.d/slack.list
@@ -166,6 +183,8 @@ REPLACED='
 # Read by the daily cron job of slack-desktop, which otherwise adds a slack.list of its own and puts Slack's key
 # into /etc/apt/trusted.gpg.d. No package owns the file.
 SLACK_DEFAULTS=/etc/default/slack
+# The local repository, which local.sources configures.
+LOCAL_REPO=/usr/local/lib/debs
 # The postrm of the code package deletes vscode.sources and /usr/share/keyrings/microsoft.gpg on every upgrade, not only
 # on removal, and its postinst then writes Microsoft's own source and key in their place. Both leave the repository
 # alone when the answer to this debconf question is false.
@@ -208,9 +227,19 @@ cat <<'PREF_EOF'
 #
 # Shape per repository: allow what is in use, then deny the rest of that origin.
 
-# The local repository is ours and outranks everything else. It is deliberately not locked down: anything placed
-# in /usr/local/lib/debs may install. Note that outranking is per package name, so a package present both here and
-# in a vendor repository stays on the local copy and stops receiving vendor upgrades.
+# ---- ubuntu-config.gitlab.io -------------------------------------------------------------------------------
+
+# The APT repository the CI of this repository publishes, with the patched packages and the vendor packages, is ours
+# and outranks everything but the local repository, at the same 1001, where the higher version wins. 1001 keeps a
+# patched package on its patched build until the rebuild of a newer Ubuntu version is published, and replaces Ubuntu's
+# snap wrappers of Firefox and Thunderbird, which counts as a downgrade. It is not locked down.
+Package: *
+Pin: origin ubuntu-config.gitlab.io
+Pin-Priority: 1001
+
+# The local repository is ours too and outranks everything else in the same way. It is deliberately not locked down:
+# anything placed in /usr/local/lib/debs may install. Note that outranking is per package name, so a package present
+# both here and in a vendor repository stays on the local copy and stops receiving vendor upgrades.
 Package: *
 Pin: origin ""
 Pin-Priority: 1001
@@ -327,12 +356,12 @@ Pin-Priority: -1
 # file exists to prevent, so they are opt-in per package.
 
 # Firefox from ppa:mozillateam/ppa, because Mozilla's own repository publishes no source to rebuild with the local
-# patches in patches/firefox/ (requested in https://bugzilla.mozilla.org/show_bug.cgi?id=2087959). The local rebuild
-# outranks the PPA (1001 above), so apt installs the PPA's build only until the first rebuild, and a newer PPA
-# release waits for its rebuild. Hostname pins cannot tell the PPAs on this host apart, but ppa:xtradeb/apps also
+# patches in patches/firefox/ (requested in https://bugzilla.mozilla.org/show_bug.cgi?id=2087959). The rebuild in the
+# repository of ubuntu-config outranks the PPA (1001 above), so apt installs the PPA's build only until the first
+# rebuild is published, and a newer PPA release waits for its rebuild. Hostname pins cannot tell the PPAs on this host apart, but ppa:xtradeb/apps also
 # carries a firefox, and Ubuntu's firefox is a snap wrapper. Both carry epoch 1:, which the Mozilla Team's builds do
 # not, so the version deny refuses both without naming either. 1000 is needed because replacing an installed snap
-# wrapper counts as a downgrade, and it stays below the local repository.
+# wrapper counts as a downgrade, and it stays below the repository of ubuntu-config.
 Package: firefox
 Pin: version 1:*
 Pin-Priority: -1
@@ -342,10 +371,10 @@ Pin: origin ppa.launchpadcontent.net
 Pin-Priority: 1000
 
 # Thunderbird from ppa:mozillateam/ppa, for the same reason as Firefox, with the local patches in
-# patches/thunderbird/. The local rebuild outranks the PPA in the same way. Ubuntu's thunderbird is a snap wrapper with
+# patches/thunderbird/. The rebuild in the repository of ubuntu-config outranks the PPA in the same way. Ubuntu's thunderbird is a snap wrapper with
 # epoch 2:, and so are its language packs, while the Mozilla Team's builds carry epoch 1:, so the version deny refuses
 # Ubuntu's. Mozilla's repository carries a thunderbird too, refused in its block. 1000 is needed because replacing an
-# installed snap wrapper counts as a downgrade, and it stays below the local repository.
+# installed snap wrapper counts as a downgrade, and it stays below the repository of ubuntu-config.
 Package: thunderbird thunderbird-gnome-support thunderbird-locale-*
 Pin: version 2:*
 Pin-Priority: -1
@@ -384,13 +413,15 @@ CHECKS = [
     ("libfido2-1",               "origin",    "archive.ubuntu.com"),
     ("python3-dbus-fast",        "origin",    "archive.ubuntu.com"),
     ("transmission-gtk",         "origin",    "archive.ubuntu.com"),
-    # The local rebuild once there is one, the PPA's build until then.
-    ("firefox",                  "origin",    ("/usr/local/lib/debs", "ppa.launchpadcontent.net/mozillateam/ppa")),
+    # The rebuild once one is published, the PPA's build until then.
+    ("firefox",                  "origin",    ("ubuntu-config.gitlab.io/ubuntu-config",
+                                               "ppa.launchpadcontent.net/mozillateam/ppa")),
     ("firefox",                  "denied-from", "ppa.launchpadcontent.net/xtradeb/apps"),
     ("firefox",                  "denied-from", "archive.ubuntu.com"),
     ("firefox",                  "denied-from", "packages.mozilla.org"),
-    # The local rebuild once there is one, the PPA's build until then.
-    ("thunderbird",              "origin",    ("/usr/local/lib/debs", "ppa.launchpadcontent.net/mozillateam/ppa")),
+    # The rebuild once one is published, the PPA's build until then.
+    ("thunderbird",              "origin",    ("ubuntu-config.gitlab.io/ubuntu-config",
+                                               "ppa.launchpadcontent.net/mozillateam/ppa")),
     ("thunderbird",              "denied-from", "archive.ubuntu.com"),
     ("thunderbird",              "denied-from", "packages.mozilla.org"),
     ("thunderbird-esr",          "denied-from", "packages.mozilla.org"),
@@ -402,7 +433,10 @@ CHECKS = [
     ("proton-vpn-gtk-app",       "origin",    "repo.protonvpn.com"),
     ("chromium",                 "origin",    "ppa.launchpadcontent.net/xtradeb/apps"),
     ("chromium-driver",          "origin",    "ppa.launchpadcontent.net/xtradeb/apps"),
-    ("zoom",                     "installed", None),
+    # A patched package, and vendor packages, one of which Ubuntu has at a lower version.
+    ("mutter",                   "origin",    "ubuntu-config.gitlab.io/ubuntu-config"),
+    ("framework-tool",           "origin",    "ubuntu-config.gitlab.io/ubuntu-config"),
+    ("zoom",                     "origin",    "ubuntu-config.gitlab.io/ubuntu-config"),
     ("firefox-beta",             "none",      None),
     ("mozillavpn",               "none",      None),
     ("signal-desktop-beta",      "none",      None),
@@ -518,7 +552,8 @@ generate_uu() {
 // which comes from our own configuration and which a repository cannot choose.
 //
 // The PPAs of Firefox and Chromium are allowed too, because most releases of both browsers are security fixes.
-// Launchpad names the Origin of each PPA after it, so with the site the pattern matches exactly that PPA.
+// Launchpad names the Origin of each PPA after it, so with the site the pattern matches exactly that PPA. So is the
+// repository of ubuntu-config, from which unattended-upgrades-holds holds every package it must not install.
 #clear Unattended-Upgrade::Allowed-Origins;
 Unattended-Upgrade::Origins-Pattern {
 UU_EOF
@@ -526,7 +561,7 @@ UU_EOF
   while read -r entry site; do
     [ -n "$entry" ] || continue
     printf '\t"origin=%s,archive=%s,site=%s";\n' "${entry%%:*}" "${entry#*:}" "$site"
-  done <<< "$UU_ORIGINS$UU_PPAS"
+  done <<< "$UU_ORIGINS$UU_PPAS$UU_OWN"
   echo "};"
 }
 
@@ -671,6 +706,9 @@ sources_changes() {
   if ! slack_defaults | cmp -s - "$SLACK_DEFAULTS"; then
     echo "write $SLACK_DEFAULTS"; none=false
   fi
+  if [ ! -e "$LOCAL_REPO/Packages.gz" ]; then
+    echo "create $LOCAL_REPO with an empty index"; none=false
+  fi
   if ! proton_release_installed; then
     echo "install protonvpn-stable-release from $PROTON_RELEASE_URL"; none=false
   fi
@@ -709,6 +747,12 @@ sources_apply() {
     chmod 0644 "$SLACK_DEFAULTS"
     echo "wrote $SLACK_DEFAULTS"
   fi
+  if [ ! -e "$LOCAL_REPO/Packages.gz" ]; then
+    install -d -o root -g root -m 0755 "$LOCAL_REPO"
+    gzip -9n < /dev/null > "$LOCAL_REPO/Packages.gz"
+    chmod 0644 "$LOCAL_REPO/Packages.gz"
+    echo "created $LOCAL_REPO with an empty index"
+  fi
   if ! proton_release_installed; then
     tmpdir=$(mktemp -d)
     # apt-helper checks the hash before anything is installed. It downloads as root, as _apt cannot write into the
@@ -729,7 +773,7 @@ other_sources() {
     name=$(basename "$f")
     [ -e "$SOURCES_SRC/$name" ] && continue
     case "$name" in
-      ubuntu.sources|ubuntu-esm-*.sources|local.list|protonvpn-stable.sources) continue ;;
+      ubuntu.sources|ubuntu-esm-*.sources|protonvpn-stable.sources) continue ;;
     esac
     case " $(echo $REPLACED) " in
       *" $f "*) continue ;;

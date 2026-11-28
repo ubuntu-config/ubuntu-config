@@ -135,36 +135,37 @@ the build where the package has a test suite to add them to. The PPA publishes t
 unlike Mozilla's own repository (requested in [Mozilla bug
 2087959](https://bugzilla.mozilla.org/show_bug.cgi?id=2087959)).
 
-`rebuild-patched-packages.sh` rebuilds a package whenever Ubuntu (or FastFlowLM) publishes a new version of it or its
-patches change, and publishes the result to a local APT repository. That repository is pinned above the Ubuntu archive,
+GitLab CI builds the patched packages, runs the tests in `tests/<source-package>/` against them, and publishes them in
+an APT repository at `https://ubuntu-config.gitlab.io/ubuntu-config` (`.gitlab-ci.yml`, `ci/apt-repository.py`).
+`rebuild-patched-packages.sh` fetches the source of each package and applies its patches for the build, which runs as an
+unprivileged user and builds the source package too. On the default branch, after every build and test passed, the
+builds which differ from the published ones, because Ubuntu (or FastFlowLM) published a new version or the patches
+changed, are added to the repository, with their source packages and debug symbols. Every published version stays in
+the repository. A daily pipeline schedule runs the whole pipeline, which publishes the builds of what Ubuntu published
+since. The package files are kept in the
+generic package registry of the GitLab project, and the index is signed and published with GitLab Pages, which redirects
+requests for package files to the registry. Thunderbird is built on Ubuntu 24.04, as the Mozilla Team PPA builds it
+(`patches/thunderbird/build-release`). Processes which crash in a CI job leave their core files in the artifacts of the
+job, with a backtrace of each (`tests/backtrace-cores.sh`).
+
+The repository is pinned above the Ubuntu archive (`lockdown-apt-sources.sh`, `sources.list.d/ubuntu-config.sources`),
 so the next ordinary `apt upgrade` installs the patched build. unattended-upgrades installs it only when it would
 install the original version by itself, one from Ubuntu's release or security pockets or from the PPAs of Firefox and
-Chromium. A generated `Package-Blacklist` keeps it from the other packages of the local repository, such as rebuilds of
-Ubuntu's other updates, and from any `.deb` placed there by hand, which `sudo rebuild-patched-packages --refresh`
-publishes. A daily cron job keeps patched packages current, running root-owned copies of the script and patches,
-installed with `install-rebuild-patched-packages.sh` (`cron.daily/`). The daily run also mails when a Firefox add-on
-patched here has a new release (see [Container tabs open in the window of their
-page](#container-tabs-open-in-the-window-of-their-page)). The daily cron jobs start at 05:00, after the daily
-measurement of cooling and performance at 04:00 and usually early enough for unattended-upgrades, which runs between
-06:00 and 07:00, to install a rebuilt package the same morning (`systemd/anacron.timer.d/`). Packages are built the way
-Ubuntu builds its own packages, with sbuild in a throwaway chroot without network access, except for FastFlowLM, whose
-build downloads its dependencies, with build dependencies installed only inside it. Its unshare mode needs no root even
-to set up the chroot, so everything runs as an unprivileged system user, and a package's build scripts and test suite
-cannot change the system. The chroot is of the system's Ubuntu release, except for Thunderbird, which is built on Ubuntu
-24.04, as the Mozilla Team PPA builds it (`patches/thunderbird/build-release`). Builds run in `/tmp`, whose limit on the
-number of files is raised, since a Firefox build holds more files there than systemd's default allows
-(`systemd/tmp.mount.d/`). GitLab CI builds the patched packages too and runs the tests in `tests/<source-package>/`
-against them (`.gitlab-ci.yml`). Processes which crash in a CI job leave their core files in the artifacts of the job,
-with a backtrace of each (`tests/backtrace-cores.sh`).
+Chromium. `unattended-upgrades-holds.py` holds the other packages of the repository, such as rebuilds of Ubuntu's other
+updates, and the vendor packages, by writing a `Package-Blacklist` before unattended-upgrades runs
+(`install-unattended-upgrades-holds.sh`). It holds every package of the local repository in `/usr/local/lib/debs` too,
+which serves `.deb` files placed there by hand. The daily schedule also fails while a Firefox add-on patched here has a
+new release (see [Container tabs open in the window of their
+page](#container-tabs-open-in-the-window-of-their-page)), so GitLab mails it.
 
 Tests which require a whole desktop, such as windows returning to their workspaces after logging out and in, or the
 logout dialog, run in a GNOME session in a container (`tests/session/`): the real gnome-session and GNOME Shell,
 headless, with the patched packages, the settings of `configure-gnome-desktop.sh` and this repository's session units,
 driven through a test extension. GitLab CI runs these tests too.
 
-Packages whose vendors publish a `.deb` or a program but no APT repository are published to the same local
-repository: `fetch-vendor-debs.py` downloads the newest version of each daily and verifies it, and the next
-`apt upgrade` upgrades it where it is installed (see
+Packages whose vendors publish a `.deb` or a program but no APT repository are published in the same APT repository:
+`fetch-vendor-debs.py` finds the newest version of each in every pipeline of the default branch, the daily schedule
+among them, and verifies it, and the next `apt upgrade` upgrades it where it is installed (see
 [Packages without an APT repository kept up to date](#packages-without-an-apt-repository-kept-up-to-date)).
 
 GNOME Shell extensions are installed from extensions.gnome.org and configured by `configure-gnome-desktop.sh`, with
@@ -441,18 +442,20 @@ in its file in `sources.list.d/` is replaced and the script is applied again.
 
 ### Packages without an APT repository kept up to date
 
-For packages whose vendors publish a `.deb` or a program but no APT repository, a daily cron job downloads the newest
-version of each into the local APT repository of the patched packages (`fetch-vendor-debs.py`,
-`install-fetch-vendor-debs.sh`, `cron.daily/`), from which the next `apt upgrade` upgrades the installed ones, while
-unattended-upgrades is kept from them. One which is not installed is only downloaded, ready for `apt install`. The
-script configures the packages to fetch, each from one of three kinds of sources: a fixed URL which redirects to the
+For packages whose vendors publish a `.deb` or a program but no APT repository, the CI of this repository finds the
+newest version of each and adds it to the APT repository of the patched packages (`fetch-vendor-debs.py`, the vendor
+job of `.gitlab-ci.yml`), from which the next `apt upgrade` upgrades the installed ones, while unattended-upgrades is
+kept from them. One which is not installed is ready for `apt install`. A package packed here is hosted in the
+repository, while the others are only indexed there, with a path the repository redirects to the vendor's own download,
+so that this repository does not host Zoom's `.deb`, for example. The script configures the packages to fetch, each from
+one of three kinds of sources: a fixed URL which redirects to the
 newest `.deb`, signed by the vendor and verified against the vendor's key kept in `vendor-debs/`, a GitHub release asset
 which is a `.deb`, verified against the SHA256 GitHub publishes for it, or a GitHub release asset which is an
 executable, verified the same way and packed into a `.deb` with the dependencies `dpkg-shlibdeps` finds for it. A
-version lower than the one already in the repository is never published, since the repository's pin would make APT
+version which is not higher than the published one is never published, since the repository's pin would make APT
 downgrade to it, and a download has to carry the package name it is fetched as, so that a vendor cannot replace another
-package through it. When a vendor changes its signing key, the daily fetch fails, naming the new key, until the key in
-`vendor-debs/` is replaced and installed again.
+package through it. When a vendor changes its signing key, the vendor job fails, naming the new key, until the key in
+`vendor-debs/` is replaced.
 
 Framework's `framework_tool` is fetched this way, as the executable of each of Framework's
 [releases](https://github.com/FrameworkComputer/framework-system/releases), packed into the package `framework-tool`,
@@ -685,7 +688,7 @@ instead of 33. A chat, whose turns only continue each other, saves no such state
 
 FastFlowLM publishes its releases as `.deb` files on GitHub, but no source package, so `rebuild-patched-packages.sh`
 builds it from the newest release in its git repository, instead of `fetch-vendor-debs.py` downloading its `.deb`. Its
-build downloads the Rust crates and codec sources it needs, so it is the one package built with network access.
+build downloads the Rust crates and codec sources it needs.
 
 ## Fixes
 
@@ -922,9 +925,9 @@ request 2957](https://github.com/mozilla/multi-account-containers/pull/2957).
 
 `configure-gnome-desktop.sh` builds the add-on from its release on addons.mozilla.org with the patch applied and
 installs it into `/usr/lib/firefox-addons/extensions`, from which Ubuntu's Firefox loads add-ons without a signature
-and never updates them, so a new release of the add-on needs a new pin in this repository. The daily run of
-`rebuild-patched-packages.sh` mails when addons.mozilla.org offers a newer release, and whether the patch applies to
-it. A copy of the add-on installed from addons.mozilla.org into the profile takes precedence, and the script reports
+and never updates them, so a new release of the add-on needs a new pin in this repository. The daily pipeline
+schedule fails while addons.mozilla.org offers a newer release, reporting whether the patch applies to it, so GitLab
+mails it (`firefox-addons/check-addon-release.py`). A copy of the add-on installed from addons.mozilla.org into the profile takes precedence, and the script reports
 it. Deleting its file from the profile's `extensions` directory while Firefox is not running keeps the add-on's data,
 such as which sites open in which container, while removing the add-on in Firefox's add-on manager deletes it.
 
@@ -1172,8 +1175,10 @@ The rest of this configuration assumes that firmware. With Framework's own firmw
 - A few packages, installed before running the scripts:
 
   ```sh
-  sudo apt install git devscripts sbuild mmdebstrap uidmap zstd
+  sudo apt install git dpkg-dev
   ```
+
+  dpkg-dev provides dpkg-scanpackages, which writes the index of the local repository in `/usr/local/lib/debs`.
 
   Everything else the scripts use comes with Ubuntu's desktop installation, and the scripts install the packages the
   configuration itself needs, such as GNOME Shell extensions.
@@ -1188,32 +1193,22 @@ The rest of this configuration assumes that firmware. With Framework's own firmw
 Run each script first without `--apply` to see what it would change. The general order is:
 
 1. In the BIOS, disable Battery Extender.
-2. Configure and lock down the third-party APT repositories, including the Mozilla Team PPA with its source, from
-   which Firefox is rebuilt:
+2. Configure and lock down the APT repositories, the one GitLab CI publishes with the patched packages and the vendor
+   packages, the local one, and the third-party ones:
 
    ```sh
    sudo ./lockdown-apt-sources.sh --apply
    ```
 
-3. Build and install patched packages, then log out and back in. Between the previous step and the end of the build,
-   do not run `apt upgrade`, which would install the PPA's unpatched Firefox until the rebuild replaces it. The first
-   build takes about an hour, most of it Firefox:
+3. Install the holds of unattended-upgrades, then install the patched packages and log out and back in. The packages
+   without an APT repository can be installed with `apt install`:
 
    ```sh
-   ./install-rebuild-patched-packages.sh --apply
-   sudo rebuild-patched-packages --build
+   ./install-unattended-upgrades-holds.sh --apply
    sudo apt upgrade
    ```
 
-4. Download the packages which have no APT repository into the local repository. The installed ones are then upgraded
-   by the next `apt upgrade`, and the others can be installed with `apt install`:
-
-   ```sh
-   ./install-fetch-vendor-debs.sh --apply
-   sudo fetch-vendor-debs --fetch
-   ```
-
-5. Configure the desktop, the keyboard, and the terminal, in this order:
+4. Configure the desktop, the keyboard, and the terminal, in this order:
 
    ```sh
    ./configure-gnome-desktop.sh --apply
@@ -1221,7 +1216,7 @@ Run each script first without `--apply` to see what it would change. The general
    ./configure-ptyxis.sh --apply
    ```
 
-6. Install the daily measurement of cooling and performance, the log of the embedded controller's console, and the
+5. Install the daily measurement of cooling and performance, the log of the embedded controller's console, and the
    daily mail of failures and errors:
 
    ```sh
@@ -1230,10 +1225,11 @@ Run each script first without `--apply` to see what it would change. The general
    ./install-journal-digest.sh --apply
    ```
 
-7. Flash the patched EC firmware with the `framework_tool` which step 4 installs, first into RW to try it and then
+6. Flash the patched EC firmware with the `framework_tool` of the package `framework-tool`, which step 3 upgrades or
+   `sudo apt install framework-tool` installs, first into RW to try it and then
    into RO, as [its README](https://gitlab.com/ubuntu-config/framework-ec/-/blob/ubuntu-config/ubuntu-config/README.md#flashing) describes.
 
-`./all.sh` runs steps 2 to 6 in this order, showing what each script would change, and `./all.sh --apply`
+`./all.sh` runs steps 2 to 5 in this order, showing what each script would change, and `./all.sh --apply`
 applies them all, leaving logging out and back in for the end. Run it as your own user, without sudo: it calls
 sudo itself for the steps which need root, and asks for the password then.
 

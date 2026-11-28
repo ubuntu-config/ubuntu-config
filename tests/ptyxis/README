@@ -41,12 +41,14 @@ Ptyxis session restore: run-ptyxis-session.sh and ptyxis_session.py
     keyboard focus, and GTK saves its window state only while a window of the application has it.
 
     Mutter's binary is only in the mutter package, and Ptyxis is tested without installing it, so both are extracted,
-    mutter from the local repository and Ptyxis from the build to test. Ptyxis runs with the installed GTK, which has
-    to be the one from patches/gtk4/, and the installed ptyxis-agent:
+    mutter from the APT repository of this repository, downloaded with apt-get download, and Ptyxis from the build to
+    test, here from that repository too. Ptyxis runs with the installed GTK, which has to be the one from patches/gtk4/,
+    and the installed ptyxis-agent:
 
-      mkdir /tmp/mutter-root /tmp/ptyxis-root
-      for p in mutter libmutter-18-0; do dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/mutter-root; done
-      dpkg-deb -x /usr/local/lib/debs/ptyxis_*.deb /tmp/ptyxis-root
+      mkdir -p /tmp/debs /tmp/mutter-root /tmp/ptyxis-root
+      (cd /tmp/debs && apt-get download mutter libmutter-18-0 ptyxis)
+      for p in mutter libmutter-18-0; do dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/mutter-root; done
+      dpkg-deb -x /tmp/debs/ptyxis_*.deb /tmp/ptyxis-root
       ./run-ptyxis-session.sh /tmp/mutter-root /tmp/ptyxis-root /tmp/ptyxis-session-test
 
     The shells read a .bashrc the test writes, which moves each shell of the first run into a directory of its own and

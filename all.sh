@@ -41,13 +41,8 @@ if [ "$MODE" = apply ]; then
   sudo ./lockdown-apt-sources.sh --apply
 
   step "Patched packages"
-  ./install-rebuild-patched-packages.sh --apply
-  sudo rebuild-patched-packages --build
+  ./install-unattended-upgrades-holds.sh --apply
   sudo apt upgrade
-
-  step "Packages without an APT repository"
-  ./install-fetch-vendor-debs.sh --apply
-  sudo fetch-vendor-debs --fetch
 
   step "Desktop"
   ./configure-gnome-desktop.sh --apply
@@ -73,15 +68,8 @@ else
   step "APT lockdown"
   ./lockdown-apt-sources.sh
 
-  # The installed copy of the rebuild script may not exist yet, so the report comes from the repository's copy,
-  # which also lists the installed copies that differ from it.
   step "Patched packages"
-  ./install-rebuild-patched-packages.sh
-  ./rebuild-patched-packages.sh
-
-  step "Packages without an APT repository"
-  ./install-fetch-vendor-debs.sh
-  ./fetch-vendor-debs.py
+  ./install-unattended-upgrades-holds.sh
 
   step "Desktop"
   ./configure-gnome-desktop.sh

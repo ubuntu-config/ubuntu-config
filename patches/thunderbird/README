@@ -2,7 +2,7 @@ Source package: thunderbird, from the Mozilla Team PPA (https://launchpad.net/~m
 
 Ubuntu's own thunderbird package only installs the snap, and Mozilla's APT repository publishes no source, so
 Thunderbird comes from the Mozilla Team PPA, as Firefox does (see patches/firefox/README), with its source enabled and
-pinned by lockdown-apt-sources.sh below the local repository. The PPA builds Thunderbird ESR, 140 at the time of
+pinned by lockdown-apt-sources.sh below the APT repository of this repository. The PPA builds Thunderbird ESR, 140 at the time of
 writing.
 
 Building
@@ -10,15 +10,15 @@ Building
     override-sources-list line at the top of its build logs shows, and the build runs on resolute. Thunderbird 140 does
     not build on resolute: the packaging needs Rust 1.82 to 1.85, while resolute has 1.91 and newer, mach and the reader
     of the moz.build files use Python AST classes which resolute's Python 3.14 removed, and the bundled glsl-optimizer
-    does not compile with resolute's glibc 2.43. Mozilla fixed these in later releases. So build-release makes
-    rebuild-patched-packages.sh build Thunderbird in a noble chroot as well, and CI builds it in a noble image
-    (build_noble in .gitlab-ci.yml), and the session tests install it on resolute.
+    does not compile with resolute's glibc 2.43. Mozilla fixed these in later releases. So build-release makes CI
+    build Thunderbird in a noble image as well (build_noble in .gitlab-ci.yml), and the session tests install it on
+    resolute.
 
     Besides the archive, the build needs the Rust toolchain staging PPA for noble, which Launchpad builds the PPA's
     Thunderbird against too, and which extra-repositories adds. Its key is the PPA's signing key as Launchpad lists it
     (fingerprint AF2410F8B34671DD8C331787A1FBDCECDC193CE1). The packaging names build dependencies with alternatives
-    whose first one noble does not have, like clang-21 | clang-20, and sbuild considers only the first alternative
-    unless sbuild-options passes --resolve-alternatives, as Launchpad's builds resolve them. Remove build-release once
+    whose first one noble does not have, like clang-21 | clang-20, which apt-get build-dep resolves to the first one
+    available, as Launchpad's builds do. Remove build-release once
     the PPA builds Thunderbird on resolute, and name resolute in extra-repositories, or drop it.
 
 global-menu-toplevel-window.patch

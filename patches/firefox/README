@@ -29,8 +29,8 @@ Building
     on a release upgrade.
 
     A build produces 99 packages of about 900 MiB together, mostly the debug symbols in firefox-dbg and
-    firefox-mozsymbols, and the language packs. All of them are published to the local repository, which keeps
-    only the latest build of each.
+    firefox-mozsymbols, and the language packs. All of them are published to the APT repository of this repository,
+    which keeps every build.
 
 wayland-session-restore-new-ids.patch
 wayland-session-restore-show-waiting-windows.patch

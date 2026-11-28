@@ -845,6 +845,57 @@ def firefox(session, checks, out_dir):
         server.terminate()
 
 
+# The page of the selected tab of each browser window.
+FIREFOX_WINDOW_PAGES = """
+const pages = [];
+for (const win of Services.wm.getEnumerator("navigator:browser")) {
+  pages.push(win.gBrowser.selectedBrowser.currentURI.spec);
+}
+return pages;
+"""
+
+
+@test
+def firefox_launch_window(session, checks, out_dir):
+    """A start of Firefox which restores the previous session opens a new window for the launch, with
+    session-restore-launch-window.patch of patches/firefox/, and that window shows the start page, which Firefox leaves
+    to session restore, and not an empty page. Quit in Firefox's File menu then saves both windows, and the next start
+    restores them. A window with the empty page has no history, so Firefox did not save it."""
+    process = r"^/usr/lib/firefox/firefox( |$)"
+    command = "env MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 firefox --marionette"
+    install_global_menu(session)
+    session.login()
+
+    def gone():
+        return wait_for(lambda: not session.windows(FIREFOX) and not processes(process), 30)
+
+    session.call("spawnCommandLine", command)
+    shown_window(session, FIREFOX, lambda w: True, 60)
+    time.sleep(5)
+    click_path(session, ["File", "Quit"])
+    checks.check("File, Quit quits Firefox", bool(gone()))
+
+    session.call("spawnCommandLine", command)
+    before = wait_for(lambda: (lambda ws: ws if len(ws) >= 2 else None)(session.windows(FIREFOX)), 60) or []
+    checks.check("the next start restores the window and opens a new one for the launch", len(before) == 2,
+                 str([window_summary(w) for w in before]))
+    time.sleep(5)
+    pages = Marionette().run(FIREFOX_WINDOW_PAGES)
+    checks.check("both windows show the start page", pages == ["about:home", "about:home"], str(pages))
+    click_path(session, ["File", "Quit"])
+    checks.check("File, Quit quits Firefox again", bool(gone()))
+
+    session.call("spawnCommandLine", command)
+    after = wait_for(lambda: (lambda ws: ws if len(ws) >= 3 else None)(session.windows(FIREFOX)), 60) or \
+        session.windows(FIREFOX)
+    checks.check("the next start restores both windows and opens a new one for the launch", len(after) == 3,
+                 str([window_summary(w) for w in after]))
+    click_path(session, ["File", "Quit"])
+    gone()
+    session.logout()
+    return {"before": before, "pages": pages, "after": after}
+
+
 CHROMIUM = "chromium.desktop"
 
 

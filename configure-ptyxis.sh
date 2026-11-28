@@ -5,8 +5,8 @@
 # Sets the colours, the window size, the profiles and the keyboard shortcuts. The shortcuts are the substantial
 # part: application actions sit on plain Control, so Control+C copies and Control+T opens a tab.
 #
-# That layout depends on vte being patched to read Super as Control, which is in patches/vte2.91 and is built by
-# rebuild-patched-packages.sh. With that patch an interrupt is sent with Super+C, which leaves Control+C free to
+# That layout depends on vte being patched to read Super as Control, which is in patches/vte2.91 and is published in
+# the APT repository of this repository. With that patch an interrupt is sent with Super+C, which leaves Control+C free to
 # be an application shortcut. On an unpatched vte this configuration leaves the terminal with no way to
 # interrupt a running process.
 #

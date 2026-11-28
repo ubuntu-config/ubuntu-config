@@ -13,8 +13,8 @@ change only the MIT licensed part, which the build compiles and links with the p
 
 The build downloads the sources of the image and audio codecs, which CMake checks against their SHA256, and the Rust
 crates of the tokenizers, whose versions cargo resolves at build time, as no Cargo.lock pins them, and whose build
-scripts it runs. So sbuild-options gives the build network access, and ca-certificates for HTTPS. It is the one
-package built with network access. FastFlowLM's own CI builds its packages the same way.
+scripts it runs, so the build needs network access, which CI gives every build. FastFlowLM's own CI builds its
+packages the same way.
 
 prefix-cache-shared-history.patch
     The server's prefix cache saves the model's state while it reads a prompt, so that a later prompt which starts

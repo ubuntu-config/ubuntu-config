@@ -1,9 +1,15 @@
 # Builds the patched packages, which runs their test suites with the tests the patches add to them, and then runs the
-# tests in tests/<source-package>/ against those builds, each test in a job of its own.
+# tests in tests/<source-package>/ against those builds, each test in a job of its own. On the default branch, the
+# builds which differ from the published ones and the newer packages of vendors without an APT repository are then
+# published in the APT repository of this repository, see ci/apt-repository.py. A daily pipeline schedule on the default
+# branch runs the whole pipeline, which publishes the builds of what Ubuntu and the vendors published since, and also
+# checks the releases of the patched Firefox add-ons.
 
 stages:
   - build
   - test
+  - publish
+  - deploy
 
 workflow:
   rules:
@@ -69,9 +75,9 @@ default:
       - runner_system_failure
       - scheduler_failure
 
-# The source is fetched and patched by rebuild-patched-packages.sh, as for a local build, and built as an unprivileged
-# user, as sbuild does, since some test suites check what root is allowed regardless, like reading a file without
-# permission.
+# The source is fetched and patched by rebuild-patched-packages.sh, which gives the build the version following the
+# published one, and built as an unprivileged user, since some test suites check what root is allowed regardless, like
+# reading a file without permission. The source package is built too, for the repository.
 .build:
   stage: build
 
@@ -114,9 +120,10 @@ default:
         echo "$PACKAGE is built in ${release:-resolute}, which is not the release of the image of this job"
         exit 1
       fi
-    - ./rebuild-patched-packages.sh --prepare=build "$PACKAGE"
-    # Build dependencies the Ubuntu archive does not have come from the repositories extra-repositories names, as for
-    # a local build, each line being a key file in the patch directory followed by the repository's sources.list line.
+    - python3 -I ci/apt-repository.py state published-state.json
+    - ./rebuild-patched-packages.sh --prepare=build --state=published-state.json "$PACKAGE"
+    # Build dependencies the Ubuntu archive does not have come from the repositories extra-repositories names, each line
+    # being a key file in the patch directory followed by the repository's sources.list line.
     - |
       if [ -f "patches/$PACKAGE/extra-repositories" ]; then
         grep -vE '^[[:space:]]*(#|$)' "patches/$PACKAGE/extra-repositories" | while read -r key type rest; do
@@ -129,7 +136,10 @@ default:
     - export DEB_BUILD_OPTIONS="$(cat "patches/$PACKAGE/build-options" 2>/dev/null || true)"
     # GitLab keeps only the first 4 MiB of the output of a job, which a build exceeds, so the output of the build is
     # kept as build/$PACKAGE.build, and only its end is printed when the build fails.
-    - su builder -c "cd build/$PACKAGE/*/ && dpkg-buildpackage --build=binary --no-sign --jobs=$(nproc)" > "build/$PACKAGE.build" 2>&1 || { tail -n 200 "build/$PACKAGE.build"; exit 1; }
+    - su builder -c "cd build/$PACKAGE/*/ && dpkg-buildpackage --build=full --no-sign --jobs=$(nproc)" > "build/$PACKAGE.build" 2>&1 || { tail -n 200 "build/$PACKAGE.build"; exit 1; }
+    # On the default branch, a build which differs from the published one is uploaded for the publish job, all its
+    # packages, also the debug symbols the artifacts leave out, and its source package.
+    - if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then python3 -I ci/apt-repository.py upload "$PACKAGE"; fi
 
   # The packages are for the tests of the same pipeline, and their debug symbols, in the .ddeb files, for the backtraces
   # of core files there. Firefox's debug symbols are left out, which are 825 MB of the 952 MB of packages a build of
@@ -329,6 +339,7 @@ test_session:
           - text-editor
           - ptyxis
           - firefox
+          - firefox-launch-window
           - chromium
           - chromium-quit
           - dock-quit-firefox
@@ -399,6 +410,7 @@ test_global_menu:
           - global-menu-firefox
           - global-menu-app-name
           - global-menu-quit-firefox
+          - global-menu-quit-firefox-warning
         SESSION_TEST_APPS: ""
 
 # Chromium runs with its sandbox, which needs the namespaces a privileged container allows, as on GitLab's hosted
@@ -646,3 +658,110 @@ test_firefox_session:
     - mkdir /tmp/gtk-root
     - dpkg-deb -x build/gtk+3.0/libgtk-3-0t64_*.deb /tmp/gtk-root
     - su tester -c "tests/firefox/run-session.sh /tmp/mutter-root /tmp/gtk-root /usr/lib/firefox/firefox ubuntu:GNOME out/firefox-session-$SCENARIO $SCENARIO"
+
+# Finds the newest .deb of the packages whose vendors publish no APT repository, see fetch-vendor-debs.py, and uploads
+# those newer than the published ones for the publish job. A failure blocks the publish of this pipeline, so that it is
+# not missed.
+vendor:
+  stage: build
+
+  image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
+
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+  before_script:
+    - !reference [.apt, before_script]
+    - apt-get update -q
+    - apt-get install -y -q --no-install-recommends ca-certificates dpkg-dev gpgv python3
+
+  script:
+    - python3 -I ci/apt-repository.py state published-state.json
+    - python3 -I fetch-vendor-debs.py --state=published-state.json --fetch --output=fetched
+    - python3 -I ci/apt-repository.py vendor fetched
+
+# Fails while addons.mozilla.org offers another release of a patched Firefox add-on than the one firefox-addons/ pins,
+# reporting whether the patches apply to it, see firefox-addons/check-addon-release.py. It runs in the daily schedule.
+# Nothing waits for it, so a new release does not hold up publishing.
+firefox_addons:
+  stage: deploy
+
+  image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
+
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+
+  needs: []
+
+  before_script:
+    - !reference [.apt, before_script]
+    - apt-get update -q
+    - apt-get install -y -q --no-install-recommends ca-certificates patch python3
+
+  script:
+    - |
+      status=0
+      for dir in firefox-addons/*/; do
+        [ -f "$dir/release" ] || continue
+        out=$(python3 -I firefox-addons/check-addon-release.py "$dir") || status=1
+        [ -z "$out" ] || { echo "$out"; status=1; }
+      done
+      exit $status
+
+# Adds the builds and vendor packages the jobs of this pipeline uploaded to the APT repository, once every build and
+# test passed, and writes its Pages site, see ci/apt-repository.py. Only this job has the signing key, through the
+# environment the APT_SIGNING_KEY variable is limited to. The publish of a pipeline which is not the one of the newest
+# commit exits with 3, which the job allows as a failure.
+publish:
+  stage: publish
+
+  image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
+
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+  environment:
+    name: apt-repository
+    url: $CI_PAGES_URL
+
+  resource_group: apt-repository
+
+  dependencies: []
+
+  before_script:
+    - !reference [.apt, before_script]
+    - apt-get update -q
+    - apt-get install -y -q --no-install-recommends apt-utils ca-certificates dpkg-dev git gpg gpg-agent python3
+
+  script:
+    - python3 -I ci/apt-repository.py publish public
+
+  allow_failure:
+    exit_codes: 3
+
+  artifacts:
+    paths:
+      - public
+    expire_in: 1 week
+
+# Deploys the Pages site the publish job wrote. A publish which exited with 3 wrote none, and this job exits with 3 too.
+pages:
+  stage: deploy
+
+  image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
+
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+  needs:
+    - publish
+
+  script:
+    - '[ -d public ] || exit 3'
+
+  allow_failure:
+    exit_codes: 3
+
+  artifacts:
+    paths:
+      - public

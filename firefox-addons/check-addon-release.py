@@ -68,7 +68,7 @@ def main():
             print("    url %s" % url)
             print("    sha256 %s" % digest)
             print()
-            print("and install it with configure-gnome-desktop.sh --apply and install-rebuild-patched-packages.sh --apply.")
+            print("and install it with configure-gnome-desktop.sh --apply.")
         else:
             print("The patches do not apply to %s:" % version)
             print((result.stdout + result.stderr).rstrip())

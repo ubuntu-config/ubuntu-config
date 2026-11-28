@@ -1,17 +1,15 @@
 #!/usr/bin/python3 -I
-"""Download the newest .deb of packages whose vendors publish no APT repository, into the local repository.
+"""Find the newest .deb of packages whose vendors publish no APT repository, for the APT repository of this repository.
 
-For each package in PACKAGES below, find the newest version its vendor offers, and when it is not yet in the local
-repository /usr/local/lib/debs, download it, verify it, publish it there under its Debian file name, remove the older
-versions of the same package from there, and let rebuild-patched-packages --refresh regenerate the repository's index
-and the holds of unattended-upgrades. Nothing is installed: the downloaded package simply becomes the candidate, so
-the next ordinary apt upgrade upgrades it where it is installed. unattended-upgrades does not, because it holds every
-package in the local repository except patched rebuilds, see Unattended upgrades in rebuild-patched-packages.sh. A
-package which is not installed stays so until it is installed by hand, with apt install.
+For each package in PACKAGES below, find the newest version its vendor offers, and when it is not the one the
+published repository has, download it and verify it. The CI of this repository runs this in its vendor job, which
+ci/apt-repository.py vendor then adds to the repository, see .gitlab-ci.yml. A package packed here, a GitHubBinary, is
+hosted in the repository. Any other is only indexed there, with a path the repository redirects to the vendor's own
+download, so that its .deb is not hosted by this repository. apt verifies the download against the SHA256 the index
+records, so a file the vendor changes under the same URL is refused.
 
-The local repository is pinned at 1001 by lockdown-apt-sources.sh, which makes apt downgrade an installed package to
-the version there. A version lower than the one already in the repository is therefore never published, it is only
-reported.
+The repository is pinned at 1001 by lockdown-apt-sources.sh, which makes apt downgrade an installed package to the
+version there. A version which is not higher than the published one is therefore never fetched, it is only reported.
 
 The kind of a download's source decides how it is verified:
 
@@ -19,7 +17,7 @@ The kind of a download's source decides how it is verified:
                    member named _gpgbuilder holds the checksums of the other members, signed with the vendor's key.
                    The key is kept in this repository in vendor-debs/, so that a download signed with another key is
                    refused. When the vendor changes its key, the fetch fails naming the new key, until the new key
-                   replaces the old one there and is installed.
+                   replaces the old one there.
   GitHubRelease    a release asset on GitHub, checked against the SHA256 GitHub publishes for it. That catches a
                    download corrupted or altered on its way, but not a release published by whoever controls the
                    project's account.
@@ -28,50 +26,40 @@ The kind of a download's source decides how it is verified:
                    executable without running it, so that a release linking another library depends on its package.
 
 A downloaded package has to carry the package name it is fetched as, so that a vendor cannot replace another package
-through the local repository, which is otherwise not locked down.
+through the repository.
 
-Which versions were last fetched is kept in /var/lib/vendor-debs/state.json, by the URL they were downloaded from, so
-that a package is downloaded again only when its vendor offers a new one.
-
-Failures are reported on stderr, for cron to mail, and to syslog, so that a missing mail transport cannot swallow
-them. One package failing does not stop the others.
+Whether a package is current is decided from the state of the published repository, which ci/apt-repository.py state
+writes and the Pages site of the repository serves as state.json: a package is fetched again only when its vendor
+offers it from another URL than the published version was fetched from.
 
 
 Usage
 -----
-  ./fetch-vendor-debs.py [package...]                report what would be downloaded, change nothing (default)
-  sudo fetch-vendor-debs --fetch [package...]        download and publish whatever is newer
+  ./fetch-vendor-debs.py --state=FILE [package...]                     report what would be fetched, change nothing
+  ./fetch-vendor-debs.py --state=FILE --fetch --output=DIR [package...]  fetch whatever is newer into DIR
 
-Naming packages limits the run to them, and without names every package is included.
+Naming packages limits the run to them, and without names every package is included. --fetch writes, for each
+package it fetched, DIR/<package>.deb and DIR/<package>.json with the package's name, its version, the URL it was
+downloaded from and whether it is hosted, which ci/apt-repository.py vendor reads.
 
---fetch prints nothing when everything is current, so a daily cron job stays quiet until there is something to say.
-It prints a summary when it publishes, so that a new version is still mailed as a notification.
+The state of the published repository can be read from its Pages site:
 
+  ./fetch-vendor-debs.py --state=<(curl -sf https://ubuntu-config.gitlab.io/ubuntu-config/state.json)
 
-Installing
-----------
-Root runs this from cron, and apt installs the packages it publishes as root, so it and the keys it verifies with
-have to be as trusted as root itself. Root therefore runs only root-owned copies installed from the repository with
-install-fetch-vendor-debs.sh, never the repository itself, which your user can change. Run from the repository, it
-reports each installed copy that differs from the repository.
-
-The local repository itself is set up by install-rebuild-patched-packages.sh, which also installs
-rebuild-patched-packages, the script regenerating the repository's index.
+Failures are reported on stderr. One package failing does not stop the others, and makes the run exit with 1.
 
 
 Adding a package
 ----------------
 Add it to PACKAGES below, keyed by its Debian package name: a GitHubRelease for a project which publishes its .deb as
 a release asset, a GitHubBinary for one which publishes only an executable, or a SignedRedirect for a vendor which
-redirects a fixed URL to its newest .deb and signs it, with its key in vendor-debs/. Then install the result with
-install-fetch-vendor-debs.sh.
+redirects a fixed URL to its newest .deb and signs it, with its key in vendor-debs/. Add the package to the CHECKS of
+lockdown-apt-sources.sh as coming from ubuntu-config.gitlab.io when Ubuntu or another repository has it too.
 """
 
 import argparse
 import base64
 import collections
-import filecmp
-import functools
 import hashlib
 import json
 import os
@@ -79,25 +67,14 @@ import re
 import shutil
 import subprocess
 import sys
-import syslog
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 
-LOCAL_REPO = '/usr/local/lib/debs'
-STATE_DIR = '/var/lib/vendor-debs'
-# Maps each package name to the URL its newest version was last downloaded from, and the file in the local repository
-# that version is.
-STATE_FILE = f'{STATE_DIR}/state.json'
-KEY_DIR = '/usr/local/share/vendor-debs'
-INSTALLED_SCRIPT = '/usr/local/bin/fetch-vendor-debs'
-CRON_JOB = '/etc/cron.daily/fetch-vendor-debs'
-# The installed copy, as for any script root runs.
-REFRESH_COMMAND = ['/usr/local/bin/rebuild-patched-packages', '--refresh']
-
 SCRIPT = os.path.realpath(__file__)
 REPO_DIR = os.path.dirname(SCRIPT)
+KEY_DIR = os.path.join(REPO_DIR, 'vendor-debs')
 
 # A generic client name, since GitHub's API refuses requests without one.
 USER_AGENT = 'ubuntu-config-fetch-vendor-debs'
@@ -120,10 +97,17 @@ class FetchError(Exception):
 
 
 def request(url, method='GET', accept=None):
-    """Returns a urllib request for url which identifies this client."""
+    """Returns a urllib request for url which identifies this client.
+
+    A request to GitHub's API is authenticated with the token in the environment variable GITHUB_TOKEN when it is set,
+    since GitHub allows a client without one only 60 requests an hour, counted by its address, which the shared
+    runners of GitLab CI share with other projects.
+    """
     headers = {'User-Agent': USER_AGENT}
     if accept:
         headers['Accept'] = accept
+    if os.environ.get('GITHUB_TOKEN') and url.startswith('https://api.github.com/'):
+        headers['Authorization'] = f'Bearer {os.environ["GITHUB_TOKEN"]}'
     return urllib.request.Request(url, method=method, headers=headers)
 
 
@@ -455,11 +439,9 @@ PACKAGES = {
 }
 
 
-def log(priority, message):
-    """Reports message on stderr and to syslog."""
+def report(message):
+    """Reports message on stderr."""
     print(f'fetch-vendor-debs: {message}', file=sys.stderr)
-    syslog.openlog('fetch-vendor-debs', 0, syslog.LOG_DAEMON)
-    syslog.syslog(priority, message)
 
 
 def run(arguments, **kwargs):
@@ -487,59 +469,32 @@ def compare_versions(a, b):
     return 0
 
 
-def repository_versions(package):
-    """Returns the versions of package in the local repository, as a list of (version, file name), highest first."""
-    found = []
-    for entry in os.scandir(LOCAL_REPO):
-        # Files starting with a dot are ones being written, which apt does not see either.
-        if entry.name.startswith('.') or not entry.name.endswith('.deb') or not entry.is_file():
-            continue
-        fields = deb_fields(entry.path)
-        if fields['Package'] == package:
-            found.append((fields['Version'], entry.name))
-    return sorted(found, key=functools.cmp_to_key(lambda a, b: compare_versions(b[0], a[0])))
+def read_state(path):
+    """Returns the vendor packages of the state of the published repository in path, as a dict by package name.
 
-
-def read_state():
-    """Returns what was last fetched, as described at STATE_FILE, or an empty dict when nothing was.
-
-    A state which cannot be read is reported and treated as none, which only means downloading everything again.
+    Exits with a message when the state cannot be read.
     """
     try:
-        with open(STATE_FILE) as file:
+        with open(path) as file:
             state = json.load(file)
-        if isinstance(state, dict):
-            return state
-        raise ValueError('not an object')
-    except FileNotFoundError:
-        return {}
-    except ValueError as error:
-        print(f'fetch-vendor-debs: ignoring {STATE_FILE}, which cannot be read: {error}', file=sys.stderr)
-        return {}
+        if not isinstance(state, dict):
+            raise ValueError('not an object')
+    except (OSError, ValueError) as error:
+        sys.exit(f'fetch-vendor-debs: cannot read the state {path}: {error}')
+    return state.get('vendor') or {}
 
 
-def write_state(state):
-    """Replaces the state file with the given state."""
-    os.makedirs(STATE_DIR, mode=0o755, exist_ok=True)
-    temporary = f'{STATE_FILE}.new'
-    with open(temporary, 'w') as file:
-        json.dump(state, file, indent=2, sort_keys=True)
-        file.write('\n')
-    os.replace(temporary, STATE_FILE)
+def is_current(package, offer, published):
+    """Returns whether offer is the one the published version of package was fetched from."""
+    recorded = published.get(package)
+    return isinstance(recorded, dict) and recorded.get('url') == offer.url
 
 
-def is_current(package, offer, state):
-    """Returns whether offer is the one last fetched for package and its file is still in the local repository."""
-    recorded = state.get(package)
-    return (isinstance(recorded, dict) and recorded.get('url') == offer.url
-            and os.path.isfile(os.path.join(LOCAL_REPO, recorded.get('file') or '.missing')))
+def fetch_one(package, source, offer, published, output):
+    """Downloads and verifies offer and writes it into output when it is newer than the published version.
 
-
-def publish(package, source, offer, state):
-    """Downloads and verifies offer and publishes it in the local repository when it is newer than the version there.
-
-    Records the offer in state either way, so that it is not downloaded again. Returns a line describing what was
-    published, or None when nothing was. Raises FetchError when the download fails, does not verify or is not package.
+    Returns a line describing what was fetched, or None when nothing was. Raises FetchError when the download fails,
+    does not verify or is not package.
     """
     with tempfile.TemporaryDirectory(prefix='fetch-vendor-debs-') as directory:
         path = os.path.join(directory, 'download')
@@ -553,138 +508,79 @@ def publish(package, source, offer, state):
             raise FetchError(f'{offer.url} is for the architecture {fields["Architecture"]}, not amd64')
         version = fields['Version']
 
-        existing = repository_versions(package)
-        if existing and compare_versions(version, existing[0][0]) <= 0:
-            if compare_versions(version, existing[0][0]) < 0:
-                log(syslog.LOG_WARNING, f'{package}: {offer.url} is version {version}, lower than {existing[0][0]} in '
-                                        f'the local repository, which is kept')
-            state[package] = {'url': offer.url, 'file': existing[0][1]}
+        recorded = published.get(package) or {}
+        if recorded.get('version') and compare_versions(version, recorded['version']) <= 0:
+            report(f'{package}: {offer.url} is version {version}, not higher than the published '
+                   f'{recorded["version"]}, which is kept')
             return None
 
-        # The Debian file name, in which the version is without its epoch.
-        name = f'{package}_{version.partition(":")[2] or version}_{fields["Architecture"]}.deb'
-        temporary = os.path.join(LOCAL_REPO, f'.{name}.new')
-        shutil.copyfile(path, temporary)
-        os.chmod(temporary, 0o644)
-        os.replace(temporary, os.path.join(LOCAL_REPO, name))
-
-    removed = [file for _, file in existing if file != name]
-    for file in removed:
-        os.remove(os.path.join(LOCAL_REPO, file))
-    state[package] = {'url': offer.url, 'file': name}
-    return f'{package}: published {version} as {name}' + (f', removed {", ".join(removed)}' if removed else '')
+        shutil.copyfile(path, os.path.join(output, f'{package}.deb'))
+    with open(os.path.join(output, f'{package}.json'), 'w') as file:
+        json.dump({'package': package, 'version': version, 'url': offer.url,
+                   'hosted': isinstance(source, GitHubBinary)}, file, indent=2)
+        file.write('\n')
+    return f'{package}: fetched {version} from {offer.url}'
 
 
-def install_drift():
-    """Returns a line for each installed copy which differs from the repository this runs from.
-
-    Returns nothing when run as an installed copy, which has no repository next to it.
-    """
-    keys = os.path.join(REPO_DIR, 'vendor-debs')
-    if not os.path.isdir(keys):
-        return []
-    pairs = [(SCRIPT, INSTALLED_SCRIPT), (os.path.join(REPO_DIR, 'cron.daily', 'fetch-vendor-debs'), CRON_JOB)]
-    pairs += [(os.path.join(keys, name), os.path.join(KEY_DIR, name)) for name in sorted(os.listdir(keys))]
-    drift = []
-    for source, installed in pairs:
-        if not os.path.isfile(installed):
-            drift.append(f'  {installed} is not installed')
-        elif not filecmp.cmp(source, installed, shallow=False):
-            drift.append(f'  {installed} differs from {source}')
-    return drift
-
-
-def check(packages):
+def check(packages, published):
     """Reports what --fetch would download, without changing anything. Returns the exit status."""
-    drift = install_drift()
-    if drift:
-        print('=== installed copies differ from the repository, update them with install-fetch-vendor-debs.sh ===')
-        print('\n'.join(drift))
-        print()
-    state = read_state()
     pending = 0
     failed = False
     for package in packages:
         try:
             offer = PACKAGES[package].locate()
         except FetchError as error:
-            print(f'fetch-vendor-debs: {package}: {error}', file=sys.stderr)
+            report(f'{package}: {error}')
             failed = True
             continue
-        if not is_current(package, offer, state):
+        if not is_current(package, offer, published):
             print(f'{package}: would download {offer.url}')
             pending += 1
     if not pending and not failed:
-        print('everything current, nothing to download')
-    print()
-    print('Nothing was downloaded. Re-run with --fetch as root to download.')
+        print('every published package is current, nothing to download')
     return 1 if failed else 0
 
 
-def fetch(packages):
-    """Downloads and publishes whatever is newer, printing only what was published. Returns the exit status."""
-    if os.geteuid() != 0:
-        sys.exit('fetch-vendor-debs: --fetch requires root, re-run with sudo')
+def fetch(packages, published, output):
+    """Fetches whatever is newer into output, printing what was fetched. Returns the exit status."""
     missing = [command for command in REQUIRED_COMMANDS if shutil.which(command) is None]
     if missing:
-        log(syslog.LOG_ERR, f'cannot fetch, these commands are missing: {" ".join(missing)}')
+        report(f'cannot fetch, these commands are missing: {" ".join(missing)}')
         return 1
-    # Both are checked before anything is published, since a package published without them would be in the local
-    # repository without being in its index and without its hold.
-    if not os.path.isdir(LOCAL_REPO) or not os.access(REFRESH_COMMAND[0], os.X_OK):
-        log(syslog.LOG_ERR, f'the local repository {LOCAL_REPO} or {REFRESH_COMMAND[0]} does not exist, set them up '
-                            f'with install-rebuild-patched-packages.sh')
-        return 1
-    drift = install_drift()
-    if drift:
-        print(f'installed copies differ from the repository, the keys are read from {KEY_DIR}:')
-        print('\n'.join(drift))
-
-    state = read_state()
-    published = []
+    os.makedirs(output, exist_ok=True)
     failed = False
     for package in packages:
         try:
             offer = PACKAGES[package].locate()
-            if is_current(package, offer, state):
+            if is_current(package, offer, published):
                 continue
-            line = publish(package, PACKAGES[package], offer, state)
-            # Recorded right away, so that a later failure does not cause this download to be repeated.
-            write_state(state)
+            line = fetch_one(package, PACKAGES[package], offer, published, output)
             if line:
-                published.append(line)
-        # Writing to the local repository or the state file fails with OSError.
+                print(line)
+        # Writing into the output directory fails with OSError.
         except (FetchError, OSError) as error:
-            log(syslog.LOG_ERR, f'{package}: {error}')
+            report(f'{package}: {error}')
             failed = True
-
-    if published:
-        print('\n'.join(published))
-        sys.stdout.flush()
-        # Its own errors go to stderr and syslog, so only that it failed is added here.
-        result = subprocess.run(REFRESH_COMMAND)
-        if result.returncode != 0:
-            log(syslog.LOG_ERR, f'{" ".join(REFRESH_COMMAND)} failed with exit status {result.returncode}')
-            return 1
-        print()
-        print('Downloaded packages are now the apt candidate. The next apt upgrade upgrades the installed ones, which '
-              'unattended-upgrades holds.')
     return 1 if failed else 0
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Download the newest .deb of packages whose vendors publish no APT repository into the local '
-                    'repository.')
-    parser.add_argument('--fetch', action='store_true', help='download and publish whatever is newer (root)')
+        description='Find the newest .deb of packages whose vendors publish no APT repository.')
+    parser.add_argument('--state', required=True, metavar='FILE', help='the state of the published repository')
+    parser.add_argument('--fetch', action='store_true', help='fetch whatever is newer')
+    parser.add_argument('--output', metavar='DIR', help='the directory --fetch writes into')
     parser.add_argument('packages', nargs='*', metavar='package',
                         help=f'limit the run to these packages, out of {", ".join(sorted(PACKAGES))}')
     args = parser.parse_args()
     unknown = [package for package in args.packages if package not in PACKAGES]
     if unknown:
         parser.error(f'unknown package {", ".join(unknown)}, known are {", ".join(sorted(PACKAGES))}')
+    if args.fetch and not args.output:
+        parser.error('--fetch needs --output')
     packages = args.packages or sorted(PACKAGES)
-    sys.exit(fetch(packages) if args.fetch else check(packages))
+    published = read_state(args.state)
+    sys.exit(fetch(packages, published, args.output) if args.fetch else check(packages, published))
 
 
 if __name__ == '__main__':

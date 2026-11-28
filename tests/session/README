@@ -272,9 +272,13 @@ run-session-tests.sh then runs the tests. Both run as root in a privileged conta
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which
 configure-gnome-desktop.sh raises the limit (sysctl.d/60-inotify-instances.conf). With rootless Docker, from the root of
-the repository, and the packages of the local repository:
+the repository, and the patched packages of the APT repository of this repository downloaded into /tmp/debs, without
+their debug symbols:
 
-  docker run --rm --privileged -v "$PWD:/repo:ro" -v /usr/local/lib/debs:/debs:ro -v /tmp/session-test:/out \
+  mkdir -p /tmp/debs && (cd /tmp/debs && apt-get download $(python3 -c 'import apt; print(*sorted(p.name for p in
+    apt.Cache() if p.candidate and not p.name.endswith(("-dbg", "-mozsymbols")) and any(o.site ==
+    "ubuntu-config.gitlab.io" and o.component == "main" for o in p.candidate.origins)))'))
+  docker run --rm --privileged -v "$PWD:/repo:ro" -v /tmp/debs:/debs:ro -v /tmp/session-test:/out \
     registry.gitlab.com/tozd/docker/base:ubuntu-resolute bash -c '
       apt-get update -q && apt-get install -y -q ca-certificates &&
       cp /repo/sources.list.d/xtradeb-ubuntu-apps-resolute.sources /etc/apt/sources.list.d/ &&

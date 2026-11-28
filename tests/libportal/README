@@ -13,10 +13,12 @@ libportal activation token: run-libportal-token.sh, libportal_token.py and openu
     libportal and its GTK helpers are tested without installing them, so the packages to test are extracted, and the
     test runs with the installed GTK 4 and GTK 3 and their introspection data:
 
-      mkdir /tmp/mutter-root /tmp/libportal-root
-      for p in mutter libmutter-18-0; do dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/mutter-root; done
+      mkdir -p /tmp/debs /tmp/mutter-root /tmp/libportal-root
+      (cd /tmp/debs && apt-get download mutter libmutter-18-0 libportal1 libportal-gtk4-1 libportal-gtk3-1 \
+        gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 gir1.2-xdpgtk3-1.0)
+      for p in mutter libmutter-18-0; do dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/mutter-root; done
       for p in libportal1 libportal-gtk4-1 libportal-gtk3-1 gir1.2-xdp-1.0 gir1.2-xdpgtk4-1.0 gir1.2-xdpgtk3-1.0; do
-        dpkg-deb -x /usr/local/lib/debs/${p}_*.deb /tmp/libportal-root
+        dpkg-deb -x /tmp/debs/${p}_*.deb /tmp/libportal-root
       done
       ./run-libportal-token.sh /tmp/mutter-root /tmp/libportal-root /tmp/libportal-token-test
 

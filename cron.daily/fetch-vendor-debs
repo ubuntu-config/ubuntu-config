@@ -1,9 +1,0 @@
-#!/bin/sh
-#
-# Installed as /etc/cron.daily/fetch-vendor-debs by install-fetch-vendor-debs.sh, which copies it so that root runs
-# only root-owned files. run-parts ignores any name containing a dot, so the name must stay extensionless.
-#
-# The fetch is silent while everything is current, so mail arrives only when a new version was downloaded or when
-# something failed. cron.daily/rebuild-patched-packages describes where that mail goes.
-
-exec /usr/local/bin/fetch-vendor-debs --fetch
