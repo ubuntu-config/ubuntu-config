@@ -1,0 +1,21 @@
+Description: Fix gdk window used to associate native menu.
+ This change makes plasma global menubar import the menu on window
+ change.
+ .
+ Backported to Thunderbird 140 (Gecko 140).
+Author: Jesper Schmitz Mouridsen <jesper@schmitz.computer>
+Origin: backport, https://github.com/mozilla-firefox/firefox/commit/75ff8b6ff35c
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=1974023
+Applied-Upstream: 142
+Last-Update: 2026-11-28
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -738,6 +738,8 @@
+   if (NS_WARN_IF(!gdkWin)) {
+     return;
+   }
++
++  gdkWin = gdk_window_get_toplevel(gdkWin);
+ 
+ #  ifdef MOZ_WAYLAND
+   if (auto* display = widget::WaylandDisplayGet()) {

@@ -12,6 +12,7 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -1694,6 +1695,31 @@ def menu_app(session, checks, out_dir, toolkit):
     click_path(session, ["View", "Zoom", "Zoom In"])
     checks.check(f"{toolkit}: clicking View, Zoom, Zoom In activates the item of the submenu",
                  wait_for(lambda: "Zoom _In" in activated(), 5), str(activated()))
+    # A submenu in a submenu leaves the submenu around it open.
+    click_path(session, ["View", "Zoom", "Zoom Presets"])
+    state = wait_menu(session, lambda s: submenu_open(s["items"], "Zoom Presets"), 5)
+    checks.check(f"{toolkit}: clicking Zoom Presets in View, Zoom opens it in Zoom, which stays open",
+                 submenu_open(state["items"], "Zoom") and submenu_open(state["items"], "Zoom Presets"), str(state))
+    session.call("clickGlobalMenuItem", "Half Size")
+    checks.check(f"{toolkit}: clicking Half Size in Zoom Presets activates the item of the inner submenu",
+                 wait_for(lambda: "_Half Size" in activated(), 5), str(activated()))
+    # The keys reach it as well: P in Zoom opens Zoom Presets, and Escape there closes only Zoom Presets.
+    close_menus(session)
+    session.press("v", "Alt_L")
+    wait_menu(session, lambda s: s["open"] == "View")
+    session.press("z")
+    wait_menu(session, lambda s: submenu_open(s["items"], "Zoom") and s["focus"] == "Zoom In")
+    session.press("p")
+    state = wait_menu(session, lambda s: submenu_open(s["items"], "Zoom Presets") and s["focus"] == "Half Size")
+    checks.check(f"{toolkit}: in Zoom, P opens Zoom Presets inside Zoom with the keyboard focus on Half Size",
+                 submenu_open(state["items"], "Zoom Presets") and state["focus"] == "Half Size", str(state))
+    session.press("Escape")
+    state = wait_menu(session, lambda s: submenu_open(s["items"], "Zoom") and
+                      not submenu_open(s["items"], "Zoom Presets") and s["focus"] == "Zoom Presets")
+    checks.check(f"{toolkit}: Escape in Zoom Presets closes only Zoom Presets, with the keyboard focus back on it",
+                 submenu_open(state["items"], "Zoom") and not submenu_open(state["items"], "Zoom Presets") and
+                 state["focus"] == "Zoom Presets", str(state))
+    close_menus(session)
     click_path(session, ["View", "Show Toolbar"])
     checks.check(f"{toolkit}: clicking View, Show Toolbar activates it", wait_for(lambda: "Show _Toolbar" in activated(), 5),
                  str(activated()))
@@ -2194,7 +2220,8 @@ EARLIER_PAGE = "page_visited_earlier"
 @test
 def global_menu_firefox(session, checks, out_dir):
     """Firefox names its menu with org_kde_kwin_appmenu with the preferences of firefox/policies.json, and New Window in
-    its File menu opens a window. Firefox exports the access keys of its menus as mnemonics with
+    its File menu opens a window. The top bar names the application Firefox, as its desktop file does with
+    desktop-name.patch of patches/firefox/, and not Firefox Web Browser. Firefox exports the access keys of its menus as mnemonics with
     patches/firefox/global-menu-mnemonics.patch, so Alt+F opens File, and the underscores of a label as they are, so the
     History entry of a page whose title has underscores shows them. With global-menu-icons.patch, the entry also has an
     icon, and so has the bookmark of the page the first time its folder opens, although Firefox adds the icon of a menu
@@ -2327,7 +2354,9 @@ def global_menu_firefox(session, checks, out_dir):
 
     try:
         return electron_or_browser(session, checks, "Firefox", "firefox about:blank", "Firefox", None, "f",
-                                   [(visit, f"loads the page {ICON_PAGE}", lambda window: find(session.windows(), titled(ICON_PAGE))),
+                                   [(lambda window: None, "the top bar names the application Firefox, without a description",
+                                     lambda window: menu_state(session)["titles"][0] == "Firefox"),
+                                    (visit, f"loads the page {ICON_PAGE}", lambda window: find(session.windows(), titled(ICON_PAGE))),
                                     (open_history, f"the History menu lists {ICON_PAGE} with its underscores and its icon",
                                      lambda window: bool(history.get("entry") and history["entry"]["icon"])),
                                     (read_default_icon, f"the History menu lists {EARLIER_PAGE}, which has no favicon, "
@@ -2358,6 +2387,209 @@ def global_menu_firefox(session, checks, out_dir):
             checks.check(f"the History menu showed its entries in the orders {history['reopened']}", False)
         if "bookmarks" in history and not (history["bookmark"] and history["bookmark"]["icon"]):
             checks.check(f"the Bookmarks menu had the items {history['bookmarks']}", False)
+
+
+class Marionette:
+    """A client of the Marionette protocol of Firefox and Thunderbird, which an application started with --marionette
+    and MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 serves on port 2828, for scripts in the context of its windows."""
+
+    def __init__(self, port=2828, timeout=60):
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                self.socket = socket.create_connection(("127.0.0.1", port), timeout=30)
+                break
+            except OSError:
+                if time.monotonic() > end:
+                    raise
+                time.sleep(1)
+        self.buffer = b""
+        self.id = 0
+        self._read()
+        self.command("WebDriver:NewSession", {})
+        self.command("Marionette:SetContext", {"value": "chrome"})
+
+    def _read(self):
+        while b":" not in self.buffer:
+            self.buffer += self.socket.recv(65536)
+        length, rest = self.buffer.split(b":", 1)
+        while len(rest) < int(length):
+            rest += self.socket.recv(65536)
+        self.buffer = rest[int(length):]
+        return json.loads(rest[:int(length)])
+
+    def command(self, name, parameters):
+        self.id += 1
+        data = json.dumps([0, self.id, name, parameters]).encode()
+        self.socket.sendall(str(len(data)).encode() + b":" + data)
+        while True:
+            message = self._read()
+            if message[0] == 1 and message[1] == self.id:
+                if message[2]:
+                    raise RuntimeError(f"{name}: {message[2]}")
+                return message[3]
+
+    def use_window(self, uri):
+        """Runs the scripts in the window whose document has the given URI."""
+        for handle in self.command("WebDriver:GetWindowHandles", {}):
+            self.command("WebDriver:SwitchToWindow", {"handle": handle})
+            if self.run("return document.documentURI;") == uri:
+                return
+        raise RuntimeError(f"no window {uri}")
+
+    def run(self, script):
+        return self.command("WebDriver:ExecuteScript", {"script": script, "args": []})["value"]
+
+
+# The state of Thunderbird's menu bar toolbar in a window: whether it is collapsed, whether it is visible, its height,
+# and the activations of the menu bar, which shows it, since the last call, which Alt alone causes. A collapsed toolbar
+# keeps a height, but takes no space in the window.
+THUNDERBIRD_MENUBAR = """
+const toolbar = document.getElementById("toolbar-menubar");
+if (!window.sessionTestMenubarLog) {
+  window.sessionTestMenubarLog = [];
+  window.addEventListener("DOMMenuBarActive", () => window.sessionTestMenubarLog.push("active"), true);
+}
+return {collapsed: toolbar.collapsed, visible: toolbar.checkVisibility({visibilityProperty: true}),
+        height: Math.round(toolbar.getBoundingClientRect().height),
+        activated: window.sessionTestMenubarLog.splice(0).length};
+"""
+
+
+# The preferences of the Thunderbird profile of global_menu_thunderbird: Local Folders, the account which holds the
+# folders on the computer, so that the Folder menu lists folders, and no window which offers to set up an account.
+THUNDERBIRD_PREFS = """
+user_pref("mail.provider.suppress_dialog_on_startup", true);
+user_pref("mail.accountmanager.accounts", "account1");
+user_pref("mail.accountmanager.localfoldersserver", "server1");
+user_pref("mail.account.account1.server", "server1");
+user_pref("mail.server.server1.type", "none");
+user_pref("mail.server.server1.hostname", "Local Folders");
+user_pref("mail.server.server1.userName", "nobody");
+user_pref("mail.server.server1.name", "Local Folders");
+user_pref("mail.server.server1.directory-rel", "[ProfD]Mail/Local Folders");
+"""
+
+
+@test
+def global_menu_thunderbird(session, checks, out_dir):
+    """Thunderbird exports its menu with the preferences of thunderbird/policies.json, with the access keys of its
+    menus as mnemonics (global-menu-mnemonics.patch of patches/thunderbird/), and the icons of its menu items, like the
+    ones of the folders in Go > Folder, which a menu has only once it is first shown (global-menu-icons.patch), drawn
+    for the dark menus of the top bar, so that the icon of Trash, in the text color of the menu, is light. Items without
+    an icon of their own, like the plain items of the Go menu, have none. The menu bar toolbar stays collapsed
+    (collapse-menubar-toolbar-with-global-menu.patch): two taps of Alt, which open and close the menu of the
+    application's name, do not show the menu bar in the window, nor does a menu which the global menu opens, and View >
+    Toolbars does not list the menu bar. A message opened from a file, in a window of its own, does not show the menu
+    bar toolbar either. The top bar names the application Thunderbird, as its desktop file does with
+    desktop-name.patch, and not Thunderbird Mail. Marionette reads the state of the windows."""
+    profile = pathlib.Path.home() / "thunderbird-profile"
+    profile.mkdir(parents=True, exist_ok=True)
+    (profile / "user.js").write_text(THUNDERBIRD_PREFS)
+    # Each empty file in the directory of Local Folders is a folder.
+    folders = profile / "Mail/Local Folders"
+    folders.mkdir(parents=True, exist_ok=True)
+    for name in ("Inbox", "Sent", "Trash"):
+        (folders / name).touch()
+    thunderbird = f"thunderbird --profile {profile}"
+    marionette = {}
+    state = {}
+
+    def menubar(uri="chrome://messenger/content/messenger.xhtml"):
+        if "client" not in marionette:
+            marionette["client"] = Marionette()
+        marionette["client"].use_window(uri)
+        return marionette["client"].run(THUNDERBIRD_MENUBAR)
+
+    def hidden(found):
+        return bool(found) and found["collapsed"] and not found["visible"] and found["activated"] == 0
+
+    def tap_alt_twice(window):
+        menubar()
+        session.call("movePointerAway")
+        app = menu_state(session)["titles"][0]
+        session.press("Alt_L")
+        wait_menu(session, lambda s: s["open"] == app, 5)
+        session.press("Alt_L")
+        wait_menu(session, lambda s: s["open"] is None, 5)
+        time.sleep(1)
+        state["alt"] = menubar()
+
+    def open_file(window):
+        click_path(session, ["File"])
+        time.sleep(1)
+        close_menus(session)
+        time.sleep(1)
+        state["file"] = menubar()
+
+    def open_submenu(items, label):
+        return next((item for item in items or [] if item["label"] == label and "items" in item), None)
+
+    def local_folders(found):
+        folder = open_submenu(found["layout"], "Folder") or {}
+        return (open_submenu(folder.get("items"), "Local Folders") or {}).get("items", [])
+
+    def icons(window):
+        click_path(session, ["Go"])
+        found = wait_menu(session, lambda s: s["open"] == "Go", 5)
+        plain = {item for item in found["items"] or [] if isinstance(item, str) and item != "---"}
+        state["plain"] = [item["label"] for item in found["layout"] or [] if item["label"] in plain and item["icon"]]
+        close_menus(session)
+        click_path(session, ["Go", "Folder", "Local Folders"])
+        found = wait_menu(session, lambda s: any(item["icon"] for item in local_folders(s)), 10)
+        state["folders"] = local_folders(found)
+        state["go"] = found["layout"]
+        state["trash"] = ink_lightness(wait_for(lambda: menu_item_icon(session, "Trash"), 5))
+        close_menus(session)
+
+    def folder_icons():
+        folders = state.get("folders") or []
+        return any(item["label"] == "Trash" and item["icon"] for item in folders) and (state.get("trash") or 0) > 0.5
+
+    def toolbars(window):
+        click_path(session, ["View", "Toolbars"])
+        submenu = open_submenu(wait_menu(session, lambda s: open_submenu(s["layout"], "Toolbars"), 5)["layout"],
+                               "Toolbars") or {}
+        state["toolbars"] = [item["label"] for item in submenu.get("items", [])]
+        close_menus(session)
+
+    def message_window(window):
+        message = pathlib.Path.home() / "message.eml"
+        message.write_text("From: Sender <sender@example.com>\r\nTo: Recipient <recipient@example.com>\r\n"
+                           "Subject: Message in a window\r\nDate: Sat, 28 Nov 2026 12:00:00 +0100\r\n"
+                           "Content-Type: text/plain\r\n\r\nThe body.\r\n")
+        session.call("spawnCommandLine", f"{thunderbird} {message}")
+        opened = shown_window(session, None, lambda w: "Message in a window" in (w["title"] or ""), 30)
+        time.sleep(2)
+        state["message"] = menubar("chrome://messenger/content/messageWindow.xhtml") if opened else None
+
+    try:
+        return electron_or_browser(
+            session, checks, "Thunderbird", f"env MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 {thunderbird} --marionette",
+            "Thunderbird", ["File", "Edit", "View", "Go", "Message", "Events and Tasks", "Tools", "Help"], "f",
+            [(lambda window: None, "the top bar names the application Thunderbird, without a description",
+              lambda window: menu_state(session)["titles"][0] == "Thunderbird"),
+             (tap_alt_twice, "two taps of Alt do not show the menu bar in the window",
+              lambda window: hidden(state.get("alt"))),
+             (open_file, "a menu which the global menu opens does not show the menu bar toolbar",
+              lambda window: hidden(state.get("file"))),
+             (icons, "Go > Folder > Local Folders shows the icons of the folders, light for the dark menus of the top "
+              "bar, and the plain items of the Go menu have no icon",
+              lambda window: folder_icons() and state.get("plain") == []),
+             (toolbars, "View > Toolbars does not list the menu bar",
+              lambda window: bool(state.get("toolbars")) and "Menu Bar" not in state["toolbars"]),
+             (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
+              lambda window: hidden(state.get("message")))])
+    finally:
+        for key in ("alt", "file", "message"):
+            if key in state and not hidden(state[key]):
+                checks.check(f"the menu bar toolbar was {state[key]} after {key}", False)
+        if "folders" in state and not (folder_icons() and state.get("plain") == []):
+            checks.check(f"Local Folders had the items {state['folders']}, the icon of Trash the mean luminance "
+                         f"{state.get('trash')}, and the plain items of the Go menu with an icon were "
+                         f"{state.get('plain')}; the Go menu was {state.get('go')}", False)
+        if "toolbars" in state and "Menu Bar" in state["toolbars"]:
+            checks.check(f"View > Toolbars listed {state['toolbars']}", False)
 
 
 @test

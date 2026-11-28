@@ -150,10 +150,12 @@ measurement of cooling and performance at 04:00 and usually early enough for una
 Ubuntu builds its own packages, with sbuild in a throwaway chroot without network access, except for FastFlowLM, whose
 build downloads its dependencies, with build dependencies installed only inside it. Its unshare mode needs no root even
 to set up the chroot, so everything runs as an unprivileged system user, and a package's build scripts and test suite
-cannot change the system. Builds run in `/tmp`, whose limit on the number of files is raised, since a Firefox build
-holds more files there than systemd's default allows (`systemd/tmp.mount.d/`). GitLab CI builds the patched packages too
-and runs the tests in `tests/<source-package>/` against them (`.gitlab-ci.yml`). Processes which crash in a CI job leave
-their core files in the artifacts of the job, with a backtrace of each (`tests/backtrace-cores.sh`).
+cannot change the system. The chroot is of the system's Ubuntu release, except for Thunderbird, which is built on Ubuntu
+24.04, as the Mozilla Team PPA builds it (`patches/thunderbird/build-release`). Builds run in `/tmp`, whose limit on the
+number of files is raised, since a Firefox build holds more files there than systemd's default allows
+(`systemd/tmp.mount.d/`). GitLab CI builds the patched packages too and runs the tests in `tests/<source-package>/`
+against them (`.gitlab-ci.yml`). Processes which crash in a CI job leave their core files in the artifacts of the job,
+with a backtrace of each (`tests/backtrace-cores.sh`).
 
 Tests which require a whole desktop, such as windows returning to their workspaces after logging out and in, or the
 logout dialog, run in a GNOME session in a container (`tests/session/`): the real gnome-session and GNOME Shell,
@@ -226,7 +228,8 @@ to the menu, while a shortcut of the window, a key with Ctrl or Super, Insert or
 closes the menu and acts in the window. While the middle of the top bar is empty, as it is with the clock moved to the
 right by Just Perfection, the menus have the whole width of the top bar up to the status icons, which keep their full
 width, and follow indicators which extensions add or remove. Otherwise they end before the middle. Menus which do not
-fit are submenus of a » button after the last menu which fits. A long item, such as a page with a long title in
+fit are submenus of a » button after the last menu which fits. A submenu opens inside its menu, also a submenu inside
+another submenu, such as a folder of Thunderbird's folder menus. A long item, such as a page with a long title in
 Firefox's History and Bookmarks menus, ends with an ellipsis where Firefox ends its own menu items, so that its menu
 fits on the monitor.
 
@@ -258,8 +261,10 @@ Requirements:
   its History menu, drawn for the dark menus of the top bar, which a third preference of the policy sets
   (`patches/firefox/`).
 - Thunderbird exporting its menu, which it does only with the same two preferences as Firefox, set as defaults by an
-  enterprise policy (`thunderbird/policies.json`, installed by `configure-gnome-desktop.sh`). Its menus have no
-  underlined letters and no icons, because the patches for them are only in Firefox.
+  enterprise policy (`thunderbird/policies.json`, installed by `configure-gnome-desktop.sh`), and, rebuilt with
+  `patches/thunderbird/`, keeping its own menu bar hidden while the top bar shows its menus, also when Alt is tapped,
+  and exporting the underlined letters of its menus and the icons of its menu items, such as the icons of the folders
+  in its folder menus, drawn for the dark menus of the top bar, which a third preference of the policy sets.
 - Visual Studio Code with its native title bar, without which it draws its menus itself and exports none
   (`window.titleBarStyle` set to `native` by `configure-gnome-desktop.sh`, and left out of Settings Sync).
 

@@ -1,5 +1,7 @@
+import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -23,6 +25,53 @@ const labelMnemonics = new WeakMap();
 
 // The function of each item of addSubmenuItem() which is called when its submenu opens or closes.
 const submenuCallbacks = new WeakMap();
+
+// The open submenu inside each submenu, see SubMenuMenuItem.
+const openNestedSubmenus = new WeakMap();
+
+/**
+ * A PopupSubMenuMenuItem whose submenu also opens inside another submenu. GNOME Shell keeps one submenu of a menu open:
+ * each submenu which opens registers with the top menu, which closes the submenu open before
+ * (PopupSubMenuMenuItem._subMenuOpenStateChanged() and PopupMenu._setOpenedSubMenu() in popupMenu.js), also the
+ * submenu around the one which opens, which hides it with it. A submenu inside another submenu instead closes only the
+ * submenu open next to it, and closes when the submenu around it closes.
+ */
+const SubMenuMenuItem = GObject.registerClass(
+class SubMenuMenuItem extends PopupMenu.PopupSubMenuMenuItem {
+    _setParent(parent) {
+        super._setParent(parent);
+        if (parent instanceof PopupMenu.PopupSubMenu) {
+            parent.connectObject('open-state-changed', (_menu, open) => {
+                if (!open)
+                    this.menu.close(false);
+            }, this);
+        }
+    }
+
+    _subMenuOpenStateChanged(menu, open) {
+        const parent = this._parent;
+        if (!(parent instanceof PopupMenu.PopupSubMenu)) {
+            super._subMenuOpenStateChanged(menu, open);
+            return;
+        }
+        // The states which PopupSubMenuMenuItem._subMenuOpenStateChanged() sets as well.
+        if (open) {
+            this.add_style_pseudo_class('open');
+            this.add_style_pseudo_class('checked');
+            this.add_accessible_state(Atk.StateType.EXPANDED);
+            const other = openNestedSubmenus.get(parent);
+            if (other && other !== menu)
+                other.close(true);
+            openNestedSubmenus.set(parent, menu);
+        } else {
+            this.remove_style_pseudo_class('open');
+            this.remove_style_pseudo_class('checked');
+            this.remove_accessible_state(Atk.StateType.EXPANDED);
+            if (openNestedSubmenus.get(parent) === menu)
+                openNestedSubmenus.delete(parent);
+        }
+    }
+});
 
 /**
  * Splits a label with a mnemonic, written with an underscore before its letter as GTK and com.canonical.dbusmenu write
@@ -461,7 +510,7 @@ function updateSubmenuItem(item, {text, mnemonicIndex = -1, enabled = true, icon
  * @returns {PopupMenu.PopupSubMenuMenuItem} the item, whose menu receives the items of the submenu
  */
 export function addSubmenuItem(menu, params) {
-    const item = new PopupMenu.PopupSubMenuMenuItem(params.text, !!params.icon);
+    const item = new SubMenuMenuItem(params.text, !!params.icon);
     item.label.add_style_class_name('global-menu-item-label');
     item.menu.connect('open-state-changed', (_menu, open) => submenuCallbacks.get(item)?.(open));
     updateSubmenuItem(item, params);

@@ -1,0 +1,3 @@
+# The PPA Launchpad builds the Mozilla Team PPA's Thunderbird against: the Rust toolchain, 1.85, which the packaging
+# needs and Ubuntu 24.04 does not have. See README.
+rust-toolchain-staging.asc deb http://ppa.launchpadcontent.net/rust-toolchain/staging/ubuntu noble main

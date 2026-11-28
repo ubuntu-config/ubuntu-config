@@ -1,7 +1,8 @@
 # Installed as /etc/apt/sources.list.d/mozillateam-ubuntu-ppa-resolute.sources by lockdown-apt-sources.sh, which
 # overwrites edits made there.
 #
-# The Mozilla Team PPA, for Firefox, with its source, which rebuild-patched-packages rebuilds with local patches.
+# The Mozilla Team PPA, for Firefox and Thunderbird, with their source, which rebuild-patched-packages rebuilds with
+# local patches.
 # Signed by the key 738BEB9321D1AAEC13EA9391AEBDF4819BE21867, embedded here so that APT trusts it for this
 # repository only.
 Types: deb deb-src

@@ -121,27 +121,28 @@ and V-Shell has closed the dialog it opens meanwhile:
                   ends the selection, and in View, opened with Alt+V, Escape closes the submenu Zoom, opened with Z,
                   then View, then the selection. A menu which a click opened, or Left or Right without going into it,
                   closes with the selection at the first Escape. Return, and clicks on items, also in the submenu of
-                  View, activate them, a checked item shows its mark, Open shows its icon, the labels of a menu with a
-                  check mark or an icon line up, and the window never loses its active state or its keyboard focus
-                  meanwhile. Holding the left Alt underlines the letters of the mnemonics in the titles, until another
-                  key is pressed with it. A menu opened with Alt+F underlines them in its items and in the titles, while
-                  one opened with a click does not. The letter of an item activates it, the one of Zoom opens its
-                  submenu, and P, which Paste and Preferences share, moves the keyboard focus between them. A letter
-                  which no item of the open menu has opens the menu with that mnemonic: E in the menu of the
-                  application's name, which has no mnemonics, opens Edit, and V in File opens View. A tap of the left
-                  Alt in a menu opened with a click underlines the letters and leaves the menu open, and a second tap
-                  closes it. Space in a menu opened with a click, before an item has the keyboard focus, closes it, as
-                  on its title, activates no item, and leaves the title selected: Space opens and closes its menu again,
-                  Right selects the next title, Down opens its menu with the keyboard focus on its first item, Escape in
-                  a menu opened with Space or Down returns to the title, and a second Escape returns the keyboard to the
-                  window, where Ctrl+N activates New. A click on another title, a click elsewhere, an item clicked in
-                  the menu opened from the title, and another key also end the selection, and X reaches the text field
-                  of the GTK windows. With the pointer on a title, also resting there after its menu closed, F10 and a
-                  tap of the left Alt open that menu. Ctrl+N, the shortcut of New, pressed while a menu is open, closes
-                  the menu and activates New in the window. Shift+Insert, the shortcut of Paste, also closes the menu
-                  and reaches the window, where GTK activates Paste and Qt gives it to the focused text field. File,
-                  with an item whose label is wider than the monitor, lies within the monitor, as the label ends with an
-                  ellipsis.
+                  View, activate them, and Zoom Presets, a submenu in Zoom, opens inside Zoom, which stays open, and its
+                  item Half Size activates when clicked, while P in Zoom opens it as well, and Escape there closes only
+                  it. A checked item shows its mark, Open shows its icon, the labels of a menu with a check mark or an
+                  icon line up, and the window never loses its active state or its keyboard focus meanwhile. Holding the
+                  left Alt underlines the letters of the mnemonics in the titles, until another key is pressed with it.
+                  A menu opened with Alt+F underlines them in its items and in the titles, while one opened with a click
+                  does not. The letter of an item activates it, the one of Zoom opens its submenu, and P, which Paste
+                  and Preferences share, moves the keyboard focus between them. A letter which no item of the open menu
+                  has opens the menu with that mnemonic: E in the menu of the application's name, which has no
+                  mnemonics, opens Edit, and V in File opens View. A tap of the left Alt in a menu opened with a click
+                  underlines the letters and leaves the menu open, and a second tap closes it. Space in a menu opened
+                  with a click, before an item has the keyboard focus, closes it, as on its title, activates no item,
+                  and leaves the title selected: Space opens and closes its menu again, Right selects the next title,
+                  Down opens its menu with the keyboard focus on its first item, Escape in a menu opened with Space or
+                  Down returns to the title, and a second Escape returns the keyboard to the window, where Ctrl+N
+                  activates New. A click on another title, a click elsewhere, an item clicked in the menu opened from
+                  the title, and another key also end the selection, and X reaches the text field of the GTK windows.
+                  With the pointer on a title, also resting there after its menu closed, F10 and a tap of the left Alt
+                  open that menu. Ctrl+N, the shortcut of New, pressed while a menu is open, closes the menu and
+                  activates New in the window. Shift+Insert, the shortcut of Paste, also closes the menu and reaches the
+                  window, where GTK activates Paste and Qt gives it to the focused text field. File, with an item whose
+                  label is wider than the monitor, lies within the monitor, as the label ends with an ellipsis.
   global-menu-input-method
                   With IBus and its Pinyin engine, an input method which composes Chinese text from the letters typed,
                   in the text field of the GTK 4 window of apps/menuapp.py, once the text field has the focus of the
@@ -172,14 +173,24 @@ and V-Shell has closed the dialog it opens meanwhile:
                   window, which Electron registers for each window, once the window has the focus, and the menu of the
                   first window again once it is activated. Then Full Screen, in a submenu of View, acts on the first
                   window, while the other three stay out of fullscreen, and while Visual Studio Code sets its whole menu
-                  again, as it does when one of its menus opens. In Firefox, which exports its mnemonics and the icons
-                  of its menu items with patches/firefox/, the History menu lists a visited page whose title has
-                  underscores with its whole title and with an icon, and the Bookmarks Toolbar submenu lists the page,
-                  bookmarked with Ctrl+D, with its icon the first time it opens. Each time the History menu opens,
+                  again, as it does when one of its menus opens. The top bar shows the name Firefox, without a
+                  description, with desktop-name.patch of patches/firefox/. In Firefox, which exports its mnemonics and
+                  the icons of its menu items with patches/firefox/, the History menu lists a visited page whose title
+                  has underscores with its whole title and with an icon, and the Bookmarks Toolbar submenu lists the
+                  page, bookmarked with Ctrl+D, with its icon the first time it opens. Each time the History menu opens,
                   Firefox lists its entries anew, and the menu never shows them in another order meanwhile, which the
                   test checks after every frame GNOME Shell paints. The entry of a closed tab of the page in the submenu
                   Recently Closed Tabs keeps its icon in every frame while the submenu opens again, although Firefox
                   lists the entries anew then and exports them first without their icons.
+  global-menu-thunderbird
+                  Thunderbird, rebuilt with patches/thunderbird/, with a profile which has Local Folders: the top bar
+                  names it Thunderbird, without a description, and shows its menus and their keys, as for the test
+                  window, with the access keys of its menus underlined, and the icons of the folders in Go > Folder >
+                  Local Folders, drawn light for the dark menus of the top bar, while the plain items of the Go menu
+                  have no icon. Its own menu bar toolbar stays collapsed after two taps of Alt, which open and close the
+                  menu of the application's name, and after a menu which the top bar opens, in the main window and in a
+                  message window opened from a file, and View > Toolbars does not list the menu bar. The test reads the
+                  state of the windows with Marionette.
   global-menu-reenable
                   Disabling the extension makes global-menu-registrar give up its name and removes Signal's menu from
                   the top bar, and enabling it again brings the menu back, as Electron registers its windows again with
@@ -229,7 +240,8 @@ prepare-container.sh installs the session and the patched packages, so it needs 
 from the xtradeb repository in sources.list.d/. The tests of the global menu need further applications, which it
 installs when SESSION_TEST_APPS names them: signal for global-menu-login, global-menu-signal and global-menu-reenable,
 gtk for looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-overflow and
-global-menu-quit-window-backed, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice.
+global-menu-quit-window-backed, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird,
+which installs Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

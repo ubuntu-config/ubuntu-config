@@ -23,7 +23,7 @@
 #   sudo ./rebuild-patched-packages.sh --build [package...]           rebuild whatever is out of date
 #   sudo ./rebuild-patched-packages.sh --build --force [package...]   rebuild regardless
 #   ./rebuild-patched-packages.sh --status [package...]               show recorded state for each package
-#   ./rebuild-patched-packages.sh --prereqs [package...]              list everything still to be installed, and the build chroot
+#   ./rebuild-patched-packages.sh --prereqs [package...]              list everything still to be installed, and the build chroots
 #   ./rebuild-patched-packages.sh --prepare=DIR [package...]          fetch each source into DIR/<package> with its patches applied
 #   sudo ./rebuild-patched-packages.sh --refresh                      regenerate the holds and the index of the local repository
 #
@@ -82,7 +82,8 @@
 # which install-rebuild-patched-packages.sh raises with systemd/tmp.mount.d/50-nr-inodes.conf.
 #
 # The chroot tarball is created with mmdebstrap from the system's own Ubuntu sources, so it follows the same
-# mirror, release and pockets, and it is created again once it is older than a week. sbuild also updates the
+# mirror, release and pockets, and it is created again once it is older than a week. A package with a build-release
+# file is built in a chroot of that release instead, created from the same sources with that release's suites. sbuild also updates the
 # chroot before every build. It is kept in /var/cache/patched-packages, owned by the build user, which
 # install-rebuild-patched-packages.sh gives the subordinate ids unshare mode needs.
 #
@@ -126,6 +127,10 @@
 #                        the same directory.
 #   sbuild-options       further sbuild options, one per line, like --enable-network for a build which downloads what
 #                        it needs.
+#   build-release        the codename of the Ubuntu release to build in, like noble, instead of the system's own. The
+#                        package is built in a chroot of that release, which is created and kept like the one of the
+#                        system's release, from the same mirror and pockets, and runs on the system's release as the
+#                        builds of a PPA copied from an older release do. extra-repositories then names that release.
 #
 # A patch that applies is not a patch that works, and the build itself shows whether it works. Two things catch a patch
 # that has gone stale, and neither needs any machinery here:
@@ -214,7 +219,7 @@ BUILD_USER=sbuild
 BUILD_ROOT=/tmp
 CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
 CHROOT_DIR=/var/cache/patched-packages
-CHROOT_TARBALL=$CHROOT_DIR/$CODENAME-$(dpkg --print-architecture).tar.zst
+ARCH=$(dpkg --print-architecture)
 CHROOT_MAX_AGE_DAYS=7
 VERSION_SUFFIX=+patched
 # Parallelism has to be passed as -j. Setting parallel= in DEB_BUILD_OPTIONS does not survive, because
@@ -499,6 +504,22 @@ source_git() {
   package_setting "$1" source-git | head -1
 }
 
+# The codename of the Ubuntu release a package is built in, its build-release or the system's own.
+build_release() {
+  local release
+  release=$(package_setting "$1" build-release | head -1)
+  release=${release:-$CODENAME}
+  case "$release" in
+    *[!a-z]*) fail "$1: build-release \"$release\" is not the codename of an Ubuntu release" ;;
+  esac
+  echo "$release"
+}
+
+# The chroot tarball the builds of a release run in.
+chroot_tarball() {
+  echo "$CHROOT_DIR/$1-$ARCH.tar.zst"
+}
+
 # What to check when official_version finds no version of a package, for the messages saying so.
 no_version_hint() {
   local git
@@ -578,7 +599,7 @@ patches_digest() {
       echo "=== build-options"
       cat "$dir/build-options"
     fi
-    for f in debian-series source-from source-git extra-repositories sbuild-options; do
+    for f in debian-series source-from source-git extra-repositories sbuild-options build-release; do
       if [ -r "$dir/$f" ]; then
         echo "=== $f"
         package_setting "$src" "$f"
@@ -811,18 +832,27 @@ as_builder() {
     env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$work/home" LANG=C.UTF-8 "$@" 9>&-
 }
 
-# Creates the chroot tarball the builds run in when there is none or it is older than CHROOT_MAX_AGE_DAYS. It is
-# written under a temporary name and renamed into place, so an interrupted run never leaves a partial tarball.
+# Creates the chroot tarball the builds of a release run in when there is none or it is older than
+# CHROOT_MAX_AGE_DAYS. It is written under a temporary name and renamed into place, so an interrupted run never leaves
+# a partial tarball. The chroot of another release than the system's is created from the system's Ubuntu sources with
+# that release's suites, like resolute-updates becoming noble-updates.
 ensure_chroot() {
-  local work=$1
+  local work=$1 release=$2 tarball sources
+  tarball=$(chroot_tarball "$release")
   install -d -o "$BUILD_USER" -g "$BUILD_USER" -m 755 "$CHROOT_DIR"
-  if [ -f "$CHROOT_TARBALL" ] && [ -z "$(find "$CHROOT_TARBALL" -mtime +"$CHROOT_MAX_AGE_DAYS")" ]; then
+  if [ -f "$tarball" ] && [ -z "$(find "$tarball" -mtime +"$CHROOT_MAX_AGE_DAYS")" ]; then
     return 0
   fi
-  as_builder "$work" mmdebstrap --mode=unshare --variant=buildd "$CODENAME" "$CHROOT_TARBALL.new.tar.zst" \
-    "$SOURCES_DIR/ubuntu.sources" >"$work/mmdebstrap.log" 2>&1 \
-    || { tail -20 "$work/mmdebstrap.log" >&2; fail "could not create the build chroot $CHROOT_TARBALL"; }
-  as_builder "$work" mv "$CHROOT_TARBALL.new.tar.zst" "$CHROOT_TARBALL"
+  sources=$SOURCES_DIR/ubuntu.sources
+  if [ "$release" != "$CODENAME" ]; then
+    sources=$work/ubuntu-$release.sources
+    sed -E "/^Suites:/s/(^|[[:space:]])$CODENAME(-[a-z]+)?/\1$release\2/g" "$SOURCES_DIR/ubuntu.sources" > "$sources"
+    chown "$BUILD_USER:$BUILD_USER" "$sources"
+  fi
+  as_builder "$work" mmdebstrap --mode=unshare --variant=buildd "$release" "$tarball.new.tar.zst" \
+    "$sources" >"$work/mmdebstrap.log" 2>&1 \
+    || { tail -20 "$work/mmdebstrap.log" >&2; fail "could not create the build chroot $tarball"; }
+  as_builder "$work" mv "$tarball.new.tar.zst" "$tarball"
 }
 
 rebuild() {
@@ -838,8 +868,9 @@ rebuild() {
   fetch_patched_source "$src" "$version" "$work"
   local tree=$TREE commit=$SOURCE_COMMIT
 
-  local opts="" email status=0
+  local opts="" email status=0 release
   [ -r "$PATCH_DIR/$src/build-options" ] && opts=$(cat "$PATCH_DIR/$src/build-options")
+  release=$(build_release "$src")
   email=${DEBEMAIL:-root@$(hostname -f 2>/dev/null || hostname)}
 
   # Extra repositories and their keys, then further sbuild options. Key files are named relative to the package's
@@ -865,7 +896,7 @@ rebuild() {
   # arguments, which do not follow the system's Ubuntu sources.
   printf '$unshare_mmdebstrap_auto_create = 0;\n1;\n' > "$work/sbuild.conf"
   chown -R "$BUILD_USER:$BUILD_USER" "$work"
-  ensure_chroot "$work"
+  ensure_chroot "$work" "$release"
 
   # The source package is built here with the same dpkg-source steps sbuild runs on a source tree, so that the tree
   # can be removed before the build. sbuild unpacks the source package again inside its chroot, and without the
@@ -882,7 +913,7 @@ rebuild() {
       && cd "$work" \
       && rm -rf "$tree" \
       && as_builder "$work" SBUILD_CONFIG="$work/sbuild.conf" DEB_BUILD_OPTIONS="$opts" \
-           sbuild --chroot-mode=unshare --chroot="$CHROOT_TARBALL" --dist="$CODENAME" --arch-all --arch-any \
+           sbuild --chroot-mode=unshare --chroot="$(chroot_tarball "$release")" --dist="$release" --arch-all --arch-any \
              --apt-update --apt-distupgrade --no-run-lintian --no-run-piuparts --no-run-autopkgtest \
              --jobs="$BUILD_JOBS" --build-dir="$work" "${extra[@]}" "$dsc" \
   ) >"$work/build.log" 2>&1 || status=$?
@@ -1082,12 +1113,16 @@ case "$MODE" in
       echo "  everything needed is present"
     fi
     echo
-    echo "=== build chroot ==="
-    if [ -f "$CHROOT_TARBALL" ]; then
-      echo "  $CHROOT_TARBALL, created $(date -r "$CHROOT_TARBALL" '+%Y-%m-%d %H:%M')"
-    else
-      echo "  $CHROOT_TARBALL does not exist yet, the next build creates it"
-    fi
+    echo "=== build chroots ==="
+    # One for each release the selected packages are built in.
+    for release in $(for src in $(selected_packages); do build_release "$src"; done | sort -u); do
+      tarball=$(chroot_tarball "$release")
+      if [ -f "$tarball" ]; then
+        echo "  $tarball, created $(date -r "$tarball" '+%Y-%m-%d %H:%M')"
+      else
+        echo "  $tarball does not exist yet, the next build creates it"
+      fi
+    done
     ;;
 
   status)

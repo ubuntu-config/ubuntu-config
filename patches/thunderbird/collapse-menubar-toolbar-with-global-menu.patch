@@ -1,0 +1,53 @@
+Description: Keep the menu bar toolbar collapsed while the desktop shows the menus of the menu bar.
+ With the global menu bar (widget.gtk.global-menu.enabled), Gecko exports the menus of the menu bar to the desktop,
+ which shows them, as macOS does. Thunderbird still showed its menu bar toolbar: with Gecko 140, Alt alone brought up
+ the menu bar in the window, and a menu which the desktop opened, which fires popupshowing on its popup, revealed the
+ toolbar, empty, until the window closed (AutoHideMenubar), also with Gecko 153, which hides the exported menu bar
+ itself. Firefox collapses its menu bar toolbar when Services.appinfo.nativeMenubar is true (browser-init.js), and
+ Thunderbird now does the same in the main window, the message window and the compose window: the toolbar is
+ collapsed, which also makes Gecko ignore Alt for the menu bar in it, it does not autohide, and it has no name, so
+ that View > Toolbars and the context menus of the toolbars do not list it. The context menu of the unified toolbar
+ leaves out its Menu Bar item, as on macOS.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-28
+--- a/comm/mail/base/content/messenger-customization.js
++++ b/comm/mail/base/content/messenger-customization.js
+@@ -54,6 +54,18 @@
+   },
+ 
+   init() {
++    // With the global menu bar (widget.gtk.global-menu.enabled), the desktop
++    // shows the menus of the menu bar, as macOS does. The toolbar which holds
++    // the menu bar then stays collapsed, as in Firefox (browser-init.js), so
++    // that neither Alt nor a menu which the desktop opens shows it, and it is
++    // left out of the lists of toolbars, which list only toolbars with a name.
++    if (Services.appinfo.nativeMenubar) {
++      this._node.collapsed = true;
++      this._node.removeAttribute("data-l10n-id");
++      this._node.removeAttribute("data-l10n-attrs");
++      this._node.removeAttribute("toolbarname");
++      return;
++    }
+     this._node.addEventListener("toolbarvisibilitychange", this);
+     this._enable();
+   },
+--- a/comm/mail/components/unifiedtoolbar/content/unified-toolbar.mjs
++++ b/comm/mail/components/unifiedtoolbar/content/unified-toolbar.mjs
+@@ -227,9 +227,14 @@
+     event.stopPropagation();
+     const popup = document.getElementById("unifiedToolbarMenu");
+ 
+-    // If not Mac OS, set checked attribute for menu item, otherwise remove item.
++    // Unless the desktop shows the menus of the menu bar, as on macOS and with
++    // the global menu bar, set checked attribute for menu item, otherwise remove
++    // item.
+     const menuBarMenuItem = document.getElementById("menuBarToggleVisible");
+-    if (AppConstants.platform != "macosx") {
++    if (
++      AppConstants.platform != "macosx" &&
++      !Services.appinfo.nativeMenubar
++    ) {
+       const menubarToolbar = document.getElementById("toolbar-menubar");
+       menuBarMenuItem.setAttribute(
+         "checked",

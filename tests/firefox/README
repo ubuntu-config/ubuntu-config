@@ -79,7 +79,8 @@ Session restore: run-session.sh and driver.py
 Wasm sandboxed libraries: test_wasm.py
     Runs Firefox headless and makes each of the six libraries do some work: expat parses XML, hunspell checks
     spelling, ogg decodes and soundtouch plays a short tone ffmpeg generates, woff2 loads a WOFF2 font, and
-    graphite lays out text in a Graphite font. Needs ffmpeg and fonts-sil-andika, which has both fonts.
+    graphite lays out text in a Graphite font. Needs ffmpeg and fonts-sil-andika, which has both fonts. It runs
+    Thunderbird as well, rebuilt with patches/thunderbird/, given /usr/lib/thunderbird/thunderbird.
 
       python3 -I test_wasm.py /usr/lib/firefox/firefox /tmp/wasm-test
 

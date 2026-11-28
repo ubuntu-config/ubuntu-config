@@ -97,13 +97,23 @@ default:
     - dpkg-divert --local --rename --remove /usr/bin/man
     - apt-get update -q
     - apt-get install -y -q --no-install-recommends ca-certificates dpkg-dev fakeroot git patch python3
-    # Firefox's source comes from the Mozilla Team PPA, see patches/firefox/source-from. The PPA publishes only Firefox,
-    # Firefox ESR and Thunderbird, which no other package builds with, so it is added for every build.
-    - cp sources.list.d/mozillateam-ubuntu-ppa-resolute.sources /etc/apt/sources.list.d/
+    # The sources of Firefox and Thunderbird come from the Mozilla Team PPA, see patches/firefox/source-from. The PPA
+    # publishes only Firefox, Firefox ESR and Thunderbird, which no other package builds with, so it is added for every
+    # build, for the release of the image.
+    - codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+    - sed "s/resolute/$codename/g" sources.list.d/mozillateam-ubuntu-ppa-resolute.sources > /etc/apt/sources.list.d/mozillateam-ppa.sources
     - apt-get update -q
     - useradd --create-home builder
 
   script:
+    # A package with a build-release file is built in that release, see rebuild-patched-packages.sh, so it has to be in
+    # the matrix of the job of that release.
+    - |
+      release=$(grep -vE '^[[:space:]]*(#|$)' "patches/$PACKAGE/build-release" 2>/dev/null | head -1 || true)
+      if [ "${release:-resolute}" != "$(. /etc/os-release && echo "$VERSION_CODENAME")" ]; then
+        echo "$PACKAGE is built in ${release:-resolute}, which is not the release of the image of this job"
+        exit 1
+      fi
     - ./rebuild-patched-packages.sh --prepare=build "$PACKAGE"
     # Build dependencies the Ubuntu archive does not have come from the repositories extra-repositories names, as for
     # a local build, each line being a key file in the patch directory followed by the repository's sources.list line.
@@ -176,6 +186,22 @@ build_large:
           - gtk4
           - mesa
           - mutter
+
+# Thunderbird is built on noble, as the Mozilla Team PPA builds it and copies the build to resolute, where the
+# toolchain of Thunderbird ESR 140 is missing, see patches/thunderbird/README. Its packages run on resolute, like the
+# PPA's.
+build_noble:
+  extends: .build
+
+  image: registry.gitlab.com/tozd/docker/base:ubuntu-noble
+
+  tags:
+    - saas-linux-2xlarge-amd64
+
+  parallel:
+    matrix:
+      - PACKAGE:
+          - thunderbird
 
 # Every test runs mutter from the build, extracted into /tmp/mutter-root, with the dependencies of Ubuntu's mutter
 # installed, and its GSettings schemas, which the patches add keys to, installed from the build with mutter-common. The
@@ -290,6 +316,11 @@ test_session:
               - gtk4
               - mesa
               - mutter
+    - job: build_noble
+      parallel:
+        matrix:
+          - PACKAGE:
+              - thunderbird
 
   parallel:
     matrix:
@@ -359,6 +390,8 @@ test_global_menu:
         SESSION_TEST_APPS: vscode
       - TEST: global-menu-libreoffice
         SESSION_TEST_APPS: libreoffice
+      - TEST: global-menu-thunderbird
+        SESSION_TEST_APPS: thunderbird
       - TEST:
           - global-menu-chromium
           - global-menu-firefox
@@ -511,6 +544,28 @@ test_firefox_wasm:
 
   script:
     - su tester -c "python3 -I tests/firefox/test_wasm.py /usr/lib/firefox/firefox out/firefox-wasm"
+
+# Thunderbird runs the same test, see tests/firefox/README.
+test_thunderbird_wasm:
+  extends: .test
+
+  needs:
+    - job: build_noble
+      parallel:
+        matrix:
+          - PACKAGE: thunderbird
+
+  before_script:
+    - !reference [.cores, before_script]
+    - !reference [.apt, before_script]
+    - apt-get update -q
+    - apt-get install -y -q --no-install-recommends ca-certificates ffmpeg fonts-sil-andika python3 ./build/thunderbird/thunderbird_*.deb
+    - useradd --create-home --shell /bin/bash tester
+    - mkdir out
+    - chown tester:tester out
+
+  script:
+    - su tester -c "python3 -I tests/firefox/test_wasm.py /usr/lib/thunderbird/thunderbird out/thunderbird-wasm"
 
 # Firefox runs headless, without mutter. No systemd runs in the container, so GLib creates no scope and the test
 # checks only that Firefox launches the handler through GIO.

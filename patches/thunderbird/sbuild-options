@@ -1,0 +1,4 @@
+# The packaging names build dependencies with alternatives, the first of which is often missing on noble, like
+# clang-21 | clang-20, and sbuild only considers the first alternative by default, while Launchpad and apt-get
+# build-dep install the first one which is available.
+--resolve-alternatives

@@ -1,0 +1,71 @@
+Description: Hide the menu bar which is exported for the global menu bar.
+ The exported menu bar was marked hidden with an empty value, which the style sheet of Gecko 140 does not hide
+ ([hidden="true"]), so the menu bar stayed in the window, and Alt alone still showed it. This is the part for Linux of
+ Mozilla's change which marks the exported menu bar native and hides native menu bars, with the atom native, which
+ Gecko 140 does not have yet:
+ .
+ Allow to use the nonnative attribute to exclude them from the native
+ menu code. This will be used by the places window which is currently
+ working around this by creating a totally different DOM on macOS.
+ .
+ This doesn't even work on Linux if you enable the (disabled by default
+ but on the works) native menu support.
+ .
+ Backported to Thunderbird 140 (Gecko 140).
+Author: Emilio Cobos Álvarez <emilio@crisal.io>
+Origin: backport, https://github.com/mozilla-firefox/firefox/commit/8e96ad62ed8a
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=1980856
+Applied-Upstream: 143
+Last-Update: 2026-11-28
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -766,8 +766,7 @@
+       mAppMenu = org_kde_kwin_appmenu_manager_create(appMenuManager, surface);
+     }
+ 
+-    // Mostly for consistency with the X11 path.
+-    mMenuModel->Element()->SetBoolAttr(nsGkAtoms::hidden, true);
++    mMenuModel->Element()->SetBoolAttr(nsGkAtoms::native, true);
+     org_kde_kwin_appmenu_set_address(mAppMenu, myServiceName,
+                                      mObjectPath.get());
+     return;
+@@ -782,12 +781,12 @@
+       ->Then(
+           GetCurrentSerialEventTarget(), __func__,
+           [self = RefPtr{this}](RefPtr<GVariant>&& aResult) {
+-            self->mMenuModel->Element()->SetBoolAttr(nsGkAtoms::hidden, true);
++            self->mMenuModel->Element()->SetBoolAttr(nsGkAtoms::native, true);
+           },
+           [self = RefPtr{this}](GUniquePtr<GError>&& aError) {
+             g_printerr("Failed to register window menubar: %s\n",
+                        aError->message);
+-            self->mMenuModel->Element()->SetBoolAttr(nsGkAtoms::hidden, false);
++            self->mMenuModel->Element()->SetBoolAttr(nsGkAtoms::native, false);
+           });
+ #  endif
+ }
+--- a/toolkit/content/xul.css
++++ b/toolkit/content/xul.css
+@@ -322,6 +322,12 @@
+ }
+ 
+ /********* menu ***********/
++
++/* Note that this attribute is added dynamically if needed to menubars by the
++ * native menubar code */
++menubar[native] {
++  display: none !important;
++}
+ 
+ menubar > menu:empty {
+   visibility: collapse;
+--- a/xpcom/ds/StaticAtoms.py
++++ b/xpcom/ds/StaticAtoms.py
+@@ -715,6 +715,7 @@
+     Atom("multiple", "multiple"),
+     Atom("muted", "muted"),
+     Atom("name", "name"),
++    Atom("native", "native"),
+     Atom("_namespace", "namespace"),
+     Atom("namespaceAlias", "namespace-alias"),
+     Atom("namespaceUri", "namespace-uri"),

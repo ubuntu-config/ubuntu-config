@@ -1,0 +1,82 @@
+Description: Name the application Thunderbird in its desktop entry, without a description in its name.
+ The packaging names it Thunderbird Mail, and in other languages names like Client de correu Thunderbird, which GNOME
+ shows in the dock, the overview and the top bar. The main entry of the desktop file is now named Thunderbird in every
+ language, as Mozilla's own packages name it. Its generic name stays Mail Client, translated, which GNOME shows where
+ it describes the application, and the names of its actions stay as they are.
+Author: Mitar
+Forwarded: not-needed
+Last-Update: 2026-11-28
+--- a/debian/thunderbird.desktop.in
++++ b/debian/thunderbird.desktop.in
+@@ -1,34 +1,7 @@
+ [Desktop Entry]
+ Encoding=UTF-8
+ %%ifdef MOZ_OFFICIAL_BRANDING
+-Name=Thunderbird Mail
+-Name[ast]=Veceru de corréu Thunderbird
+-Name[ca]=Client de correu Thunderbird
+-Name[cs]=Poštovní klient Thunderbird
+-Name[da]=Mozilla Thunderbird - e-post/nyhedsgruppe
+-Name[de]=Thunderbird-E-Mail und -Nachrichten
+-Name[el]=Ηλεκτρονική αλληλογραφία Thunderbird
+-Name[es]=Cliente de correo Thunderbird
+-Name[fi]=Thunderbird-sähköposti
+-Name[fr]=Messagerie Thunderbird
+-Name[gl]=Cliente de correo Thunderbird
+-Name[he]=Mozilla Thunderbird דוא״ל/חדשות
+-Name[hr]=Mozilla Thunderbird e-pošta/novosti
+-Name[hu]=Thunderbird levelezőkliens
+-Name[it]=Email Mozilla Thunderbird
+-Name[ja]=Thunderbird電子メールクライアント
+-Name[ko]=Mozilla Thunderbird
+-Name[nl]=Mozilla Thunderbird e-mail/nieuws
+-Name[pl]=Klient poczty Thunderbird
+-Name[pt_BR]=Cliente de E-mail Thunderbird
+-Name[ru]=Почтовый клиент Thunderbird
+-Name[sk]=Thunderbird - poštový klient
+-Name[sv]=E-postklienten Thunderbird
+-Name[ug]=Mozilla Thunderbird ئېلخەت/خەۋەر
+-Name[uk]=Поштова програма Thunderbird
+-Name[vi]=Trình điện thư Mozilla Thunderbird
+-Name[zh_CN]=Thunderbird 邮件/新闻
+-Name[zh_TW]=Thunderbird 郵件
++Name=Thunderbird
+ Comment=Send and receive mail with Thunderbird
+ Comment[ast]=Lleer y escribir corréu electrónicu
+ Comment[ca]=Llegiu i escriviu correu
+@@ -58,34 +31,7 @@
+ Comment[zh_CN]=阅读邮件或新闻
+ Comment[zh_TW]=以 Mozilla Thunderbird 讀寫郵件或新聞
+ %%else
+-Name=@MOZ_DISPLAY_NAME@ Mail
+-Name[ast]=Veceru de corréu @MOZ_DISPLAY_NAME@
+-Name[ca]=Client de correu @MOZ_DISPLAY_NAME@
+-Name[cs]=Poštovní klient @MOZ_DISPLAY_NAME@
+-Name[da]=@MOZ_DISPLAY_NAME@ - e-post/nyhedsgruppe
+-Name[de]=@MOZ_DISPLAY_NAME@-E-Mail und -Nachrichten
+-Name[el]=Ηλεκτρονική αλληλογραφία @MOZ_DISPLAY_NAME@
+-Name[es]=Cliente de correo @MOZ_DISPLAY_NAME@
+-Name[fi]=@MOZ_DISPLAY_NAME@-sähköposti
+-Name[fr]=Messagerie @MOZ_DISPLAY_NAME@
+-Name[gl]=Cliente de correo @MOZ_DISPLAY_NAME@
+-Name[he]=@MOZ_DISPLAY_NAME@ דוא״ל/חדשות
+-Name[hr]=@MOZ_DISPLAY_NAME@ e-pošta/novosti
+-Name[hu]=@MOZ_DISPLAY_NAME@ levelezőkliens
+-Name[it]=Email @MOZ_DISPLAY_NAME@
+-Name[ja]=@MOZ_DISPLAY_NAME@電子メールクライアント
+-Name[ko]=@MOZ_DISPLAY_NAME@
+-Name[nl]=@MOZ_DISPLAY_NAME@ e-mail/nieuws
+-Name[pl]=Klient poczty @MOZ_DISPLAY_NAME@
+-Name[pt_BR]=Cliente de E-mail @MOZ_DISPLAY_NAME@
+-Name[ru]=Почтовый клиент @MOZ_DISPLAY_NAME@
+-Name[sk]=@MOZ_DISPLAY_NAME@ - poštový klient
+-Name[sv]=E-postklienten @MOZ_DISPLAY_NAME@
+-Name[ug]=@MOZ_DISPLAY_NAME@ ئېلخەت/خەۋەر
+-Name[uk]=Поштова програма @MOZ_DISPLAY_NAME@
+-Name[vi]=Trình điện thư @MOZ_DISPLAY_NAME@
+-Name[zh_CN]=@MOZ_DISPLAY_NAME@ 邮件/新闻
+-Name[zh_TW]=@MOZ_DISPLAY_NAME@ 郵件
++Name=@MOZ_DISPLAY_NAME@
+ Comment=Send and receive mail with @MOZ_DISPLAY_NAME@
+ Comment[ast]=Lleer y escribir corréu electrónicu
+ Comment[ca]=Llegiu i escriviu correu

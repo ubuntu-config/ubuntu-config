@@ -1,0 +1,166 @@
+Description: Mark the access keys of the menus which Firefox exports over D-Bus as their mnemonics.
+ With the global menu bar (widget.gtk.global-menu.enabled), Firefox exports the menus of its menu bar with the
+ dbusmenu protocol, whose labels mark the mnemonic with an underscore before its letter, as GTK labels do. Firefox
+ exported the plain labels, so the desktop could neither underline the access keys nor open a menu with Alt and its
+ letter, and an underscore in a label, as in a page title in the History menu, marked a mnemonic the item does not
+ have and was not shown. The labels now mark the access key where the menus in the window underline it
+ (MozTextLabel.formatAccessKey in toolkit/content/widgets/text.js): at its first occurrence in the label, or else
+ appended in parentheses, as some locales always do. Underscores in the labels are doubled. The menus are exported
+ again also when an access key changes, as Fluent sets it after the label.
+ .
+ Ported to Gecko 140, whose LocaleService cannot tell yet whether the locale appends the access keys and
+ separates them with a space, so the patch reads the localized preferences for that, as the menus in the window
+ do in Gecko 140.
+Author: Mitar
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2098058
+Forwarded: https://phabricator.services.mozilla.com/D346463
+Applied-Upstream: 163, https://github.com/mozilla-firefox/firefox/commit/789eb77d3284d9dc01d177abbf19116b1082a182
+Last-Update: 2026-11-28
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -14,6 +14,8 @@
+ #include "mozilla/EventDispatcher.h"
+ #include "nsPresContext.h"
+ #include "nsIWidget.h"
++#include "mozilla/Preferences.h"
++#include "nsUnicharUtils.h"
+ #include "nsWindow.h"
+ #include "nsStubMutationObserver.h"
+ #include "mozilla/dom/Element.h"
+@@ -261,6 +263,7 @@
+                                  const nsAttrValue* aOldValue) {
+   if (NodeIsRelevant(*aElement) &&
+       (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
++       aAttribute == nsGkAtoms::accesskey ||
+        aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
+     DirtyModel();
+   }
+@@ -740,6 +743,97 @@
+   return aChildren.InsertElementAt(aPosition, std::move(item))->get();
+ }
+ 
++// Returns the value of a localized boolean preference of the menus, which the
++// menus in the window read for the access keys of their labels as well
++// (MozTextLabel in toolkit/content/widgets/text.js), and true when it has none.
++static bool MenuAccessKeyPref(const char* aPref) {
++  nsAutoString value;
++  if (NS_FAILED(Preferences::GetLocalizedString(aPref, value))) {
++    return true;
++  }
++  return value.EqualsLiteral("true");
++}
++
++// Appends aText to aResult, doubling its underscores, which the dbusmenu
++// protocol uses to mark the mnemonic of a label.
++static void AppendEscapedForDBus(const nsAString& aText, nsAString& aResult) {
++  for (uint32_t i = 0; i < aText.Length(); ++i) {
++    char16_t c = aText.CharAt(i);
++    if (c == u'_') {
++      aResult.Append(u'_');
++    }
++    aResult.Append(c);
++  }
++}
++
++// Sets aResult to the label of aElement for the dbusmenu protocol, with its
++// access key marked as the mnemonic, where the menus in the window underline it
++// (see MozTextLabel.formatAccessKey in toolkit/content/widgets/text.js): the
++// first occurrence of the key in the label, or else the key appended in
++// parentheses.
++static void GetDBusLabel(const dom::Element& aElement, nsACString& aResult) {
++  nsAutoString label;
++  aElement.GetAttr(nsGkAtoms::label, label);
++  if (label.IsEmpty()) {
++    aElement.GetAttr(nsGkAtoms::aria_label, label);
++  }
++
++  nsAutoString accessKey;
++  aElement.GetAttr(nsGkAtoms::accesskey, accessKey);
++  nsAutoString result;
++  // As in formatAccessKey(), an empty label shows no access key either.
++  if (accessKey.IsEmpty() || label.IsEmpty()) {
++    AppendEscapedForDBus(label, result);
++    CopyUTF16toUTF8(result, aResult);
++    return;
++  }
++  accessKey.Truncate(1);
++  nsAutoString upperAccessKey(accessKey);
++  ToUpperCase(upperAccessKey);
++
++  int32_t index = kNotFound;
++  if (!MenuAccessKeyPref("intl.menuitems.alwaysappendaccesskeys")) {
++    index = label.Find(accessKey);
++    if (index == kNotFound) {
++      nsAutoString upperLabel(label);
++      ToUpperCase(upperLabel);
++      index = upperLabel.Find(upperAccessKey);
++    }
++  } else {
++    nsAutoString appended(u"("_ns + upperAccessKey + u")"_ns);
++    if (StringEndsWith(label, appended)) {
++      index = int32_t(label.Length()) - 2;
++    }
++  }
++
++  if (index != kNotFound) {
++    AppendEscapedForDBus(Substring(label, 0, index), result);
++    result.Append(u'_');
++    AppendEscapedForDBus(Substring(label, index), result);
++    CopyUTF16toUTF8(result, aResult);
++    return;
++  }
++
++  // A colon at the end stays after the parentheses, and a space at the end
++  // separates them already.
++  bool endsWithColon = StringEndsWith(label, u":"_ns);
++  if (endsWithColon) {
++    label.Truncate(label.Length() - 1);
++  }
++  AppendEscapedForDBus(label, result);
++  if (MenuAccessKeyPref("intl.menuitems.insertseparatorbeforeaccesskeys") &&
++      !StringEndsWith(label, u" "_ns)) {
++    result.Append(u' ');
++  }
++  result.Append(u"(_"_ns);
++  AppendEscapedForDBus(upperAccessKey, result);
++  result.Append(u')');
++  if (endsWithColon) {
++    result.Append(u':');
++  }
++  CopyUTF16toUTF8(result, aResult);
++}
++
+ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
+                                     const dom::Element& aElement) {
+   AutoTArray<RefPtr<DbusmenuMenuitem>, 32> children;
+@@ -762,13 +856,10 @@
+     if (child->IsXULElement(nsGkAtoms::menuitem)) {
+       const dom::Element* element = child->AsElement();
+       DbusmenuMenuitem* item = GetOrCreate(DBusItemKind::MenuItem, element);
+-      nsAutoString label;
+-      element->GetAttr(nsGkAtoms::label, label);
+-      if (label.IsEmpty()) {
+-        element->GetAttr(nsGkAtoms::aria_label, label);
+-      }
++      nsAutoCString label;
++      GetDBusLabel(*element, label);
+       dbusmenu_menuitem_property_set(item, DBUSMENU_MENUITEM_PROP_LABEL,
+-                                     NS_ConvertUTF16toUTF8(label).get());
++                                     label.get());
+       UpdateAccel(item, element);
+       UpdateRadioOrCheck(item, element);
+       UpdateEnabled(item, element);
+@@ -782,10 +873,10 @@
+     if (child->IsXULElement(nsGkAtoms::menu)) {
+       if (const auto* popup = GetMenuPopupChild(*child->AsElement())) {
+         DbusmenuMenuitem* submenu = GetOrCreate(DBusItemKind::Submenu, popup);
+-        nsAutoString label;
+-        child->AsElement()->GetAttr(nsGkAtoms::label, label);
++        nsAutoCString label;
++        GetDBusLabel(*child->AsElement(), label);
+         dbusmenu_menuitem_property_set(submenu, DBUSMENU_MENUITEM_PROP_LABEL,
+-                                       NS_ConvertUTF16toUTF8(label).get());
++                                       label.get());
+         UpdateEnabled(submenu, child);
+         dbusmenu_menuitem_property_set(submenu,
+                                        DBUSMENU_MENUITEM_PROP_CHILD_DISPLAY,

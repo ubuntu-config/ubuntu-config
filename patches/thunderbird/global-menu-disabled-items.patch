@@ -1,0 +1,94 @@
+Description: Fix disabled native menu handling.
+ This causes some menus to be less weird / not be empty, like
+ the bookmarks toolbar menu by default.
+ .
+ Ported to Gecko 140, which tests the disabled and hidden attributes for the value true.
+Author: Emilio Cobos Álvarez <emilio@crisal.io>
+Origin: backport, https://github.com/mozilla-firefox/firefox/commit/38f0a3059a30be30d8c4a97f8b38498757415e2f
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2013119
+Applied-Upstream: 162
+Last-Update: 2026-11-28
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -38,12 +38,6 @@
+                                     GdkGravity menu_anchor,
+                                     const GdkEvent* trigger_event);
+ 
+-static bool IsDisabled(const dom::Element& aElement) {
+-  return aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::disabled,
+-                              nsGkAtoms::_true, eCaseMatters) ||
+-         aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::hidden,
+-                              nsGkAtoms::_true, eCaseMatters);
+-}
+ static bool NodeIsRelevant(const nsINode& aNode) {
+   return aNode.IsAnyOfXULElements(nsGkAtoms::menu, nsGkAtoms::menuseparator,
+                                   nsGkAtoms::menuitem, nsGkAtoms::menugroup,
+@@ -154,6 +148,9 @@
+   } else {
+     g_signal_connect(action, "activate", G_CALLBACK(ActivateSignal),
+                      gpointer(&aMenuItem));
++    g_simple_action_set_enabled(
++        action, !aMenuItem.AttrValueIs(kNameSpaceID_None, nsGkAtoms::disabled,
++                                       nsGkAtoms::_true, eCaseMatters));
+   }
+   g_action_map_add_action(G_ACTION_MAP(mGroup.get()), G_ACTION(action.get()));
+   return actionName;
+@@ -291,8 +288,12 @@
+ 
+   for (const nsIContent* child = aElement.GetFirstChild(); child;
+        child = child->GetNextSibling()) {
+-    if (child->IsXULElement(nsGkAtoms::menuitem) &&
+-        !IsDisabled(*child->AsElement())) {
++    if (!child->IsElement() ||
++        child->AsElement()->AttrValueIs(kNameSpaceID_None, nsGkAtoms::hidden,
++                                        nsGkAtoms::_true, eCaseMatters)) {
++      continue;
++    }
++    if (child->IsXULElement(nsGkAtoms::menuitem)) {
+       nsAutoString label;
+       child->AsElement()->GetAttr(nsGkAtoms::label, label);
+       if (label.IsEmpty()) {
+@@ -318,8 +319,9 @@
+       FlushSectionMenu();
+       continue;
+     }
+-    if (child->IsXULElement(nsGkAtoms::menu) &&
+-        !IsDisabled(*child->AsElement())) {
++    if (child->IsXULElement(nsGkAtoms::menu)) {
++      // TODO: Support disabled submenus if needed. GTK only uses the regular
++      // action (not the submenu-action) for sensitivity.
+       if (const auto* popup = GetMenuPopupChild(*child->AsElement())) {
+         RefPtr<GMenu> submenu = dont_AddRef(g_menu_new());
+         RecomputeModelFor(submenu, aActions, *popup);
+@@ -752,8 +754,12 @@
+ 
+   for (const nsIContent* child = aElement.GetFirstChild(); child;
+        child = child->GetNextSibling()) {
+-    if (child->IsXULElement(nsGkAtoms::menuitem) &&
+-        !IsDisabled(*child->AsElement())) {
++    if (!child->IsElement() ||
++        child->AsElement()->AttrValueIs(kNameSpaceID_None, nsGkAtoms::hidden,
++                                        nsGkAtoms::_true, eCaseMatters)) {
++      continue;
++    }
++    if (child->IsXULElement(nsGkAtoms::menuitem)) {
+       const dom::Element* element = child->AsElement();
+       DbusmenuMenuitem* item = GetOrCreate(DBusItemKind::MenuItem, element);
+       nsAutoString label;
+@@ -773,14 +779,14 @@
+       GetOrCreate(DBusItemKind::Separator, child->AsElement());
+       continue;
+     }
+-    if (child->IsXULElement(nsGkAtoms::menu) &&
+-        !IsDisabled(*child->AsElement())) {
++    if (child->IsXULElement(nsGkAtoms::menu)) {
+       if (const auto* popup = GetMenuPopupChild(*child->AsElement())) {
+         DbusmenuMenuitem* submenu = GetOrCreate(DBusItemKind::Submenu, popup);
+         nsAutoString label;
+         child->AsElement()->GetAttr(nsGkAtoms::label, label);
+         dbusmenu_menuitem_property_set(submenu, DBUSMENU_MENUITEM_PROP_LABEL,
+                                        NS_ConvertUTF16toUTF8(label).get());
++        UpdateEnabled(submenu, child);
+         dbusmenu_menuitem_property_set(submenu,
+                                        DBUSMENU_MENUITEM_PROP_CHILD_DISPLAY,
+                                        DBUSMENU_MENUITEM_CHILD_DISPLAY_SUBMENU);

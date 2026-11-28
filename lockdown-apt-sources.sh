@@ -218,31 +218,10 @@ Pin-Priority: 1001
 
 # ---- packages.mozilla.org ----------------------------------------------------------------------------------
 
-# Stay on the Thunderbird 140 ESR series. Security updates within 140.x still apply. Above 1000 so a newer series
-# that slipped in is downgraded back to 140.x.
-Package: thunderbird-esr thunderbird-esr-l10n-*
-Pin: version 1:140.*
-Pin-Priority: 1001
-
-# Refuse every other Thunderbird ESR version outright. Without this the series lock is only a preference: if
-# Mozilla stops carrying 140.x the rule above matches nothing and the next series quietly becomes the candidate.
-# Denying it here makes the lock fail closed, leaving the installed version in place and offering no upgrade.
-Package: thunderbird-esr thunderbird-esr-l10n-*
-Pin: origin packages.mozilla.org
-Pin-Priority: -1
-
-# Thunderbird comes from Mozilla on purpose, because the Ubuntu package of the same name is a snap wrapper. Ubuntu
-# carries a higher epoch on it (2:), so the snap wrapper sorts above the Mozilla build and replacing it counts as a
-# downgrade. Only a priority above 1000 permits that, so anything lower cannot recover once a snap wrapper has been
-# pulled back in. Safe this high because it names specific packages from one origin rather than the whole
-# repository.
-Package: thunderbird thunderbird-l10n-*
-Pin: origin packages.mozilla.org
-Pin-Priority: 1001
-
-# Mozilla publishes around 800 names across the stable, beta, nightly and devedition channels, including
-# mozillavpn. Everything not allowed above is refused, firefox among them, which comes from the Mozilla Team PPA
-# instead, see the ppa.launchpadcontent.net block.
+# Nothing is installed from Mozilla's repository: Firefox and Thunderbird come from the Mozilla Team PPA, see the
+# ppa.launchpadcontent.net block, because this repository publishes no source to rebuild them with local patches. It
+# publishes around 800 names across the stable, beta, nightly and devedition channels, including mozillavpn and
+# thunderbird-esr, and all of them are refused.
 Package: *
 Pin: origin packages.mozilla.org
 Pin-Priority: -1
@@ -362,6 +341,19 @@ Package: firefox
 Pin: origin ppa.launchpadcontent.net
 Pin-Priority: 1000
 
+# Thunderbird from ppa:mozillateam/ppa, for the same reason as Firefox, with the local patches in
+# patches/thunderbird/. The local rebuild outranks the PPA in the same way. Ubuntu's thunderbird is a snap wrapper with
+# epoch 2:, and so are its language packs, while the Mozilla Team's builds carry epoch 1:, so the version deny refuses
+# Ubuntu's. Mozilla's repository carries a thunderbird too, refused in its block. 1000 is needed because replacing an
+# installed snap wrapper counts as a downgrade, and it stays below the local repository.
+Package: thunderbird thunderbird-gnome-support thunderbird-locale-*
+Pin: version 2:*
+Pin-Priority: -1
+
+Package: thunderbird thunderbird-gnome-support thunderbird-locale-*
+Pin: origin ppa.launchpadcontent.net
+Pin-Priority: 1000
+
 # Chromium from ppa:xtradeb/apps, because Ubuntu's chromium-browser is a snap wrapper. Ubuntu has none of these
 # names, so the default priority is enough. The PPA carries more than 200 other packages, among them transmission
 # at a higher version than Ubuntu's, which it would otherwise replace.
@@ -392,13 +384,16 @@ CHECKS = [
     ("libfido2-1",               "origin",    "archive.ubuntu.com"),
     ("python3-dbus-fast",        "origin",    "archive.ubuntu.com"),
     ("transmission-gtk",         "origin",    "archive.ubuntu.com"),
-    ("thunderbird-esr",          "version",   "1:140.15.0esr~build1"),
     # The local rebuild once there is one, the PPA's build until then.
     ("firefox",                  "origin",    ("/usr/local/lib/debs", "ppa.launchpadcontent.net/mozillateam/ppa")),
     ("firefox",                  "denied-from", "ppa.launchpadcontent.net/xtradeb/apps"),
     ("firefox",                  "denied-from", "archive.ubuntu.com"),
     ("firefox",                  "denied-from", "packages.mozilla.org"),
-    ("thunderbird",              "origin",    "packages.mozilla.org"),
+    # The local rebuild once there is one, the PPA's build until then.
+    ("thunderbird",              "origin",    ("/usr/local/lib/debs", "ppa.launchpadcontent.net/mozillateam/ppa")),
+    ("thunderbird",              "denied-from", "archive.ubuntu.com"),
+    ("thunderbird",              "denied-from", "packages.mozilla.org"),
+    ("thunderbird-esr",          "denied-from", "packages.mozilla.org"),
     ("nodejs",                   "origin",    "deb.nodesource.com"),
     ("code",                     "origin",    "packages.microsoft.com"),
     ("signal-desktop",           "origin",    "updates.signal.org"),

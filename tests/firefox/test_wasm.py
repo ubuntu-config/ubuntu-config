@@ -1,6 +1,8 @@
-"""Exercise Firefox's six wasm sandboxed libraries through Marionette, in headless mode. See README.
+"""Exercise the six wasm sandboxed libraries of Firefox or Thunderbird through Marionette, in headless mode. See README.
 
 Usage: test_wasm.py FIREFOX OUT_DIR
+
+FIREFOX is the binary of Firefox or of Thunderbird.
 
 OUT_DIR is removed first, then receives the profile, Firefox's output in firefox.log and the Ogg file the test
 plays. Prints one line for each library, with its result or the error it raised. When every library produced
@@ -28,7 +30,8 @@ SCRIPT = r"""
 let [resolve] = arguments;
 (async () => {
 const out = {};
-const win = Services.wm.getMostRecentWindow("navigator:browser");
+const win = Services.wm.getMostRecentWindow("navigator:browser") ||
+  Services.wm.getMostRecentWindow("mail:3pane");
 const doc = win.document;
 const HTML = "http://www.w3.org/1999/xhtml";
 try {

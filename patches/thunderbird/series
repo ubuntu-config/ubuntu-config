@@ -1,0 +1,10 @@
+global-menu-toplevel-window.patch
+global-menu-native-menubar.patch
+global-menu-opened-closed-events.patch
+global-menu-incremental-model.patch
+global-menu-reuse-items.patch
+global-menu-no-placeholder-items.patch
+global-menu-disabled-items.patch
+global-menu-mnemonics.patch
+global-menu-icons.patch
+collapse-menubar-toolbar-with-global-menu.patch

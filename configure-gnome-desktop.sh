@@ -977,9 +977,9 @@ set_vscode_setting window.titleBarStyle '"native"'
 if [ -x /usr/lib/firefox/firefox ]; then
   install_mozilla_policies firefox
 fi
-# Thunderbird's policies set as defaults that it exports its menu to the global menu. Mozilla's packages of Thunderbird
-# ESR and of Thunderbird both read /etc/thunderbird.
-if [ -x /usr/lib/thunderbird-esr/thunderbird ] || [ -x /usr/lib/thunderbird/thunderbird ]; then
+# Thunderbird's policies set as defaults that it exports its menu to the global menu, with the icons of its menu items
+# drawn for the dark menus of the top bar.
+if [ -x /usr/lib/thunderbird/thunderbird ]; then
   install_mozilla_policies thunderbird
 fi
 # Chromium returns its windows to their places only with this feature, see the file. Chromium is optional, so this is

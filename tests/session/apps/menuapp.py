@@ -6,7 +6,7 @@ Usage: [MENUAPP_EXTRA_MENUS=N] menuapp.py gtk3|gtk4|qt LOG
 The window is titled "menu-test-<toolkit>" and has a focused text field under its menu bar, which has the menus File
 (New with Ctrl+N, Open with an icon, and Long, whose label is wider than a monitor), Edit (Copy, Paste with Shift+Insert
 and Preferences, which shares its mnemonic with Paste) and View (Show Toolbar, which can be checked, and the submenu
-Zoom with Zoom In and Zoom Out). GTK names the icon of Open from the icon theme, and Qt exports it as an image. With
+Zoom with Zoom In, Zoom Out and the submenu Zoom Presets with Half Size). GTK names the icon of Open from the icon theme, and Qt exports it as an image. With
 MENUAPP_EXTRA_MENUS, up to 18 further menus follow, titled Extra G, Extra H and so on, each with the mnemonic of its
 letter and an item named after it, Item G, Item H and so on. GTK exports the menu bar through gtk_shell1 and hides it
 when GNOME Shell announces that it shows the menu bars, and Qt exports it over com.canonical.dbusmenu while
@@ -39,6 +39,8 @@ LABELS = {
     "zoom": "_Zoom",
     "zoom-in": "Zoom _In",
     "zoom-out": "Zoom _Out",
+    "zoom-presets": "Zoom _Presets",
+    "half-size": "_Half Size",
 }
 
 # The letters of the further menus, which none of the other menus uses as its mnemonic.
@@ -62,7 +64,7 @@ def run_gtk(version):
     from gi.repository import Gio, GLib, Gtk
 
     def on_activate(app):
-        for name in ("new", "open", "long", "copy", "paste", "preferences", "zoom-in", "zoom-out"):
+        for name in ("new", "open", "long", "copy", "paste", "preferences", "zoom-in", "zoom-out", "half-size"):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _action, _parameter, name=name: log("activate", LABELS[name]))
             app.add_action(action)
@@ -91,6 +93,9 @@ def run_gtk(version):
         zoom_menu = Gio.Menu()
         zoom_menu.append(LABELS["zoom-in"], "app.zoom-in")
         zoom_menu.append(LABELS["zoom-out"], "app.zoom-out")
+        presets_menu = Gio.Menu()
+        presets_menu.append(LABELS["half-size"], "app.half-size")
+        zoom_menu.append_submenu(LABELS["zoom-presets"], presets_menu)
         view_menu.append_submenu(LABELS["zoom"], zoom_menu)
         menubar.append_submenu(LABELS["view"], view_menu)
         for i, (title, item) in enumerate(EXTRA_MENUS):
@@ -172,6 +177,8 @@ def run_qt():
     zoom_menu = view_menu.addMenu(qt_label(LABELS["zoom"]))
     add(zoom_menu, "zoom-in")
     add(zoom_menu, "zoom-out")
+    presets_menu = zoom_menu.addMenu(qt_label(LABELS["zoom-presets"]))
+    add(presets_menu, "half-size")
     for title, item in EXTRA_MENUS:
         extra_menu = window.menuBar().addMenu(qt_label(title))
         extra_menu.addAction(qt_label(item)).triggered.connect(lambda _checked=False, item=item: log("activate", item))

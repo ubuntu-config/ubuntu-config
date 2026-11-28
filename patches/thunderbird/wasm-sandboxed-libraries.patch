@@ -1,0 +1,47 @@
+Description: Build the wasm sandboxed libraries, as Mozilla's own builds do.
+ The packaging builds with --without-wasm-sandboxed-libraries, so graphite, ogg, hunspell, expat, woff2 and
+ soundtouch run without the RLBox sandbox which Mozilla's builds put them in. This drops the option and adds the
+ wasm32 toolchain as build dependencies: wasm-ld, the wasm32 libc++, libc++abi and compiler-rt of the LLVM version
+ the packaging builds with, and wasi-libc. The build of Ubuntu 24.04, where this package is built, finds them as they
+ are, unlike the one of Ubuntu 26.04, which Firefox's wasm-sandboxed-libraries.patch works around.
+Author: Mitar
+Forwarded: not-needed
+Last-Update: 2026-11-28
+--- a/debian/config/mozconfig.in
++++ b/debian/config/mozconfig.in
+@@ -17,7 +17,6 @@
+ ac_add_options CARGO=cargo-@DEB_RUSTC_VERSION@
+ ac_add_options CBINDGEN=@TOPSRCDIR@/@DEB_BUILDDIR@/cbindgen/bin/cbindgen
+ ac_add_options DUMP_SYMS=@TOPSRCDIR@/@DEB_BUILDDIR@/dump_syms/bin/dump_syms
+-ac_add_options --without-wasm-sandboxed-libraries
+ %%if DEB_BUILD_ARCH_BITS == 32
+ %%if DEB_HOST_ARCH == armhf
+ ac_add_options --disable-debug-symbols
+--- a/debian/control
++++ b/debian/control
+@@ -42,6 +42,11 @@
+ 	clang-21 | clang-20 | clang-19 | clang-18,
+ 	libclang-21-dev | libclang-20-dev | libclang-19-dev | libclang-18-dev,
+ 	llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-18-dev,
++	lld-21 | lld-20 | lld-19 | lld-18,
++	libc++-21-dev-wasm32 | libc++-20-dev-wasm32 | libc++-19-dev-wasm32 | libc++-18-dev-wasm32,
++	libc++abi-21-dev-wasm32 | libc++abi-20-dev-wasm32 | libc++abi-19-dev-wasm32 | libc++abi-18-dev-wasm32,
++	libclang-rt-21-dev-wasm32 | libclang-rt-20-dev-wasm32 | libclang-rt-19-dev-wasm32 | libclang-rt-18-dev-wasm32,
++	wasi-libc,
+ 	cargo-1.85 | cargo-1.84 | cargo-1.82,
+ 	rustc-1.85 | rustc-1.84 | rustc-1.82,
+ 	nodejs (>= 12.22.12)
+--- a/debian/control.in
++++ b/debian/control.in
+@@ -42,6 +42,11 @@
+ 	clang-21 | clang-20 | clang-19 | clang-18,
+ 	libclang-21-dev | libclang-20-dev | libclang-19-dev | libclang-18-dev,
+ 	llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-18-dev,
++	lld-21 | lld-20 | lld-19 | lld-18,
++	libc++-21-dev-wasm32 | libc++-20-dev-wasm32 | libc++-19-dev-wasm32 | libc++-18-dev-wasm32,
++	libc++abi-21-dev-wasm32 | libc++abi-20-dev-wasm32 | libc++abi-19-dev-wasm32 | libc++abi-18-dev-wasm32,
++	libclang-rt-21-dev-wasm32 | libclang-rt-20-dev-wasm32 | libclang-rt-19-dev-wasm32 | libclang-rt-18-dev-wasm32,
++	wasi-libc,
+ 	cargo-1.85 | cargo-1.84 | cargo-1.82,
+ 	rustc-1.85 | rustc-1.84 | rustc-1.82,
+ 	nodejs (>= 12.22.12)
