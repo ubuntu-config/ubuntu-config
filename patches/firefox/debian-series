@@ -1,3 +1,4 @@
 wasm-sandboxed-libraries.patch
 drop-apparmor-profile.patch
 build-id-from-changelog.patch
+desktop-name.patch

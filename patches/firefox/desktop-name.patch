@@ -1,0 +1,98 @@
+Description: Name the application Firefox in its desktop entry, without a description in its name.
+ The packaging names it Firefox Web Browser, and in other languages names like Navegador web Firefox, which GNOME shows
+ in the dock, the overview and the top bar. The main entry of the desktop file is now named Firefox in every language,
+ as Mozilla's own packages name it. Its generic name stays Web Browser, translated, which GNOME shows where it
+ describes the application, and the names of its actions stay as they are.
+Author: Mitar
+Forwarded: not-needed
+Last-Update: 2026-11-28
+--- a/debian/firefox.desktop.in
++++ b/debian/firefox.desktop.in
+@@ -1,85 +1,9 @@
+ [Desktop Entry]
+ Version=1.0
+ %%ifdef MOZ_OFFICIAL_BRANDING
+-Name=Firefox Web Browser
+-Name[ar]=متصفح الويب فَيَرفُكْس
+-Name[ast]=Restolador web Firefox
+-Name[bn]=ফায়ারফক্স ওয়েব ব্রাউজার
+-Name[ca]=Navegador web Firefox
+-Name[cs]=Firefox Webový prohlížeč
+-Name[da]=Firefox - internetbrowser
+-Name[el]=Περιηγητής Firefox
+-Name[es]=Navegador web Firefox
+-Name[et]=Firefoxi veebibrauser
+-Name[fa]=مرورگر اینترنتی Firefox
+-Name[fi]=Firefox-selain
+-Name[fr]=Navigateur Web Firefox
+-Name[gl]=Navegador web Firefox
+-Name[he]=דפדפן האינטרנט Firefox
+-Name[hr]=Firefox web preglednik
+-Name[hu]=Firefox webböngésző
+-Name[it]=Firefox Browser Web
+-Name[ja]=Firefox ウェブ・ブラウザ
+-Name[ko]=Firefox 웹 브라우저
+-Name[ku]=Geroka torê Firefox
+-Name[lt]=Firefox interneto naršyklė
+-Name[nb]=Firefox Nettleser
+-Name[nl]=Firefox webbrowser
+-Name[nn]=Firefox Nettlesar
+-Name[no]=Firefox Nettleser
+-Name[pl]=Przeglądarka WWW Firefox
+-Name[pt]=Firefox Navegador Web
+-Name[pt_BR]=Navegador Web Firefox
+-Name[ro]=Firefox – Navigator Internet
+-Name[ru]=Веб-браузер Firefox
+-Name[sk]=Firefox - internetový prehliadač
+-Name[sl]=Firefox spletni brskalnik
+-Name[sv]=Firefox webbläsare
+-Name[tr]=Firefox Web Tarayıcısı
+-Name[ug]=Firefox توركۆرگۈ
+-Name[uk]=Веб-браузер Firefox
+-Name[vi]=Trình duyệt web Firefox
+-Name[zh_CN]=Firefox 网络浏览器
+-Name[zh_TW]=Firefox 網路瀏覽器
++Name=Firefox
+ %%else
+-Name=@MOZ_DISPLAY_NAME@ Web Browser
+-Name[ast]=Restolador web @MOZ_DISPLAY_NAME@
+-Name[ca]=Navegador web @MOZ_DISPLAY_NAME@
+-Name[cs]=@MOZ_DISPLAY_NAME@ Webový prohlížeč
+-Name[da]=@MOZ_DISPLAY_NAME@ - internetbrowser
+-Name[el]=Περιηγητής @MOZ_DISPLAY_NAME@
+-Name[es]=Navegador web @MOZ_DISPLAY_NAME@
+-Name[et]=@MOZ_DISPLAY_NAME@i veebibrauser
+-Name[fa]=مرورگر اینترنتی @MOZ_DISPLAY_NAME@
+-Name[fi]=@MOZ_DISPLAY_NAME@-selain
+-Name[fr]=Navigateur Web @MOZ_DISPLAY_NAME@
+-Name[gl]=Navegador web @MOZ_DISPLAY_NAME@
+-Name[he]=דפדפן האינטרנט @MOZ_DISPLAY_NAME@
+-Name[hr]=@MOZ_DISPLAY_NAME@ web preglednik
+-Name[hu]=@MOZ_DISPLAY_NAME@ webböngésző
+-Name[it]=@MOZ_DISPLAY_NAME@ Browser Web
+-Name[ja]=@MOZ_DISPLAY_NAME@ ウェブ・ブラウザ
+-Name[ko]=@MOZ_DISPLAY_NAME@ 웹 브라우저
+-Name[ku]=Geroka torê @MOZ_DISPLAY_NAME@
+-Name[lt]=@MOZ_DISPLAY_NAME@ interneto naršyklė
+-Name[nb]=@MOZ_DISPLAY_NAME@ Nettleser
+-Name[nl]=@MOZ_DISPLAY_NAME@ webbrowser
+-Name[nn]=@MOZ_DISPLAY_NAME@ Nettlesar
+-Name[no]=@MOZ_DISPLAY_NAME@ Nettleser
+-Name[pl]=Przeglądarka WWW @MOZ_DISPLAY_NAME@
+-Name[pt]=@MOZ_DISPLAY_NAME@ Navegador Web
+-Name[pt_BR]=Navegador Web @MOZ_DISPLAY_NAME@
+-Name[ro]=@MOZ_DISPLAY_NAME@ – Navigator Internet
+-Name[ru]=Веб-браузер @MOZ_DISPLAY_NAME@
+-Name[sk]=@MOZ_DISPLAY_NAME@ - internetový prehliadač
+-Name[sl]=@MOZ_DISPLAY_NAME@ spletni brskalnik
+-Name[sv]=@MOZ_DISPLAY_NAME@ webbläsare
+-Name[tr]=@MOZ_DISPLAY_NAME@ Web Tarayıcısı
+-Name[ug]=@MOZ_DISPLAY_NAME@ توركۆرگۈ
+-Name[uk]=Веб-браузер @MOZ_DISPLAY_NAME@
+-Name[vi]=Trình duyệt web @MOZ_DISPLAY_NAME@
+-Name[zh_CN]=@MOZ_DISPLAY_NAME@ 网络浏览器
+-Name[zh_TW]=@MOZ_DISPLAY_NAME@ 網路瀏覽器
++Name=@MOZ_DISPLAY_NAME@
+ %%endif
+ Comment=Browse the World Wide Web
+ Comment[ar]=تصفح الشبكة العنكبوتية العالمية

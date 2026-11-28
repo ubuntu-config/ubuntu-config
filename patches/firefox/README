@@ -247,6 +247,11 @@ drop-apparmor-profile.patch (debian-series)
     reload /etc/apparmor.d/firefox and then install this one. Reported as Launchpad bug 2172775. Drop the patch
     once the PPA stops shipping the profile.
 
+desktop-name.patch (debian-series)
+    Names the application Firefox in its desktop file, in every language, instead of Firefox Web Browser, which GNOME
+    showed in the dock, the overview and the top bar. Its generic name, Web Browser, stays. The session test
+    global-menu-firefox checks the name in the top bar.
+
 build-id-from-changelog.patch (debian-series)
     Sets the build ID to the date of the topmost changelog entry, which this script adds for each rebuild, instead
     of the build ID of Mozilla's release build. Firefox keeps the scripts it compiled in the startup cache of each
