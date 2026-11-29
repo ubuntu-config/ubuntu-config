@@ -2471,6 +2471,10 @@ def global_menu_firefox(session, checks, out_dir):
         close_menus(session)
 
     def open_history_in_new_window(window):
+        # The new window receives the focus a moment after it opens, and the top bar then shows its menu, which Firefox
+        # exports a moment later still.
+        wait_for(lambda: find(session.windows(FIREFOX), lambda w: w["focused"] and not titled(ICON_PAGE)(w)), 30)
+        wait_menu(session, lambda s: "History" in s["titles"], 30)
         session.call("clickGlobalMenu", "History")
         state = wait_menu(session, lambda s: s["open"] == "History", 5)
         focused = set()
