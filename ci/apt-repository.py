@@ -37,6 +37,8 @@ Layout of the Pages site:
   pool/<source>/<job id>/<file>               redirected to generic/<source>/<job id>/<file>
   vendor/<package>/<version>/<file>           redirected to the vendor's own download, for a vendor package which is
                                               not packed here, so that its .deb is not hosted here
+  key.asc                                     the public key the repository is signed with, exported from the
+                                              secret key, for checking it and its fingerprint
   state.json                                  the state, for reading the repository's content without apt
 
 The state records, for each source package, the version, the upstream version it was rebuilt from (the base) and the
@@ -477,10 +479,11 @@ def expected_fingerprint():
     return fingerprints[0]
 
 
-def sign(release, inrelease, home):
-    """Writes inrelease, release clear-signed with the key of APT_SIGNING_KEY, using the gpg home directory home.
+def sign(release, inrelease, public_key, home):
+    """Writes inrelease, release clear-signed with the key of APT_SIGNING_KEY, and public_key, its public key.
 
-    Exits with a message when the key is not the one sources.list.d/ubuntu-config.sources embeds.
+    Uses the gpg home directory home. Exits with a message when the key is not the one sources.list.d/
+    ubuntu-config.sources embeds.
     """
     secret = base64.b64decode(environment('APT_SIGNING_KEY'), validate=True)
     result = subprocess.run(['gpg', '--homedir', home, '--batch', '--quiet', '--import'], input=secret,
@@ -496,6 +499,7 @@ def sign(release, inrelease, home):
                  f'embeds {expected}, with which apt would refuse the repository')
     run(['gpg', '--homedir', home, '--batch', '--yes', '--pinentry-mode', 'loopback', '--passphrase', '',
          '--local-user', expected, '--digest-algo', 'SHA512', '--clearsign', '--output', inrelease, release])
+    run(['gpg', '--homedir', home, '--batch', '--yes', '--armor', '--output', public_key, '--export', expected])
 
 
 def write_site(state, files, directory, suite):
@@ -525,7 +529,7 @@ def write_site(state, files, directory, suite):
                         'release', dists]))
     with tempfile.TemporaryDirectory() as home:
         try:
-            sign(release, os.path.join(dists, 'InRelease'), home)
+            sign(release, os.path.join(dists, 'InRelease'), os.path.join(directory, 'key.asc'), home)
         finally:
             # gpg started an agent for the secret key, which would otherwise keep running with its socket removed.
             subprocess.run(['gpgconf', '--homedir', home, '--kill', 'gpg-agent'], capture_output=True)

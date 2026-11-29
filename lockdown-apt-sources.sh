@@ -152,16 +152,24 @@ UU_PPAS='
 LP-PPA-mozillateam:${distro_codename}                   ppa.launchpadcontent.net
 LP-PPA-xtradeb-apps:${distro_codename}                  ppa.launchpadcontent.net
 '
-# The APT repository the CI of this repository publishes, in the same form, see Unattended upgrades above.
-UU_OWN='
-ubuntu-config:${distro_codename}                        ubuntu-config.gitlab.io
-'
 REPO_DIR=$(dirname "$(readlink -f "$0")")
 # The sources of the third-party repositories: deb822 files kept in this repository, each with its signing key
 # embedded, installed into /etc/apt/sources.list.d. Ubuntu's own sources, ubuntu.sources and the ESM ones, are left
 # to Ubuntu, and protonvpn-stable.sources to Proton's package.
 SOURCES_SRC=$REPO_DIR/sources.list.d
 SOURCES_DEST=/etc/apt/sources.list.d
+# The URL of the APT repository the CI of this repository publishes, as ubuntu-config.sources names it, which is the
+# only place naming it, so that a fork changes it there. Its host is what the pin and unattended-upgrades match, and
+# without its scheme it is what apt-cache policy shows for the repository.
+OWN_URL=$(sed -n 's/^URIs:[[:space:]]*//p' "$SOURCES_SRC/ubuntu-config.sources" | head -1)
+OWN_HOST=$(echo "$OWN_URL" | sed -E 's|^[a-z]+://([^/]+).*|\1|')
+OWN_REPO=${OWN_URL#*://}
+OWN_REPO=${OWN_REPO%/}
+[ -n "$OWN_HOST" ] || { echo "cannot read the URL of the repository from $SOURCES_SRC/ubuntu-config.sources" >&2; exit 1; }
+# That repository for unattended-upgrades, in the form of UU_ORIGINS, see Unattended upgrades above.
+UU_OWN="
+ubuntu-config:\${distro_codename}                        $OWN_HOST
+"
 # Those sources replace the files the repositories were configured with before, and the keys these named.
 # Two of the keys sat in /etc/apt/trusted.gpg.d, where APT trusts a key for every repository. Each is moved into
 # the backup directory. claude-desktop writes its key under /usr/share/keyrings again at every upgrade, so that one is
@@ -227,14 +235,20 @@ cat <<'PREF_EOF'
 #
 # Shape per repository: allow what is in use, then deny the rest of that origin.
 
-# ---- ubuntu-config.gitlab.io -------------------------------------------------------------------------------
+PREF_EOF
+# The host is read from ubuntu-config.sources, see OWN_URL.
+# The other headers are 110 characters wide.
+printf -- '# ---- %s %s\n' "$OWN_HOST" "$(printf -- '-%.0s' $(seq $((102 - ${#OWN_HOST}))))"
+cat <<'PREF_EOF'
 
 # The APT repository the CI of this repository publishes, with the patched packages and the vendor packages, is ours
 # and outranks everything but the local repository, at the same 1001, where the higher version wins. 1001 keeps a
 # patched package on its patched build until the rebuild of a newer Ubuntu version is published, and replaces Ubuntu's
 # snap wrappers of Firefox and Thunderbird, which counts as a downgrade. It is not locked down.
 Package: *
-Pin: origin ubuntu-config.gitlab.io
+PREF_EOF
+echo "Pin: origin $OWN_HOST"
+cat <<'PREF_EOF'
 Pin-Priority: 1001
 
 # The local repository is ours too and outranks everything else in the same way. It is deliberately not locked down:
@@ -399,10 +413,12 @@ PREF_EOF
 # Check the resulting policy against the purpose of each rule. Accepts a preferences.d directory, so the
 # same checks run against a candidate configuration in dry-run and against the installed one after apply.
 verify() {
-  python3 - "$1" <<'PY_EOF'
+  python3 - "$1" "$OWN_REPO" <<'PY_EOF'
 import re, subprocess, sys
 
 prefs = sys.argv[1]
+# The repository the CI of this repository publishes, as apt-cache policy shows it, see OWN_URL.
+own = sys.argv[2]
 
 # pkg, kind, expected. origin: candidate must come from this host, which can be followed by a path to name one
 # repository on a host serving many, such as a PPA, or from any of a tuple of them. version: candidate must be
@@ -414,14 +430,12 @@ CHECKS = [
     ("python3-dbus-fast",        "origin",    "archive.ubuntu.com"),
     ("transmission-gtk",         "origin",    "archive.ubuntu.com"),
     # The rebuild once one is published, the PPA's build until then.
-    ("firefox",                  "origin",    ("ubuntu-config.gitlab.io/ubuntu-config",
-                                               "ppa.launchpadcontent.net/mozillateam/ppa")),
+    ("firefox",                  "origin",    (own, "ppa.launchpadcontent.net/mozillateam/ppa")),
     ("firefox",                  "denied-from", "ppa.launchpadcontent.net/xtradeb/apps"),
     ("firefox",                  "denied-from", "archive.ubuntu.com"),
     ("firefox",                  "denied-from", "packages.mozilla.org"),
     # The rebuild once one is published, the PPA's build until then.
-    ("thunderbird",              "origin",    ("ubuntu-config.gitlab.io/ubuntu-config",
-                                               "ppa.launchpadcontent.net/mozillateam/ppa")),
+    ("thunderbird",              "origin",    (own, "ppa.launchpadcontent.net/mozillateam/ppa")),
     ("thunderbird",              "denied-from", "archive.ubuntu.com"),
     ("thunderbird",              "denied-from", "packages.mozilla.org"),
     ("thunderbird-esr",          "denied-from", "packages.mozilla.org"),
@@ -434,9 +448,9 @@ CHECKS = [
     ("chromium",                 "origin",    "ppa.launchpadcontent.net/xtradeb/apps"),
     ("chromium-driver",          "origin",    "ppa.launchpadcontent.net/xtradeb/apps"),
     # A patched package, and vendor packages, one of which Ubuntu has at a lower version.
-    ("mutter",                   "origin",    "ubuntu-config.gitlab.io/ubuntu-config"),
-    ("framework-tool",           "origin",    "ubuntu-config.gitlab.io/ubuntu-config"),
-    ("zoom",                     "origin",    "ubuntu-config.gitlab.io/ubuntu-config"),
+    ("mutter",                   "origin",    own),
+    ("framework-tool",           "origin",    own),
+    ("zoom",                     "origin",    own),
     ("firefox-beta",             "none",      None),
     ("mozillavpn",               "none",      None),
     ("signal-desktop-beta",      "none",      None),

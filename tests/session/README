@@ -285,8 +285,8 @@ the repository, and the patched packages of the APT repository of this repositor
 their debug symbols:
 
   mkdir -p /tmp/debs && (cd /tmp/debs && apt-get download $(python3 -c 'import apt; print(*sorted(p.name for p in
-    apt.Cache() if p.candidate and not p.name.endswith(("-dbg", "-mozsymbols")) and any(o.site ==
-    "ubuntu-config.gitlab.io" and o.component == "main" for o in p.candidate.origins)))'))
+    apt.Cache() if p.candidate and not p.name.endswith(("-dbg", "-mozsymbols")) and any(o.origin ==
+    "ubuntu-config" and o.component == "main" for o in p.candidate.origins)))'))
   docker run --rm --privileged -v "$PWD:/repo:ro" -v /tmp/debs:/debs:ro -v /tmp/session-test:/out \
     registry.gitlab.com/tozd/docker/base:ubuntu-resolute bash -c '
       apt-get update -q && apt-get install -y -q ca-certificates &&

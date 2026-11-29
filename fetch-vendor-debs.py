@@ -54,7 +54,8 @@ Adding a package
 Add it to PACKAGES below, keyed by its Debian package name: a GitHubRelease for a project which publishes its .deb as
 a release asset, a GitHubBinary for one which publishes only an executable, or a SignedRedirect for a vendor which
 redirects a fixed URL to its newest .deb and signs it, with its key in vendor-debs/. Add the package to the CHECKS of
-lockdown-apt-sources.sh as coming from ubuntu-config.gitlab.io when Ubuntu or another repository has it too.
+lockdown-apt-sources.sh as coming from the repository of ubuntu-config.sources when Ubuntu or another repository has it
+too.
 """
 
 import argparse

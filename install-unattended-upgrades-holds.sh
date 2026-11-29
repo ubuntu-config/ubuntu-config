@@ -36,7 +36,10 @@ case "${1:-}" in
 esac
 
 REPO_DIR=$(dirname "$(readlink -f "$0")")
-SITE=ubuntu-config.gitlab.io
+# The URL of the APT repository the CI of this repository publishes, as ubuntu-config.sources names it, and its host.
+REPOSITORY_URL=$(sed -n 's/^URIs:[[:space:]]*//p' "$REPO_DIR/sources.list.d/ubuntu-config.sources" | head -1)
+REPOSITORY_URL=${REPOSITORY_URL%/}
+SITE=$(echo "$REPOSITORY_URL" | sed -E 's|^[a-z]+://([^/]+).*|\1|')
 LOCAL_REPO=/usr/local/lib/debs
 DROPIN=/etc/systemd/system/apt-daily-upgrade.service.d/50-unattended-upgrades-holds.conf
 CHANGED=0
@@ -65,13 +68,13 @@ remove() {
 
 # Whether the package lists include the APT repository published by the CI of this repository.
 repository_listed() {
-  apt-cache policy 2>/dev/null | grep -q "https://$SITE/"
+  apt-cache policy 2>/dev/null | grep -qF "$REPOSITORY_URL "
 }
 
 # The holds of the local builds are removed below, together with what let unattended-upgrades install from the local
 # repository, and they may only go once the new holds can be written in their place.
 if [ "$MODE" = apply ] && ! repository_listed; then
-  echo "install-unattended-upgrades-holds: the package lists do not include https://$SITE/, apply" \
+  echo "install-unattended-upgrades-holds: the package lists do not include $REPOSITORY_URL, apply" \
        "lockdown-apt-sources.sh and run apt update first" >&2
   exit 1
 fi
@@ -83,7 +86,7 @@ if ! cmp -s "$REPO_DIR/systemd/apt-daily-upgrade.service.d/50-unattended-upgrade
   RELOAD=yes
 fi
 if ! repository_listed; then
-  echo "  the package lists do not include https://$SITE/ yet: apply lockdown-apt-sources.sh and run apt update first"
+  echo "  the package lists do not include $REPOSITORY_URL yet: apply lockdown-apt-sources.sh and run apt update first"
 fi
 
 echo "=== left from the local builds and downloads ==="
@@ -115,7 +118,7 @@ echo "=== local repository $LOCAL_REPO ==="
 if [ ! -d "$LOCAL_REPO" ]; then
   echo "  $LOCAL_REPO does not exist, lockdown-apt-sources.sh creates it"
 elif ! repository_listed; then
-  echo "  skipped until the package lists include https://$SITE/"
+  echo "  skipped until the package lists include $REPOSITORY_URL"
 else
   removed=0
   for deb in "$LOCAL_REPO"/*.deb; do

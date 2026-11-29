@@ -2,7 +2,7 @@
 """Hold the packages of our own repositories which unattended-upgrades must not install.
 
 unattended-upgrades has to be allowed to install from the APT repository the CI of this repository publishes, which
-lockdown-apt-sources.sh configures and pins at 1001, as ubuntu-config.gitlab.io. For a package whose candidate comes
+lockdown-apt-sources.sh configures, from SOURCES_FILE, and pins at 1001. For a package whose candidate comes
 from a repository it may not install from, unattended-upgrades installs the newest version from one it may instead,
 whatever the pins say, which for a patched package is Ubuntu's unpatched build. Allowed, the repository keeps the 1001 it
 is pinned at, so a patched package stays on its patched build until the rebuild of a newer version is published.
@@ -36,10 +36,12 @@ import importlib.util
 import os
 import re
 import sys
+import urllib.parse
 
 import apt
 
-SITE = 'ubuntu-config.gitlab.io'
+# The repository's source, which names its URL.
+SOURCES_FILE = '/etc/apt/sources.list.d/ubuntu-config.sources'
 SUFFIX = '+patched'
 HOLDS_FILE = '/etc/apt/apt.conf.d/53unattended-upgrades-holds'
 UNATTENDED_UPGRADE = '/usr/bin/unattended-upgrade'
@@ -59,8 +61,25 @@ def load_unattended_upgrades():
     return module
 
 
-def decide(uu, cache):
+def repository_site():
+    """Returns the host of the URL SOURCES_FILE names, which apt reports as the site of the repository's packages.
+
+    Returns None when SOURCES_FILE is not installed.
+    """
+    try:
+        with open(SOURCES_FILE) as file:
+            for line in file:
+                if line.lower().startswith('uris:'):
+                    return urllib.parse.urlsplit(line.split(':', 1)[1].strip()).hostname
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def decide(uu, cache, site):
     """Returns the packages to hold, as a set of names, and a line for each source package rebuilt in the repository.
+
+    site is the host of the repository, or None when it is not configured, and then only the local repository is held.
 
     Each line has tabs between the source package's name, the version it was rebuilt from, "unattended" or "held", and
     the repositories offering that version.
@@ -71,7 +90,7 @@ def decide(uu, cache):
     # The local repository and the status of dpkg have no site, and only the status has the archive "now". The package
     # lists are scanned with apt_pkg, as wrapping every package of the cache with apt takes half a minute.
     local_files = {f.id for f in cache._cache.file_list if not f.site and f.archive != 'now'}
-    our_files = {f.id for f in cache._cache.file_list if f.site == SITE}
+    our_files = {f.id for f in cache._cache.file_list if site and f.site == site}
     held = set()
     ours = set()
     for package in cache._cache.packages:
@@ -84,7 +103,7 @@ def decide(uu, cache):
     for name in sorted(ours - held):
         package = cache[name]
         candidate = package.candidate
-        ours = [o for o in candidate.origins if o.site == SITE] if candidate else []
+        ours = [o for o in candidate.origins if o.site == site] if candidate else []
         if not ours:
             continue
         match = rebuild_version.fullmatch(candidate.version)
@@ -101,7 +120,7 @@ def decide(uu, cache):
         unattended = bool(source['packages'])
         for base in sorted(source['bases']):
             origins = [o for p in sorted(source['packages']) for v in cache[p].versions if v.version == base
-                       for o in v.origins if o.site and o.site != SITE]
+                       for o in v.origins if o.site and o.site != site]
             allowed_base = any(uu.is_allowed_origin(o, allowed) for o in origins)
             unattended = unattended and allowed_base
             where = ', '.join(sorted({f'{o.archive} ({o.site})' for o in origins})) or 'no repository'
@@ -150,7 +169,7 @@ def main():
     uu = load_unattended_upgrades()
     if uu is None:
         return 0
-    held, lines = decide(uu, apt.Cache())
+    held, lines = decide(uu, apt.Cache(), repository_site())
     if args.write:
         write_holds(held)
         return 0
