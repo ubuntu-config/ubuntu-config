@@ -111,6 +111,13 @@ The tests:
                   hidden. Home selects the topmost icon of the leftmost column, which needs
                   ding-home-end-first-last-icon.patch there, and End the bottommost icon of the rightmost column. The
                   test compares screenshots of the second monitor, which has neither the top bar nor the dock.
+  desktop-click-and-arrows
+                  With a second monitor, a click on an icon moves the keyboard selection of Desktop Icons NG to it, so
+                  that Return opens the clicked file, also after the keys selected an icon on the other monitor, which
+                  needs patches/gnome-shell-ubuntu-extensions/ding-keyboard-selection-follows-click.patch. On the
+                  desktop of a monitor, the arrow keys start on its first icon when the keyboard selection is on the
+                  other monitor, and the desktop keeps the keyboard focus, which needs
+                  ding-arrows-start-on-focused-monitor.patch there.
   restart-bus     Logging out restarts the session bus also while the start of a user service which needs it waits in
                   a queued job, as the start of xdg-desktop-portal does when Desktop Icons NG starts its process again
                   while GNOME Shell shuts down, which needs
@@ -128,6 +135,11 @@ The tests:
                   again so, the entry of the windows, which gives the focus back to Text Editor. Without
                   patches/gnome-shell/ctrl-alt-tab-forget-closed-switcher.patch, GNOME Shell keeps the switcher closed
                   at the first press as its open one, and the second press does nothing.
+  switcher-desktops
+                  With two monitors, the switcher of Ctrl+Alt+Tab names the desktop window of Desktop Icons NG on each
+                  monitor Desktop, and its icon shows the number of its monitor, 1 and 2, which needs
+                  patches/gnome-shell/ctrl-alt-tab-numbered-desktops.patch. The test saves a screenshot of the
+                  switcher as switcher.png.
   modal-reentrant-pop
                   Popping a modal whose restored key focus pushes and pops other modals, as GNOME Shell's menu
                   manager does when the key focus moves to the source of another menu, leaves GNOME Shell's stack of
@@ -324,7 +336,8 @@ their debug symbols:
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
         lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
-        desktop-keyboard-monitors restart-bus portal-after-logout switcher-quick-release modal-reentrant-pop'
+        desktop-keyboard-monitors desktop-click-and-arrows restart-bus portal-after-logout switcher-quick-release \
+        switcher-desktops modal-reentrant-pop'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local
 repository. prepare-container.sh can run again on a prepared container, for example without DEBS_DIR to install a

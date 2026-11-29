@@ -1,0 +1,103 @@
+Description: Name desktop windows Desktop in the Ctrl+Alt+Tab switcher, and number them by their monitors.
+ The switcher named a desktop window by its title. Desktop Icons NG has a desktop window for each monitor, titled
+ "Desktop Icons" with the number of the monitor, which the switcher shortened to "Desktop I...", so its entries did not
+ tell the monitors apart. A desktop window is now named Desktop, and with several desktop windows, the icon of each
+ shows the number of its monitor in its middle, numbered as the Displays settings number the monitors: the built-in
+ display first, then the other monitors in the order of mutter's monitor manager.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/js/ui/ctrlAltTab.js
++++ b/js/ui/ctrlAltTab.js
+@@ -8,6 +8,57 @@
+ import * as SwitcherPopup from './switcherPopup.js';
+ import * as Params from '../misc/params.js';
+ 
++/**
++ * Returns the numbers which the Displays settings show for the monitors, by
++ * the index of their logical monitor: the built-in display first, and then
++ * the other monitors in the order of mutter's monitor manager, without a
++ * built-in display which is off, as the settings leave out a built-in display
++ * whose lid is closed.
++ *
++ * @returns {Map<number, number>}
++ */
++function getMonitorNumbers() {
++    const manager = global.backend.get_monitor_manager();
++    const monitors = manager.get_monitors();
++    const numbers = new Map();
++    let number = 1;
++    for (const monitor of [
++        ...monitors.filter(m => m.is_builtin()),
++        ...monitors.filter(m => !m.is_builtin()),
++    ]) {
++        const index = manager.get_monitor_for_connector(monitor.get_connector());
++        if (monitor.is_builtin() && index < 0)
++            continue;
++        if (index >= 0 && !numbers.has(index))
++            numbers.set(index, number);
++        number++;
++    }
++    return numbers;
++}
++
++/**
++ * Returns an icon with the number of a monitor in its middle, in the color of
++ * the icon.
++ *
++ * @param {string} iconName - the name of the icon
++ * @param {number} number - the number
++ * @returns {St.Widget}
++ */
++function createNumberedIcon(iconName, number) {
++    const icon = new St.Widget({layout_manager: new Clutter.BinLayout()});
++    icon.add_child(new St.Icon({
++        icon_name: iconName,
++        icon_size: Main.defaultIconSize,
++    }));
++    icon.add_child(new St.Label({
++        style: 'font-size: 1.6em; font-weight: bold;',
++        text: `${number}`,
++        x_align: Clutter.ActorAlign.CENTER,
++        y_align: Clutter.ActorAlign.CENTER,
++    }));
++    return icon;
++}
++
+ export const SortGroup = {
+     TOP:    0,
+     MIDDLE: 1,
+@@ -108,18 +159,31 @@
+             const windows = display.get_tab_list(Meta.TabList.DOCKS,
+                 activeWorkspace);
+             const windowTracker = Shell.WindowTracker.get_default();
++            // A desktop window is named Desktop, and not by its title, which
++            // the switcher shortens, as with Desktop Icons NG, which has a
++            // desktop window titled Desktop Icons for each monitor. With
++            // several desktop windows, the icon of each shows the number of
++            // its monitor.
++            const desktopCount = windows.filter(w =>
++                w.get_window_type() === Meta.WindowType.DESKTOP).length;
++            const numbers = desktopCount > 1 ? getMonitorNumbers() : null;
+             for (let i = 0; i < windows.length; i++) {
+                 let icon = null;
+                 let iconName = null;
++                let name = windows[i].title;
+                 if (windows[i].get_window_type() === Meta.WindowType.DESKTOP) {
+                     iconName = 'shell-focus-desktop-symbolic';
++                    name = _('Desktop');
++                    const number = numbers?.get(windows[i].get_monitor());
++                    if (number)
++                        icon = createNumberedIcon(iconName, number);
+                 } else {
+                     const app = windowTracker.get_window_app(windows[i]);
+                     icon = app.create_icon_texture(Main.defaultIconSize);
+                 }
+ 
+                 items.push({
+-                    name: windows[i].title,
++                    name,
+                     proxy: windows[i].get_compositor_private(),
+                     focusCallback: timestamp => {
+                         Main.activateWindow(windows[i], timestamp);

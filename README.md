@@ -79,6 +79,8 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     Multi-Account Containers reopens a page in its container in the same window, also at Firefox's start.
   - [Windows keep their size when the screen locks](#windows-keep-their-size-when-the-screen-locks): snapped and
     maximized windows keep the space the dock leaves them.
+  - [Desktop icons work with the keyboard on two monitors](#desktop-icons-work-with-the-keyboard-on-two-monitors):
+    the keyboard follows the icon it selects, and the switcher numbers the desktops.
   - [Claude Desktop and Slack show their tray icon after every login](#claude-desktop-and-slack-show-their-tray-icon-after-every-login):
     they start at login only once the top bar can show their icons.
   - [Terminal fixes](#terminal-fixes): the visual bell without animations, the terminal in the logout dialog, and the
@@ -969,6 +971,17 @@ does so only from the next login after it is enabled. At login, GNOME Shell enab
 on the lock screen before the others, so the extension comes before the dock. One enabled later comes after the dock,
 and when the screen locks, GNOME Shell disables it together with the dock and enables it again without the dock, so it
 then finds no reserved space to copy.
+
+### Desktop icons work with the keyboard on two monitors
+
+The Desktop Icons extension shows the icons of each monitor in a window of its own, and marks the icon which the keys
+select only while that window has the keyboard. The arrow keys, Home and End move between the icons of all monitors, so
+they selected icons on the other monitor without showing it. Now the keyboard moves with the selected icon to its
+monitor, Home and End select the first and the last icon of the whole desktop, and the arrow keys on a monitor's
+desktop start on its first icon. A click on an icon moves the keyboard selection there too, so the keys and the actions
+on the selection, like Return and Delete, act on the clicked icon and not also on one which the keys selected before
+(`patches/gnome-shell-ubuntu-extensions/`). The switcher of Ctrl+Esc names each monitor's desktop Desktop, with the
+number the Displays settings give its monitor in the icon (`patches/gnome-shell/ctrl-alt-tab-numbered-desktops.patch`).
 
 ### Claude Desktop and Slack show their tray icon after every login
 

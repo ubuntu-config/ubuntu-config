@@ -378,9 +378,11 @@ test_session:
           - overview-thumbnails
           - restore-monitors
           - desktop-keyboard-monitors
+          - desktop-click-and-arrows
           - restart-bus
           - portal-after-logout
           - switcher-quick-release
+          - switcher-desktops
           - modal-reentrant-pop
       - TEST:
           - looking-glass-focus

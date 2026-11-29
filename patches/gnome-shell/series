@@ -8,3 +8,4 @@ looking-glass-focus-while-hidden.patch
 ctrl-alt-tab-forget-closed-switcher.patch
 pop-modal-before-restoring-focus.patch
 camera-monitor-remove-hooks-once.patch
+ctrl-alt-tab-numbered-desktops.patch

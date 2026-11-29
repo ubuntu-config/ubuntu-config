@@ -714,6 +714,21 @@ class SessionTest {
     }
 
     /**
+     * Clicks a point of the stage with the virtual pointer.
+     *
+     * @param {number} x - the point, in stage coordinates
+     * @param {number} y - the point
+     */
+    async clickAt(x, y) {
+        await this._ensurePointer();
+        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        await sleep(200);
+        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await sleep(50);
+        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    }
+
+    /**
      * Clicks the middle of a window with the virtual pointer.
      *
      * @param {number} id - the window's ID

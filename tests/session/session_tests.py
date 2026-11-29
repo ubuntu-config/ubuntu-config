@@ -805,15 +805,10 @@ def screenshot_area(session, path, x, y, width, height):
     return GdkPixbuf.Pixbuf.new_from_file(str(path)).get_pixels()
 
 
-@test
-def desktop_keyboard_monitors(session, checks, out_dir):
-    """With two monitors, selecting an icon of the other monitor with a key moves the keyboard focus to the desktop
-    window of that monitor, so that the icon shows that it is selected: Desktop Icons NG has a window for each monitor,
-    and shows the selection only in the window with the focus. The selection stays hidden while another window has the
-    focus. Home selects the topmost icon of the leftmost column, although the first row of the second monitor, which
-    has no top bar, is higher, and End the bottommost icon of the rightmost column. The focus needs
-    ding-keyboard-focus-follows-selection.patch, and Home needs ding-home-end-first-last-icon.patch of
-    patches/gnome-shell-ubuntu-extensions/."""
+def set_up_desktop_icons(session, checks):
+    """Logs in with two monitors and the files of DESKTOP_ICONS on the desktop, their icons at their positions, and
+    returns the geometries of the monitors and the desktop windows of Desktop Icons NG by the index of their monitor, or
+    None and None, logged out, when the session does not have them."""
     home = pathlib.Path.home()
     dropin = home / ".config/systemd/user/org.gnome.Shell@ubuntu.service.d"
     dropin.mkdir(parents=True, exist_ok=True)
@@ -831,7 +826,7 @@ def desktop_keyboard_monitors(session, checks, out_dir):
                  str(monitors))
     if not monitors or len(monitors) != 2:
         session.logout()
-        return {}
+        return None, None
 
     # Desktop Icons NG reads the positions of the icons when it starts its process, which it starts again when the
     # process ends.
@@ -844,9 +839,24 @@ def desktop_keyboard_monitors(session, checks, out_dir):
     checks.check("Desktop Icons NG has a desktop window on each monitor", desktops is not None, str(session.call("desktopWindows")))
     if not desktops:
         session.logout()
-        return {}
+        return None, None
     # The window shows its icons a moment after it appears.
     time.sleep(3)
+    return monitors, desktops
+
+
+@test
+def desktop_keyboard_monitors(session, checks, out_dir):
+    """With two monitors, selecting an icon of the other monitor with a key moves the keyboard focus to the desktop
+    window of that monitor, so that the icon shows that it is selected: Desktop Icons NG has a window for each monitor,
+    and shows the selection only in the window with the focus. The selection stays hidden while another window has the
+    focus. Home selects the topmost icon of the leftmost column, although the first row of the second monitor, which
+    has no top bar, is higher, and End the bottommost icon of the rightmost column. The focus needs
+    ding-keyboard-focus-follows-selection.patch, and Home needs ding-home-end-first-last-icon.patch of
+    patches/gnome-shell-ubuntu-extensions/."""
+    monitors, desktops = set_up_desktop_icons(session, checks)
+    if not desktops:
+        return {}
 
     def focused_desktop():
         return next((monitor for monitor, w in desktop_windows(session).items() if w["focused"]), None)
@@ -914,6 +924,70 @@ def desktop_keyboard_monitors(session, checks, out_dir):
                      str([w["title"] for w in session.windows(TEXT_EDITOR)]))
     session.logout()
     return {"monitors": monitors, "desktops": desktops, "opened": opened}
+
+
+@test
+def desktop_click_and_arrows(session, checks, out_dir):
+    """With two monitors, a click on an icon moves the keyboard selection of Desktop Icons NG to it, which
+    ding-keyboard-selection-follows-click.patch of patches/gnome-shell-ubuntu-extensions/ needs: Return then opens the
+    clicked file, and not nothing, as when the icon which the keys selected before on the other monitor counts as
+    selected too. The arrow keys on the desktop of a monitor start on its first icon when the keyboard selection is on
+    the other monitor, as after choosing that desktop in the switcher of Ctrl+Alt+Tab, which
+    ding-arrows-start-on-focused-monitor.patch needs, and the desktop keeps the keyboard focus."""
+    # The virtual pointer's way to an icon in the corner of the second monitor would otherwise set off the hot corner,
+    # and the overview would receive the click.
+    session.gsettings("org.gnome.desktop.interface", "enable-hot-corners", "false")
+    monitors, desktops = set_up_desktop_icons(session, checks)
+    if not desktops:
+        return {}
+
+    def focused_desktop():
+        return next((monitor for monitor, w in desktop_windows(session).items() if w["focused"]), None)
+
+    def focus_desktop(monitor):
+        session.call("activateDesktopWindow", desktops[monitor]["id"])
+        return wait_for(lambda: focused_desktop() == monitor, 10)
+
+    def press(*keys):
+        for key in keys:
+            session.press(key)
+            time.sleep(0.7)
+
+    def opened(name):
+        window = shown_window(session, TEXT_EDITOR, lambda w: f"{name}.txt" in (w["title"] or ""), 15)
+        return window is not None and f"{name}.txt" in (window["title"] or "")
+
+    def editors():
+        return [w["title"] for w in session.windows(TEXT_EDITOR)]
+
+    # The keys select left-1 on the first monitor, and a click selects right-1 on the second one. Desktop Icons NG
+    # places an icon with its top left corner near its position.
+    focus_desktop(0)
+    press("Escape", "Home")
+    x, y = DESKTOP_ICONS["right-1"]
+    session.call("clickAt", x + 40, y + 40)
+    clicked = wait_for(lambda: focused_desktop() == 1, 5)
+    time.sleep(0.7)
+    press("Return")
+    checks.check("Return after a click on right-1 opens right-1, which the click selected, while the keys had selected "
+                 "left-1 before", clicked and opened("right-1"), f"{desktop_windows(session)}, {editors()}")
+
+    # The keys select left-1 on the first monitor again, and the switcher's entry of the second monitor's desktop gives
+    # it the keyboard focus. Down then selects right-1, its first icon, and Down again right-2.
+    focus_desktop(0)
+    press("Escape", "Home")
+    focus_desktop(1)
+    press("Down")
+    stayed = focused_desktop() == 1
+    press("Down")
+    session.press("space", "Control_L")
+    time.sleep(0.7)
+    press("Return")
+    checks.check("on the desktop of the second monitor, Down twice selects right-2, below its first icon, while the keys "
+                 "had selected left-1 on the first monitor, and the desktop keeps the keyboard focus",
+                 stayed and opened("right-2"), f"{desktop_windows(session)}, {editors()}")
+    session.logout()
+    return {"monitors": monitors, "desktops": desktops}
 
 
 FIREFOX = "firefox.desktop"
@@ -1611,6 +1685,54 @@ def restart_bus(session, checks, out_dir):
     subprocess.run(["systemctl", "--user", "stop", *names], check=False)
     subprocess.run(["systemctl", "--user", "reset-failed", *names], check=False)
     return {}
+
+
+# The entries of the open switcher of Ctrl+Alt+Tab: the name of each, the monitor of its window, the number its icon
+# shows, and the area of the switcher on the stage.
+SWITCHER_ENTRIES = """(() => {
+  const popup = Main.ctrlAltTabManager._popup;
+  if (!popup)
+    return null;
+  const [x, y] = popup._switcherList.get_transformed_position();
+  const [width, height] = popup._switcherList.get_transformed_size();
+  return {
+    entries: popup._items.map(item => ({
+      name: item.name,
+      monitor: item.proxy?.meta_window?.get_monitor() ?? null,
+      number: item.iconActor?.get_children?.().find(child => child instanceof imports.gi.St.Label)?.text ?? null,
+    })),
+    area: [x, y, width, height].map(Math.round),
+  };
+})()"""
+
+
+@test
+def switcher_desktops(session, checks, out_dir):
+    """The switcher of Ctrl+Alt+Tab names each desktop window of Desktop Icons NG Desktop, and with two monitors, the
+    icon of each shows the number of its monitor, 1 for the first and 2 for the second, as the Displays settings number
+    the virtual monitors, which needs patches/gnome-shell/ctrl-alt-tab-numbered-desktops.patch. The switcher otherwise
+    shows the titles of the windows, Desktop Icons 1 and Desktop Icons 2, shortened."""
+    session.gsettings("org.gnome.desktop.wm.keybindings", "switch-panels", "['<Primary>Escape']")
+    monitors, desktops = set_up_desktop_icons(session, checks)
+    if not desktops:
+        return {}
+    session.call("setKey", "Control_L", True)
+    time.sleep(0.2)
+    session.press("Escape")
+    shown = wait_for(lambda: session.eval(SWITCHER_ENTRIES), 5)
+    # The switcher is shown a moment after it opens.
+    time.sleep(1)
+    if shown:
+        screenshot_area(session, out_dir / "switcher.png", *shown["area"])
+    session.press("Escape")
+    time.sleep(0.5)
+    session.call("setKey", "Control_L", False)
+    entries = shown["entries"] if shown else []
+    numbers = sorted((e["monitor"], e["number"]) for e in entries if e["name"] == "Desktop")
+    checks.check("the switcher names the desktop window of each monitor Desktop, with the number of its monitor",
+                 numbers == [(0, "1"), (1, "2")], str(entries))
+    session.logout()
+    return {"entries": entries}
 
 
 # Pushes modals for actors a and b, with the key focus on actor x before b, and pops b, which gives the key focus back to

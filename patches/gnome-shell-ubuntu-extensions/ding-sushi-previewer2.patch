@@ -1,0 +1,71 @@
+Description: Desktop Icons NG: Preview files with the org.gnome.NautilusPreviewer2 interface of Sushi.
+ Sushi 50 removed its org.gnome.NautilusPreviewer interface and provides only org.gnome.NautilusPreviewer2, whose
+ ShowFile accepts a window handle string and an activation token. Desktop Icons NG called ShowFile of the removed
+ interface, so pressing Space on a selected icon failed with UnknownMethod and showed no preview. It now calls ShowFile
+ of org.gnome.NautilusPreviewer2, with an empty window handle and activation token.
+ .
+ The change backports commit c288951a of Desktop Icons NG by Sergio Costas, released in 51.0.8 of its GTK 4 port, to
+ the GTK 3 version of Ubuntu 26.04.
+Author: Mitar
+Origin: backport, https://gitlab.com/rastersoft/desktop-icons-ng/-/commit/c288951a9717d7d154e849dacd8b115b5154deaa
+Bug: https://gitlab.com/rastersoft/desktop-icons-ng/-/work_items/385
+Forwarded: not-needed
+Last-Update: 2026-11-30
+---
+--- a/subprojects/desktop-icons-ng/app/dbusInterfaces.js
++++ b/subprojects/desktop-icons-ng/app/dbusInterfaces.js
+@@ -119,12 +119,13 @@ var DBusInterfaces = {
+   </node>`,
+ 
+     // org.gnome.NautilusPreviewer
+-    'org.gnome.NautilusPreviewer': `<node>
+-    <interface name='org.gnome.NautilusPreviewer'>
++    'org.gnome.NautilusPreviewer2': `<node>
++    <interface name='org.gnome.NautilusPreviewer2'>
+       <method name='ShowFile'>
+         <arg name='FileUri' type='s' direction='in'/>
+-        <arg name='ParentXid' type='i' direction='in'/>
+-        <arg name='CloseIfShown' type='b' direction='in'/>
++        <arg name='WindowHandle' type='s' direction='in'/>
++        <arg name='CloseIfAlreadyShown' type='b' direction='in'/>
++        <arg name='ActivationToken' type='s' direction='in'/>
+       </method>
+     </interface>
+   </node>`,
+--- a/subprojects/desktop-icons-ng/app/dbusUtils.js
++++ b/subprojects/desktop-icons-ng/app/dbusUtils.js
+@@ -492,12 +492,12 @@ class DbusOperationsManager {
+         );
+     }
+ 
+-    ShowFileRemote(uri, integer, boolean, callback) {
++    ShowFileRemote(uri, windowHandle, boolean, activationToken, callback) {
+         if (!this.gnomeNautilusPreviewManager.proxy) {
+             this._sendNoProxyError(callback);
+             return;
+         }
+-        this.gnomeNautilusPreviewManager.proxy.ShowFileRemote(uri, integer, boolean,
++        this.gnomeNautilusPreviewManager.proxy.ShowFileRemote(uri, windowHandle, boolean, activationToken,
+             (result, error) => {
+                 if (callback) {
+                     callback(result, error);
+@@ -961,7 +961,7 @@ function init() {
+         dbusManagerObject,
+         'org.gnome.NautilusPreviewer',
+         '/org/gnome/NautilusPreviewer',
+-        'org.gnome.NautilusPreviewer',
++        'org.gnome.NautilusPreviewer2',
+         Enums.DBusBus.SESSION,
+         'Nautilus-Sushi'
+     );
+--- a/subprojects/desktop-icons-ng/app/desktopManager.js
++++ b/subprojects/desktop-icons-ng/app/desktopManager.js
+@@ -1020,7 +1020,7 @@ var DesktopManager = class {
+             }
+         } else if (selection && symbol == Gdk.KEY_space) {
+             // Support previewing other grids file items.
+-            DBusUtils.RemoteFileOperations.ShowFileRemote(selection[0].uri, 0, true);
++            DBusUtils.RemoteFileOperations.ShowFileRemote(selection[0].uri, '', true, '');
+             return true;
+         } else if (isCtrl && ((symbol == Gdk.KEY_A) || (symbol == Gdk.KEY_a))) {
+             this._selectAll();

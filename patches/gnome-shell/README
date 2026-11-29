@@ -168,3 +168,22 @@ camera-monitor-remove-hooks-once.patch
     disconnect every time. The hooks are now removed only together with their objects. GNOME Shell's
     main branch has the same code, and the change is not proposed upstream. Drop the patch once
     Ubuntu ships a GNOME Shell whose shell_camera_monitor_disconnect_core() removes a hook only once.
+
+ctrl-alt-tab-numbered-desktops.patch
+    Names desktop windows Desktop in the switcher of Ctrl+Alt+Tab, and with several desktop windows shows
+    the number of each one's monitor in its icon. The switcher in js/ui/ctrlAltTab.js named a desktop
+    window by its title. Desktop Icons NG has a desktop window for each monitor, titled "Desktop Icons"
+    with the number of the monitor, which the switcher shortened to "Desktop I...", so the entries did not
+    tell the monitors apart. The titles stay, as Desktop Icons NG finds its windows by them. The number,
+    in bold and in the color of the icon, follows the numbering of the Displays settings: the built-in
+    display first, then the other monitors in the order of mutter's monitor manager. The settings leave
+    out a built-in display whose lid is closed, which mutter's API does not tell, so the patch leaves
+    out a built-in display which is off, which differs only for a built-in display switched off while
+    its lid is open. GNOME Shell's main branch has the same code, and the change is not proposed
+    upstream. Drop the patch once Ubuntu ships a GNOME Shell whose switcher tells the desktop windows of
+    the monitors apart.
+
+    The session test switcher-desktops opens the switcher with two monitors and checks that the desktop
+    windows are named Desktop with the numbers 1 and 2 of their monitors, which fails without the patch,
+    and saves a screenshot of the switcher. After a version bump, check that the switcher still names
+    the windows of its entries by their titles.
