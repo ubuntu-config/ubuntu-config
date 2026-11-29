@@ -496,8 +496,8 @@ def main():
         report("run 2: a window opened after the restore passes the activation token or another one: %s",
                activation_tokens(run2_log, lines_before, ACTIVATION_TOKEN), ["other"])
     elif at_startup:
-        # The start page is about:blank, see write_prefs.
-        new_page = link if with_url else "about:blank"
+        # The start page is about:blank, see write_prefs, which Firefox shows as blanktab.html (HomePage.get()).
+        new_page = link if with_url else "chrome://browser/content/blanktab.html"
         report("run 2: pages of the windows %s", window_pages(m), sorted([[new_page]] + [[page] for page in pages]))
         report("run 2: activation token passed with windows %s", activated_toplevels(run2_log, ACTIVATION_TOKEN), ["add"])
         # Mutter gives the keyboard focus to each window it shows without an activation token, so a restored window
@@ -532,11 +532,9 @@ def main():
     if not alive_after(proc, 5):
         print("run 3: FIREFOX EXITED with status %s" % proc.returncode, flush=True)
         return 1
-    # The session store does not save a window which shows only about:blank, the start page, but it saves the window
+    # The session store saves every window of the second run, also the new one with the start page, and the window
     # startup-url-tab opens after the restore.
-    if scenario in ("startup-restore", "startup-no-ids"):
-        run2_saved = 3
-    elif scenario == "startup-url-tab":
+    if scenario == "startup-url-tab":
         run2_saved = run2_windows + 1
     else:
         run2_saved = run2_windows

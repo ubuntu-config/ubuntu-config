@@ -890,8 +890,6 @@ def firefox_launch_window(session, checks, out_dir):
         session.windows(FIREFOX)
     checks.check("the next start restores both windows and opens a new one for the launch", len(after) == 3,
                  str([window_summary(w) for w in after]))
-    click_path(session, ["File", "Quit"])
-    gone()
     session.logout()
     return {"before": before, "pages": pages, "after": after}
 
