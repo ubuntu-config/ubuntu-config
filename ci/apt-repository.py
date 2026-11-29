@@ -89,10 +89,8 @@ ORIGIN = 'ubuntu-config'
 LABEL = 'ubuntu-config'
 ARCHITECTURE = 'amd64'
 COMPONENTS = ('main', 'vendor', 'debug')
-# The names of the job which publishes and whose artifacts hold the index.
-# TODO: Drop publish from SITE_JOBS once a pages job has published.
-#       Until then the newest index is in the artifacts of the job named publish, which the pages job replaced.
-SITE_JOBS = ('pages', 'publish')
+# The name of the job which publishes and whose artifacts hold the index.
+SITE_JOB = 'pages'
 # The directory the pages job writes the Pages site into, and keeps as its artifacts, which GitLab Pages deploys.
 SITE_DIR = 'public'
 VENDOR_MANIFEST = 'vendor.json'
@@ -231,7 +229,7 @@ def published_job():
         # Earlier attempts of retried jobs are included, since a retry which failed, like the publish of a pipeline
         # superseded meanwhile, leaves the attempt before it as the one whose artifacts hold the index.
         published = [job for job in paged(f'pipelines/{pipeline["id"]}/jobs?scope%5B%5D=success&include_retried=true')
-                     if job['name'] in SITE_JOBS]
+                     if job['name'] == SITE_JOB]
         if published:
             return max(published, key=lambda job: job['id'])
     return None
