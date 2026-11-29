@@ -351,6 +351,7 @@ test_session:
           - portal-inhibit
           - overview-thumbnails
           - restore-monitors
+          - desktop-keyboard-monitors
           - restart-bus
           - portal-after-logout
       - TEST:

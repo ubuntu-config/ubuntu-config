@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -22,6 +23,13 @@ function windowById(id) {
     if (!window)
         throw new Error(`No window ${id}`);
     return window;
+}
+
+/**
+ * @returns {Meta.Window[]} the desktop windows of every workspace
+ */
+function desktopWindows() {
+    return global.display.get_tab_list(Meta.TabList.DOCKS, null).filter(w => w.get_window_type() === Meta.WindowType.DESKTOP);
 }
 
 /**
@@ -260,6 +268,50 @@ class SessionTest {
      */
     setDemandsAttention(id) {
         windowById(id).set_demands_attention();
+    }
+
+    /**
+     * @returns {object[]} the desktop windows, one for each monitor, which Desktop Icons NG shows its icons in and
+     *     windows() leaves out, each with its ID, title, monitor and whether it has the focus
+     */
+    desktopWindows() {
+        return desktopWindows().map(w => ({id: w.get_id(), title: w.get_title(), monitor: w.get_monitor(), focused: w.has_focus()}));
+    }
+
+    /**
+     * Activates a desktop window, as choosing a Desktop entry in the switcher of Ctrl+Alt+Tab does.
+     *
+     * @param {number} id - the window's ID, as desktopWindows() reports it
+     */
+    activateDesktopWindow(id) {
+        const window = desktopWindows().find(w => w.get_id() === id);
+        if (!window)
+            throw new Error(`No desktop window ${id}`);
+        Main.activateWindow(window);
+    }
+
+    /**
+     * Saves a screenshot of an area of the screen, without the pointer, as a PNG file. The file appears once it is
+     * complete.
+     *
+     * @param {number} x - the left edge of the area, in stage coordinates
+     * @param {number} y - the top edge of the area
+     * @param {number} width - the width of the area
+     * @param {number} height - the height of the area
+     * @param {string} path - the path of the file
+     */
+    screenshotArea(x, y, width, height, path) {
+        const part = Gio.File.new_for_path(`${path}.part`);
+        const stream = part.replace(null, false, Gio.FileCreateFlags.NONE, null);
+        new Shell.Screenshot().screenshot_area(x, y, width, height, stream, (shooter, result) => {
+            try {
+                shooter.screenshot_area_finish(result);
+                stream.close(null);
+                part.move(Gio.File.new_for_path(path), Gio.FileCopyFlags.OVERWRITE, null, null);
+            } catch (e) {
+                logError(e, `Saving a screenshot as ${path} failed`);
+            }
+        });
     }
 
     /**

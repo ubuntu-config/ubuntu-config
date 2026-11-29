@@ -102,6 +102,15 @@ The tests:
                   drop-in the test writes for the test user, and the test tiles with mutter's keybindings, with
                   tiling-assistant disabled as configure-gnome-desktop.sh disables it, since tiling-assistant leaves
                   a tiled window floating.
+  desktop-keyboard-monitors
+                  With a second monitor, selecting an icon of the other monitor with the arrow keys, Home or End moves
+                  the keyboard focus to the desktop window of that monitor, so that the icon shows that it is
+                  selected: Desktop Icons NG has a desktop window for each monitor, and shows the selection only in
+                  the window with the focus. This needs ding-keyboard-focus-follows-selection.patch of
+                  patches/gnome-shell-ubuntu-extensions/. While another window has the focus, the selection stays
+                  hidden. Home selects the topmost icon of the leftmost column, which needs
+                  ding-home-end-first-last-icon.patch there, and End the bottommost icon of the rightmost column. The
+                  test compares screenshots of the second monitor, which has neither the top bar nor the dock.
   restart-bus     Logging out restarts the session bus also while the start of a user service which needs it waits in
                   a queued job, as the start of xdg-desktop-portal does when Desktop Icons NG starts its process again
                   while GNOME Shell shuts down, which needs
@@ -285,8 +294,8 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
-        lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors restart-bus \
-        portal-after-logout'
+        lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
+        desktop-keyboard-monitors restart-bus portal-after-logout'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local
 repository. prepare-container.sh can run again on a prepared container, for example without DEBS_DIR to install a

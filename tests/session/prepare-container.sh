@@ -34,15 +34,15 @@ HERE=$REPO_DIR/tests/session
 export DEBIAN_FRONTEND=noninteractive
 
 # The packages of a GNOME session on Ubuntu, without the services of the machine, and the applications the tests run.
-# Python runs the tests, and xdg-utils and the portals open links and files as they do on the desktop. --no-upgrade
-# keeps the installed packages as they are, as apt-get would otherwise replace a package built here, when this runs
-# again, with Ubuntu's package of the same version.
+# Python runs the tests, with GdkPixbuf to compare screenshots, and xdg-utils and the portals open links and files as
+# they do on the desktop. --no-upgrade keeps the installed packages as they are, as apt-get would otherwise replace a
+# package built here, when this runs again, with Ubuntu's package of the same version.
 apt-get update -q
 apt-get install -y -q --no-install-recommends --no-upgrade \
-  at-spi2-core dbus dbus-user-session dconf-cli dconf-gsettings-backend fonts-dejavu-core gnome-session gnome-shell \
-  gnome-shell-extension-appindicator gnome-shell-extension-ubuntu-dock gnome-text-editor gsettings-desktop-schemas \
-  libdbusmenu-gtk3-4 procps ptyxis python3 python3-gi systemd ubuntu-session util-linux xdg-desktop-portal \
-  xdg-desktop-portal-gnome xdg-utils
+  at-spi2-core dbus dbus-user-session dconf-cli dconf-gsettings-backend fonts-dejavu-core gir1.2-gdkpixbuf-2.0 \
+  gnome-session gnome-shell gnome-shell-extension-appindicator gnome-shell-extension-ubuntu-dock gnome-text-editor \
+  gsettings-desktop-schemas libdbusmenu-gtk3-4 procps ptyxis python3 python3-gi systemd ubuntu-session util-linux \
+  xdg-desktop-portal xdg-desktop-portal-gnome xdg-utils
 if [ -n "$(apt-cache policy chromium 2>/dev/null | awk '/Candidate:/ && $2 != "(none)" {print $2}')" ]; then
   apt-get install -y -q --no-install-recommends --no-upgrade chromium chromium-driver chromium-sandbox
 fi

@@ -1,3 +1,5 @@
 ding-skip-windows-of-other-workspaces.patch
 ding-manage-window-before-map.patch
+ding-keyboard-focus-follows-selection.patch
+ding-home-end-first-last-icon.patch
 dock-quit-requests-app-quit.patch

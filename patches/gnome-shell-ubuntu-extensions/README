@@ -38,6 +38,39 @@ ding-manage-window-before-map.patch
     each of 8 restarts of the desktop process moved the focus to the desktop for a moment without the patch, and none
     of 8 did with it. The desktop window stays a desktop window on every workspace and out of the window list.
 
+ding-keyboard-focus-follows-selection.patch
+    Gives the keyboard focus to the desktop window of the icon selected with a key. Desktop Icons NG has a desktop
+    window for each monitor, and marks the icon selected with the keyboard only while the window of the icon has the
+    focus. The arrow keys, Home and End select among the icons of every monitor, so with two monitors they selected
+    icons of the other monitor without any mark, and the focus stayed in the window of the first monitor. The window
+    of the selected icon now receives the focus. On Wayland, GTK asks for the focus with an activation token of the
+    window which received the key, which mutter accepts for the latest key event of the window with the focus. While
+    another application has the focus, the mark stays hidden, as Launchpad bug 2147578 asked for.
+
+    Upstream Desktop Icons NG (gitlab.com/rastersoft/desktop-icons-ng) has the same code also in version 51.4.0 of
+    its port to GTK 4, as has Ubuntu's Desktop Icons NG, which Ubuntu 26.10 ships. Drop the patch once Ubuntu 26.04
+    ships a Desktop Icons NG which gives the focus to the window of the icon selected with a key.
+
+    The package has no tests of Desktop Icons NG. The session test desktop-keyboard-monitors in tests/session/, with
+    two monitors, presses Home and Right on the desktop of the first monitor, which select an icon of the second one,
+    and checks that the desktop window of the second monitor has the focus and that a screenshot of the second monitor
+    shows the mark. While a Text Editor window has the focus, the screenshot is the one without the mark, End and Left
+    on the second monitor move the focus back to the first one, and End on the first monitor moves it to the second
+    one. Without the patch, the focus stays on the first monitor and the screenshot shows no mark.
+
+ding-home-end-first-last-icon.patch
+    Makes Home select the topmost icon of the leftmost column, and End the bottommost icon of the rightmost column.
+    Home moved to each icon further left or higher than the one it had, in the order of the list of icons, and End
+    to each icon further right or lower, so the result depended on that order. With two monitors, Home often selected
+    an icon of the monitor without the top bar, whose first row is higher. Upstream Desktop Icons NG has the same code
+    also in version 51.4.0. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG whose Home and End compare the
+    columns first.
+
+    The session test desktop-keyboard-monitors opens the file of the icon Home selects, and of the one End selects.
+    The first row of its second monitor, without the top bar, is higher than the one of the first monitor. Without
+    the patch, Home selects the icon there whenever it comes later in the list than the first icon of the first
+    monitor, as it does in the container of the session tests.
+
 dock-quit-requests-app-quit.patch
     Makes Quit in the menu of an application's icon in Ubuntu Dock call shell_app_request_quit(), which
     Quit in GNOME Shell's dash and app grid calls too, when the dock shows all windows of the

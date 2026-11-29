@@ -24,7 +24,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from session import REPO_DIR, TEST_EXTENSION, Checks, Session, cgroup_of, processes, unit_of, wait_for  # noqa: E402
 
-from gi.repository import Gio, GLib  # noqa: E402
+import gi  # noqa: E402
+
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
 
 TESTS = {}
 
@@ -683,6 +686,139 @@ def restore_monitors(session, checks, out_dir):
                      placement(after) == placement(before), f"before {placement(before)}, after {placement(after)}, actor {actor}")
     session.logout()
     return {"monitors": monitors, "arranged": arranged, "restored": restored, "overview": shown, "visited": visited}
+
+
+# The files on the desktop, with the positions of their icons in stage coordinates: two on the first monitor, one
+# below the other, and two on the second monitor, right of the first ones. Desktop Icons NG places each icon in the
+# closest cell of its grid, so the first icon of each monitor is in its first row, which on the second monitor, without
+# the top bar, is higher.
+DESKTOP_ICONS = {"left-1": (80, 40), "left-2": (80, 600), "right-1": (1930, 10), "right-2": (1930, 600)}
+
+
+def desktop_windows(session):
+    """Returns the desktop windows of Desktop Icons NG by the index of their monitor."""
+    return {w["monitor"]: w for w in session.call("desktopWindows")}
+
+
+def screenshot_area(session, path, x, y, width, height):
+    """Saves a screenshot of an area of the screen, in stage coordinates, as a PNG file, and returns its pixels, or
+    None when GNOME Shell did not save it within 10 seconds. The files themselves differ in the time they were made."""
+    path.unlink(missing_ok=True)
+    session.call("screenshotArea", x, y, width, height, str(path))
+    if not wait_for(path.exists, 10):
+        return None
+    return GdkPixbuf.Pixbuf.new_from_file(str(path)).get_pixels()
+
+
+@test
+def desktop_keyboard_monitors(session, checks, out_dir):
+    """With two monitors, selecting an icon of the other monitor with a key moves the keyboard focus to the desktop
+    window of that monitor, so that the icon shows that it is selected: Desktop Icons NG has a window for each monitor,
+    and shows the selection only in the window with the focus. The selection stays hidden while another window has the
+    focus. Home selects the topmost icon of the leftmost column, although the first row of the second monitor, which
+    has no top bar, is higher, and End the bottommost icon of the rightmost column. The focus needs
+    ding-keyboard-focus-follows-selection.patch, and Home needs ding-home-end-first-last-icon.patch of
+    patches/gnome-shell-ubuntu-extensions/."""
+    home = pathlib.Path.home()
+    dropin = home / ".config/systemd/user/org.gnome.Shell@ubuntu.service.d"
+    dropin.mkdir(parents=True, exist_ok=True)
+    (dropin / "95-two-monitors.conf").write_text(TWO_MONITORS)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    session.gsettings("org.gnome.shell.extensions.ding", "show-trash", "false")
+    session.gsettings("org.gnome.shell.extensions.ding", "show-home", "false")
+    desktop = home / "Desktop"
+    desktop.mkdir(exist_ok=True)
+    for name in DESKTOP_ICONS:
+        (desktop / f"{name}.txt").write_text(f"{name}\n")
+    session.login()
+    monitors = session.eval(MONITORS)
+    checks.check("GNOME Shell has two monitors side by side", monitors and len(monitors) == 2 and monitors[1][0] == monitors[0][2],
+                 str(monitors))
+    if not monitors or len(monitors) != 2:
+        session.logout()
+        return {}
+
+    # Desktop Icons NG reads the positions of the icons when it starts its process, which it starts again when the
+    # process ends.
+    for name, (x, y) in DESKTOP_ICONS.items():
+        subprocess.run(["gio", "set", str(desktop / f"{name}.txt"), "metadata::nautilus-icon-position", f"{x},{y}"], check=True)
+    old = {w["id"] for w in session.call("desktopWindows")}
+    subprocess.run(["pkill", "-f", "ding@rastersoft.com/app/ding.js"], check=False)
+    desktops = wait_for(lambda: (lambda d: d if sorted(d) == [0, 1] and not old & {w["id"] for w in d.values()} else None)(
+        desktop_windows(session)), 30)
+    checks.check("Desktop Icons NG has a desktop window on each monitor", desktops is not None, str(session.call("desktopWindows")))
+    if not desktops:
+        session.logout()
+        return {}
+    # The window shows its icons a moment after it appears.
+    time.sleep(3)
+
+    def focused_desktop():
+        return next((monitor for monitor, w in desktop_windows(session).items() if w["focused"]), None)
+
+    def focus_desktop(monitor):
+        session.call("activateDesktopWindow", desktops[monitor]["id"])
+        return wait_for(lambda: focused_desktop() == monitor, 10)
+
+    def press(*keys):
+        for key in keys:
+            session.press(key)
+            time.sleep(0.7)
+
+    # Only the icons of the second monitor change how it looks: it has neither the top bar nor the dock.
+    def second_monitor(name):
+        return screenshot_area(session, out_dir / f"second-monitor-{name}.png", *monitors[1])
+
+    unselected = second_monitor("unselected")
+    focus_desktop(0)
+    press("Escape", "Home", "Right")
+    moved = wait_for(lambda: focused_desktop() == 1, 5)
+    time.sleep(0.5)
+    selected = second_monitor("selected")
+    checks.check("Home and then Right on the desktop of the first monitor move the focus to the desktop of the second monitor",
+                 moved, str(session.call("desktopWindows")))
+    checks.check("the icon selected on the second monitor shows that it is selected", selected is not None and selected != unselected,
+                 "second-monitor-selected.png")
+
+    # Another window has the focus, on the first monitor.
+    session.call("activateApp", TEXT_EDITOR)
+    editor = shown_window(session, TEXT_EDITOR, lambda w: True)
+    if editor:
+        session.call("moveResizeWindow", editor["id"], monitors[0][0] + 200, monitors[0][1] + 200, 800, 600)
+    time.sleep(1)
+    checks.check("while another window has the focus, the icon does not show that it is selected",
+                 editor is not None and second_monitor("other-window") == unselected,
+                 f"second-monitor-other-window.png, {window_summary(editor)}")
+    focus_desktop(1)
+    time.sleep(0.5)
+    shown = second_monitor("focused-again")
+    checks.check("focusing the desktop of the second monitor again shows the selection again", shown is not None and shown != unselected,
+                 "second-monitor-focused-again.png")
+
+    press("End", "Left")
+    back = wait_for(lambda: focused_desktop() == 0, 5)
+    time.sleep(0.5)
+    checks.check("End and then Left on the desktop of the second monitor move the focus back to the desktop of the first monitor",
+                 back and second_monitor("moved-back") == unselected,
+                 f"second-monitor-moved-back.png, {session.call('desktopWindows')}")
+
+    # Ctrl+Space selects the icon, and Return opens its file. End selects an icon of the second monitor, so the focus
+    # moves there.
+    opened = {}
+    for key, name, monitor in (("Home", "left-1", 0), ("End", "right-2", 1)):
+        focus_desktop(0)
+        press("Escape", key)
+        checks.check(f"after {key} on the desktop of the first monitor, the desktop of monitor {monitor + 1} has the focus",
+                     wait_for(lambda monitor=monitor: focused_desktop() == monitor, 5), str(session.call("desktopWindows")))
+        session.press("space", "Control_L")
+        time.sleep(0.7)
+        session.press("Return")
+        window = shown_window(session, TEXT_EDITOR, lambda w, name=name: f"{name}.txt" in (w["title"] or ""), 20)
+        opened[key] = window and window["title"]
+        checks.check(f"{key} selects {name}", window is not None and f"{name}.txt" in (window["title"] or ""),
+                     str([w["title"] for w in session.windows(TEXT_EDITOR)]))
+    session.logout()
+    return {"monitors": monitors, "desktops": desktops, "opened": opened}
 
 
 FIREFOX = "firefox.desktop"

@@ -1,0 +1,86 @@
+Description: Desktop Icons NG: Give the keyboard focus to the desktop window of the icon selected with a key.
+ Desktop Icons NG shows the icons of each monitor in a desktop window of its own, and marks the icon selected with the
+ keyboard only while the window of the icon has the focus. The arrow keys, Home and End select among the icons of every
+ monitor, so they could select an icon of another monitor, which then showed no mark, while the keyboard focus stayed
+ in the window of the first monitor. The window of the selected icon now receives the focus. On Wayland, GTK asks for
+ it with an activation token of the window which received the key, which mutter accepts for the latest key event of
+ the window with the focus.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-29
+---
+--- a/subprojects/desktop-icons-ng/app/desktopGrid.js
++++ b/subprojects/desktop-icons-ng/app/desktopGrid.js
+@@ -232,6 +232,12 @@
+         this._window.destroy();
+     }
+ 
++    // Gives the keyboard focus to the window of this grid. time is the time of the event of the user which asks for
++    // it. On Wayland, the compositor grants it only while another window of this process has the focus.
++    present(time) {
++        this._window.present_with_time(time);
++    }
++
+     setDropDestination(dropDestination) {
+         dropDestination.drag_dest_set(Gtk.DestDefaults.MOTION | Gtk.DestDefaults.DROP, null, Gdk.DragAction.MOVE | Gdk.DragAction.COPY | Gdk.DragAction.DEFAULT);
+         let targets = new Gtk.TargetList(null);
+--- a/subprojects/desktop-icons-ng/app/desktopManager.js
++++ b/subprojects/desktop-icons-ng/app/desktopManager.js
+@@ -839,6 +839,16 @@
+         this._fileList.forEach(fileItem => fileItem.isKeyboardSelected = fileItem === icon);
+     }
+ 
++    // Gives the keyboard focus to the window which shows the icon selected with the key of event, when it is not the
++    // window of grid, which received the key. Each monitor has a window of its own, the keys select icons of every
++    // monitor, and an icon shows that it is selected only while its window has the focus.
++    _focusWindowOfIcon(icon, grid, event) {
++        const iconGrid = icon?.getCoordinates()[4];
++        if (iconGrid && (iconGrid !== grid)) {
++            iconGrid.present(event.get_time());
++        }
++    }
++
+     _getLastKeyboardIcon() {
+         if ((this._lastSelected !== null) && this._fileList.includes(this._lastSelected)) {
+             this._setIconAsSelected(this._lastSelected);
+@@ -875,6 +885,7 @@
+             if (!selected) {
+                 selected = this._getLastKeyboardIcon();
+                 if (selected) {
++                    this._focusWindowOfIcon(selected, grid, event);
+                     return false;
+                 }
+             }
+@@ -884,6 +895,7 @@
+                 selected = this._getTopLeftIcon();
+                 if (selected) {
+                     selected.isKeyboardSelected = true;
++                    this._focusWindowOfIcon(selected, grid, event);
+                 }
+                 this._lastSelected = selected;
+                 return false;
+@@ -932,6 +944,7 @@
+             }
+             newItem.isKeyboardSelected = true;
+             this._lastSelected = newItem;
++            this._focusWindowOfIcon(newItem, grid, event);
+             return false;
+         }
+         return false;
+@@ -948,10 +961,14 @@
+         const isAlt = (event.get_state()[1] & Gdk.ModifierType.MOD1_MASK) != 0;
+         const selection = this.getCurrentSelection(false);
+         if (symbol == Gdk.KEY_Home) {
+-            this._setIconAsSelected(this._getTopLeftIcon());
++            const icon = this._getTopLeftIcon();
++            this._setIconAsSelected(icon);
++            this._focusWindowOfIcon(icon, grid, event);
+             return true;
+         } else if (symbol == Gdk.KEY_End) {
+-            this._setIconAsSelected(this._getBottomRightIcon());
++            const icon = this._getBottomRightIcon();
++            this._setIconAsSelected(icon);
++            this._focusWindowOfIcon(icon, grid, event);
+             return true;
+         } else if (isCtrl && (symbol === Gdk.KEY_space)) {
+             const selected = this._getCurrentKeyboardIcon();

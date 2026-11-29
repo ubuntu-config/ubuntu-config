@@ -1,0 +1,37 @@
+Description: Desktop Icons NG: Select the first and the last icon of the desktop with Home and End.
+ Home went through the icons in the order of their list and moved to each icon further left or higher than the one it
+ had, and End to each icon further right or lower, so the result depended on the order of the list. With two monitors,
+ Home often selected an icon of the monitor without the top bar, whose first row is higher. Home now selects the
+ topmost icon of the leftmost column, and End the bottommost icon of the rightmost column.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-29
+---
+--- a/subprojects/desktop-icons-ng/app/desktopManager.js
++++ b/subprojects/desktop-icons-ng/app/desktopManager.js
+@@ -809,9 +809,11 @@
+         }
+         let currentCoords = null;
+         let currentItem = null;
++        // The topmost icon of the leftmost column, whatever the order of the list.
+         for (let item of this._fileList) {
+             const newCoords = item.getCoordinates();
+-            if ((currentCoords === null) || (newCoords[0] < currentCoords[0]) || (newCoords[1] < currentCoords[1])) {
++            if ((currentCoords === null) || (newCoords[0] < currentCoords[0]) ||
++                ((newCoords[0] === currentCoords[0]) && (newCoords[1] < currentCoords[1]))) {
+                 currentCoords = newCoords;
+                 currentItem = item;
+             }
+@@ -825,9 +827,11 @@
+         }
+         let currentCoords = null;
+         let currentItem = null;
++        // The bottommost icon of the rightmost column.
+         for (let item of this._fileList) {
+             const newCoords = item.getCoordinates();
+-            if ((currentCoords === null) || (newCoords[0] > currentCoords[0]) || (newCoords[1] > currentCoords[1])) {
++            if ((currentCoords === null) || (newCoords[0] > currentCoords[0]) ||
++                ((newCoords[0] === currentCoords[0]) && (newCoords[1] > currentCoords[1]))) {
+                 currentCoords = newCoords;
+                 currentItem = item;
+             }
