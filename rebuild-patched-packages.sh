@@ -86,10 +86,6 @@
 # rather than being masked forever by the pin of the repository. Each further build of the same Ubuntu version counts
 # the suffix up from the published one, to +patched2 and so on, so that apt sees it as an upgrade too.
 #
-# ci/build-number-seed lists the build numbers of rebuilds published before this repository was, by the local builds
-# which preceded it. A version without a published build is numbered after the number listed for it, so that apt
-# upgrades a rebuild installed from there to the first build published here.
-#
 # Patch changes are noticed through a fingerprint of everything a build reads from patches/<source-package>/: both
 # series files, the patches they list, the optional files above and the keys extra-repositories names, recorded with
 # every published build. Text which does not change the build is left out of it: the README, comments in the series
@@ -102,7 +98,6 @@ set -euo pipefail
 SCRIPT=$(readlink -f "$0")
 REPO_DIR=$(dirname "$SCRIPT")
 PATCH_DIR=$REPO_DIR/patches
-SEED_FILE=$REPO_DIR/ci/build-number-seed
 SOURCES_DIR=/etc/apt/sources.list.d
 VERSION_SUFFIX=+patched
 # The name in the changelog entry of a rebuild, with an address which is not delivered anywhere.
@@ -400,18 +395,13 @@ difference() {
 }
 
 # The build number the build of version base of a source package is given: one more than its published build of the
-# same version, or than the number ci/build-number-seed lists for that version, whichever is higher, and 1 when
-# there is neither.
+# same version, and 1 when there is none.
 next_build_number() {
-  local src=$1 base=$2 version n=0 seeded
+  local src=$1 base=$2 version n=0
   version=$(published "$src" version)
   if [ "$(published "$src" base)" = "$base" ]; then
     n=${version##*"$VERSION_SUFFIX"}
     [[ $n =~ ^[0-9]+$ ]] || fail "$src: the published version $version does not end in $VERSION_SUFFIX and a number"
-  fi
-  seeded=$(awk -v src="$src" -v base="$base" '$1 == src && $2 == base { print $3 }' "$SEED_FILE" 2>/dev/null | tail -1)
-  if [[ $seeded =~ ^[0-9]+$ ]] && [ "$seeded" -gt "$n" ]; then
-    n=$seeded
   fi
   echo $((n + 1))
 }
