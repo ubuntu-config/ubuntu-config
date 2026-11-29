@@ -138,7 +138,8 @@ default:
     # kept as build/$PACKAGE.build, and only its end is printed when the build fails.
     - su builder -c "cd build/$PACKAGE/*/ && dpkg-buildpackage --build=full --no-sign --jobs=$(nproc)" > "build/$PACKAGE.build" 2>&1 || { tail -n 200 "build/$PACKAGE.build"; exit 1; }
     # On the default branch, a build which differs from the published one is uploaded for the publish job, all its
-    # packages, also the debug symbols the artifacts leave out, and its source package.
+    # packages, also the debug symbols the artifacts leave out, and its source package, and build/$PACKAGE.json in the
+    # artifacts tells the publish job what was uploaded.
     - if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then python3 -I ci/apt-repository.py upload "$PACKAGE"; fi
 
   # The packages are for the tests of the same pipeline, and their debug symbols, in the .ddeb files, for the backtraces
@@ -150,6 +151,7 @@ default:
       - build/*/*.deb
       - build/*/*.ddeb
       - build/*.build
+      - build/*.json
       - cores/
     exclude:
       - build/*/*-dbg_*.deb
@@ -664,8 +666,8 @@ test_firefox_session:
     - su tester -c "tests/firefox/run-session.sh /tmp/mutter-root /tmp/gtk-root /usr/lib/firefox/firefox ubuntu:GNOME out/firefox-session-$SCENARIO $SCENARIO"
 
 # Finds the newest .deb of the packages whose vendors publish no APT repository, see fetch-vendor-debs.py, and uploads
-# those newer than the published ones for the publish job. A failure blocks the publish of this pipeline, so that it is
-# not missed.
+# those newer than the published ones for the publish job, which reads vendor.json in the artifacts to learn which. A
+# failure blocks the publish of this pipeline, so that it is not missed.
 vendor:
   stage: build
 
@@ -683,6 +685,11 @@ vendor:
     - python3 -I ci/apt-repository.py state published-state.json
     - python3 -I fetch-vendor-debs.py --state=published-state.json --fetch --output=fetched
     - python3 -I ci/apt-repository.py vendor fetched
+
+  artifacts:
+    paths:
+      - vendor.json
+    expire_in: 1 week
 
 # Fails while addons.mozilla.org offers another release of a patched Firefox add-on than the one firefox-addons/ pins,
 # reporting whether the patches apply to it, see firefox-addons/check-addon-release.py. It runs in the daily schedule.

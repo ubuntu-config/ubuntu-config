@@ -10,8 +10,6 @@ Layout of the registry:
 
   generic/<source>/<job id>/<file>       the files of one build of a source package: its .deb, .ddeb, source package
                                          and .buildinfo files, or the .deb fetch-vendor-debs.py packs for a vendor
-  generic/apt-pipeline/<pipeline id>/    what the jobs of one pipeline uploaded, <source>.json for each build and
-                                         vendor.json for the vendor packages, read by the publish job of the pipeline
   generic/apt-index/current/index.tar.xz the index of the repository: the state and every Packages and Sources stanza
                                          ever published, uploaded again by every publish which adds to it, of which
                                          the registry serves the newest
@@ -19,6 +17,12 @@ Layout of the registry:
 The index in the registry is what the repository is: a publish starts from it, adds what the jobs of its pipeline
 uploaded, uploads the result as the new index, and writes the files GitLab Pages serves from it. The Pages site can
 therefore be written again from the registry at any time, while losing the index would lose every published version.
+
+The jobs of a pipeline tell its publish job what they uploaded with a manifest in their artifacts: build/<source>.json
+for a build, with its version, base, digest, job and its Packages and Sources stanzas, and vendor.json for the vendor
+packages. The publish job lists the jobs of its pipeline and downloads only these files of their artifacts, through
+the API, without a token, as the project and its pipelines are public. A build job which uploaded nothing leaves no
+manifest.
 
 Layout of the Pages site:
 
@@ -84,7 +88,9 @@ COMPONENTS = ('main', 'vendor', 'debug')
 INDEX_PACKAGE = 'apt-index'
 INDEX_VERSION = 'current'
 INDEX_FILE = 'index.tar.xz'
-PIPELINE_PACKAGE = 'apt-pipeline'
+VENDOR_MANIFEST = 'vendor.json'
+# The names the jobs of the build matrices have, like "build_large: [mutter]", with the source package in brackets.
+BUILD_JOB = re.compile(r'build\w*: \[([^\]]+)\]')
 # The files of the index besides state.json, each holding stanzas separated by empty lines.
 INDEX_STANZAS = ('main.Packages', 'debug.Packages', 'vendor.Packages', 'main.Sources')
 SOURCES_FILE = 'sources.list.d/ubuntu-config.sources'
@@ -298,17 +304,20 @@ def command_upload(args):
                     packages=join(packages), debug=join(debug), sources=join(sources))
     manifest.pop('changed', None)
     manifest.pop('reason', None)
-    upload(PIPELINE_PACKAGE, environment('CI_PIPELINE_ID'), f'{source}.json', json.dumps(manifest, indent=2).encode())
-    print(f'{source}: uploaded {build["version"]}, {len(packages)} binary and {len(debug)} debug package(s), for the '
-          f'publish job of pipeline {environment("CI_PIPELINE_ID")}')
+    with open(os.path.join('build', f'{source}.json'), 'w') as file:
+        json.dump(manifest, file, indent=2)
+        file.write('\n')
+    print(f'{source}: uploaded {build["version"]}, {len(packages)} binary and {len(debug)} debug package(s), and '
+          f'wrote build/{source}.json for the publish job')
     return 0
 
 
 def command_vendor(args):
-    """Uploads what fetch-vendor-debs.py --fetch wrote to args.directory, for the publish job of the pipeline.
+    """Uploads what fetch-vendor-debs.py --fetch wrote to args.directory, and writes VENDOR_MANIFEST for the publish job.
 
     A package fetch-vendor-debs.py packed itself is hosted in the registry. Any other is indexed with a path under
-    vendor/, which the Pages site redirects to the URL it was downloaded from.
+    vendor/, which the Pages site redirects to the URL it was downloaded from. VENDOR_MANIFEST is written also when
+    nothing was fetched, listing nothing.
     """
     job = environment('CI_JOB_ID')
     entries = {}
@@ -332,8 +341,9 @@ def command_vendor(args):
                             'stanza': relocate(stanza, 'Filename', filename)}
         print(f'{package}: {version} ' + (f'uploaded as {filename}' if redirect is None else f'indexed as {filename}, '
                                           f'redirected to {redirect}'))
-    if entries:
-        upload(PIPELINE_PACKAGE, environment('CI_PIPELINE_ID'), 'vendor.json', json.dumps(entries, indent=2).encode())
+    with open(VENDOR_MANIFEST, 'w') as file:
+        json.dump(entries, file, indent=2)
+        file.write('\n')
     return 0
 
 
@@ -345,26 +355,43 @@ def superseded():
     return newest if newest and newest != environment('CI_COMMIT_SHA') else None
 
 
-def pipeline_manifest(name):
-    """Returns the manifest name the jobs of this pipeline uploaded, decoded, or None when they uploaded none."""
+def pipeline_jobs():
+    """Returns the jobs of this pipeline as the API describes them, the newest attempt of each retried job only."""
+    jobs = []
+    page = 1
+    while True:
+        url = (f'{environment("CI_API_V4_URL")}/projects/{environment("CI_PROJECT_ID")}/pipelines/'
+               f'{environment("CI_PIPELINE_ID")}/jobs?per_page=100&page={page}')
+        batch = json.loads(request('GET', url))
+        jobs += batch
+        if len(batch) < 100:
+            return jobs
+        page += 1
+
+
+def job_manifest(job, path):
+    """Returns the manifest at path in the artifacts of job, decoded, or None when the job wrote none."""
+    url = (f'{environment("CI_API_V4_URL")}/projects/{environment("CI_PROJECT_ID")}/jobs/{job["id"]}/artifacts/'
+           f'{urllib.parse.quote(path)}')
     try:
-        return json.loads(request('GET', registry_url(PIPELINE_PACKAGE, environment('CI_PIPELINE_ID'), name)))
+        return json.loads(request('GET', url))
     except NotFound:
         return None
 
 
-def add_builds(state, files):
-    """Adds the builds the jobs of this pipeline uploaded to the state and the stanza files.
+def add_builds(state, files, jobs):
+    """Adds the builds the build jobs among jobs uploaded to the state and the stanza files.
 
     A build equal to the published one of its source, by base and digest, is left out, as a build a newer pipeline
     published while this pipeline ran. Returns the lines describing what was added. Exits with a message when a
     build has a version which is not higher than the published one, which apt could never install.
     """
     added = []
+    build_jobs = {match.group(1): job for job in jobs if (match := BUILD_JOB.fullmatch(job['name']))}
     for source in sorted(os.listdir(PATCH_DIR)):
-        if not os.path.isfile(os.path.join(PATCH_DIR, source, 'series')):
+        if not os.path.isfile(os.path.join(PATCH_DIR, source, 'series')) or source not in build_jobs:
             continue
-        build = pipeline_manifest(f'{source}.json')
+        build = job_manifest(build_jobs[source], f'build/{source}.json')
         if build is None:
             continue
         published = state['sources'].get(source)
@@ -385,13 +412,17 @@ def add_builds(state, files):
     return added
 
 
-def add_vendor(state, files):
-    """Adds the vendor packages the vendor job of this pipeline uploaded to the state and the stanza files.
+def add_vendor(state, files, jobs):
+    """Adds the vendor packages the vendor job among jobs uploaded to the state and the stanza files.
 
     Returns the lines describing what was added.
     """
     added = []
-    for package, entry in sorted((pipeline_manifest('vendor.json') or {}).items()):
+    manifest = {}
+    for job in jobs:
+        if job['name'] == 'vendor':
+            manifest = job_manifest(job, VENDOR_MANIFEST) or {}
+    for package, entry in sorted(manifest.items()):
         published = state['vendor'].get(package)
         if published and published['url'] == entry['url']:
             continue
@@ -497,7 +528,8 @@ def command_publish(args):
         print(f'{environment("CI_DEFAULT_BRANCH")} has moved on to {newest}, whose pipeline publishes instead')
         return SUPERSEDED_EXIT
     state, files = load_index()
-    added = add_builds(state, files) + add_vendor(state, files)
+    jobs = pipeline_jobs()
+    added = add_builds(state, files, jobs) + add_vendor(state, files, jobs)
     print('\n'.join(added) or 'nothing new to publish')
     if os.path.exists(args.directory):
         shutil.rmtree(args.directory)
