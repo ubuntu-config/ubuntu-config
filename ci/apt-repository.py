@@ -11,19 +11,19 @@ Layout of the registry:
   generic/<source>/<job id>/<file>  the files of one build of a source package: its .deb, .ddeb, source package and
                                     .buildinfo files, or the .deb fetch-vendor-debs.py packs for a vendor
 
-The index of the repository is the Pages site the newest successful publish job wrote, which that job keeps in its
+The index of the repository is the Pages site the newest successful pages job wrote, which that job keeps in its
 artifacts, and which never expire: its state.json and its Packages and Sources files, which list every version ever
-published. A publish starts from that index, adds what the jobs of its pipeline uploaded, and writes the new site as
-its own artifacts, which GitLab Pages then deploys. The publish job and the build jobs find the index by walking the
-pipelines of the default branch from the newest to the first one whose publish job succeeded, through the API and
-without a token, as the project and its pipelines are public. The publish jobs run one at a time, and each uploads its
-artifacts before it ends, so the next one always finds them. Deleting the pipeline of the newest successful publish, or
-its artifacts, makes the next publish start from the index of the publish before it, and dropping the versions only
-that one added. Once no successful publish job is left, the next publish starts from an empty index.
+published. The pages job publishes: it starts from that index, adds what the jobs of its pipeline uploaded, and writes
+the new site as its own artifacts, which GitLab Pages then deploys. The pages job and the build jobs find the index by
+walking the pipelines of the default branch from the newest to the first one whose pages job succeeded, through the
+API and without a token, as the project and its pipelines are public. The pages jobs run one at a time, and each
+uploads its artifacts before it ends, so the next one always finds them. Deleting the pipeline of the newest successful
+pages job, or its artifacts, makes the next publish start from the index of the publish before it, and dropping the
+versions only that one added. Once no successful pages job is left, the next publish starts from an empty index.
 
-The jobs of a pipeline tell its publish job what they uploaded with a manifest in their artifacts: build/<source>.json
+The jobs of a pipeline tell its pages job what they uploaded with a manifest in their artifacts: build/<source>.json
 for a build, with its version, base, digest, job and its Packages and Sources stanzas, and vendor.json for the vendor
-packages. The publish job lists the jobs of its pipeline and downloads only these files of their artifacts, through
+packages. The pages job lists the jobs of its pipeline and downloads only these files of their artifacts, through
 the API, without a token, as the project and its pipelines are public. A build job which uploaded nothing leaves no
 manifest.
 
@@ -89,8 +89,11 @@ ORIGIN = 'ubuntu-config'
 LABEL = 'ubuntu-config'
 ARCHITECTURE = 'amd64'
 COMPONENTS = ('main', 'vendor', 'debug')
-PUBLISH_JOB = 'publish'
-# The directory the publish job writes the Pages site into, and keeps as its artifacts, which GitLab Pages deploys.
+# The names of the job which publishes and whose artifacts hold the index.
+# TODO: Drop publish from SITE_JOBS once a pages job has published.
+#       Until then the newest index is in the artifacts of the job named publish, which the pages job replaced.
+SITE_JOBS = ('pages', 'publish')
+# The directory the pages job writes the Pages site into, and keeps as its artifacts, which GitLab Pages deploys.
 SITE_DIR = 'public'
 VENDOR_MANIFEST = 'vendor.json'
 # The names the jobs of the build matrices have, like "build_large: [mutter]", with the source package in brackets.
@@ -219,16 +222,16 @@ def job_artifact(job, path):
 
 
 def published_job():
-    """Returns the publish job whose artifacts hold the index, see the module description, or None when there is none.
+    """Returns the pages job whose artifacts hold the index, see the module description, or None when there is none.
 
-    The publish job of this pipeline is still running, so it is never the one returned.
+    The pages job of this pipeline is still running, so it is never the one returned.
     """
     branch = urllib.parse.quote(environment('CI_DEFAULT_BRANCH'), safe='')
     for pipeline in paged(f'pipelines?ref={branch}'):
         # Earlier attempts of retried jobs are included, since a retry which failed, like the publish of a pipeline
         # superseded meanwhile, leaves the attempt before it as the one whose artifacts hold the index.
         published = [job for job in paged(f'pipelines/{pipeline["id"]}/jobs?scope%5B%5D=success&include_retried=true')
-                     if job['name'] == PUBLISH_JOB]
+                     if job['name'] in SITE_JOBS]
         if published:
             return max(published, key=lambda job: job['id'])
     return None
@@ -244,7 +247,7 @@ def load_index(suite, stanzas=True):
     """Returns the state and the stanza files of the published index, as a dict and a dict of each file's text.
 
     Returns an empty state and empty files when nothing has been published yet, and no stanza files when stanzas is
-    false. Exits with a message when the artifacts of the publish job which holds the index lack one of its files.
+    false. Exits with a message when the artifacts of the pages job which holds the index lack one of its files.
     """
     job = published_job()
     if job is None:
@@ -345,12 +348,12 @@ def command_upload(args):
         json.dump(manifest, file, indent=2)
         file.write('\n')
     print(f'{source}: uploaded {build["version"]}, {len(packages)} binary and {len(debug)} debug package(s), and '
-          f'wrote build/{source}.json for the publish job')
+          f'wrote build/{source}.json for the pages job')
     return 0
 
 
 def command_vendor(args):
-    """Uploads what fetch-vendor-debs.py --fetch wrote to args.directory, and writes VENDOR_MANIFEST for the publish job.
+    """Uploads what fetch-vendor-debs.py --fetch wrote to args.directory, and writes VENDOR_MANIFEST for the pages job.
 
     A package fetch-vendor-debs.py packed itself is hosted in the registry. Any other is indexed with a path under
     vendor/, which the Pages site redirects to the URL it was downloaded from. VENDOR_MANIFEST is written also when

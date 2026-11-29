@@ -162,8 +162,9 @@ A fork publishes an APT repository of its own, which starts empty, so its first 
 CI reads the project, its registry and its Pages address from GitLab's predefined variables. The fork needs a public
 project with Pages visible to everyone, a signing key of its own, whose secret key it stores, encoded with `base64 -w0`,
 in the masked and protected variable `APT_SIGNING_KEY`, limited to the environment `apt-repository`, and its public key
-and its Pages address in `sources.list.d/ubuntu-config.sources`, which is the only file naming them. The publish job
-refuses to sign with any other key than the one that file embeds, and serves the public key as `key.asc` in the site.
+and its Pages address in `sources.list.d/ubuntu-config.sources`, which is the only file naming them. The pages job,
+which publishes the repository, refuses to sign with any other key than the one that file embeds, and serves the public
+key as `key.asc` in the site.
 
 Tests which require a whole desktop, such as windows returning to their workspaces after logging out and in, or the
 logout dialog, run in a GNOME session in a container (`tests/session/`): the real gnome-session and GNOME Shell,

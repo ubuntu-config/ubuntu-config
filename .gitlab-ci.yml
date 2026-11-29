@@ -11,7 +11,7 @@
 stages:
   - build
   - test
-  - publish
+  - deploy
 
 workflow:
   rules:
@@ -144,9 +144,9 @@ default:
     # GitLab keeps only the first 4 MiB of the output of a job, which a build exceeds, so the output of the build is
     # kept as build/$PACKAGE.build, and only its end is printed when the build fails.
     - su builder -c "cd build/$PACKAGE/*/ && dpkg-buildpackage --build=full --no-sign --jobs=$(nproc)" > "build/$PACKAGE.build" 2>&1 || { tail -n 200 "build/$PACKAGE.build"; exit 1; }
-    # On the default branch, a build which differs from the published one is uploaded for the publish job, all its
+    # On the default branch, a build which differs from the published one is uploaded for the pages job, all its
     # packages, also the debug symbols the artifacts leave out, and its source package, and build/$PACKAGE.json in the
-    # artifacts tells the publish job what was uploaded.
+    # artifacts tells the pages job what was uploaded.
     - if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then python3 -I ci/apt-repository.py upload "$PACKAGE"; fi
 
   # The packages are for the tests of the same pipeline, and their debug symbols, in the .ddeb files, for the backtraces
@@ -688,7 +688,7 @@ test_firefox_session:
     - su tester -c "tests/firefox/run-session.sh /tmp/mutter-root /tmp/gtk-root /usr/lib/firefox/firefox ubuntu:GNOME out/firefox-session-$SCENARIO $SCENARIO"
 
 # Finds the newest .deb of the packages whose vendors publish no APT repository, see fetch-vendor-debs.py, and uploads
-# those newer than the published ones for the publish job, which reads vendor.json in the artifacts to learn which. A
+# those newer than the published ones for the pages job, which reads vendor.json in the artifacts to learn which. A
 # failure blocks the publish of this pipeline, so that it is not missed.
 vendor:
   stage: build
@@ -739,21 +739,19 @@ firefox_addons:
       done
       exit $status
 
-# Adds the builds and vendor packages the jobs of this pipeline uploaded to the APT repository, once every build and
-# test passed, and writes its Pages site into public/, which GitLab Pages deploys, see ci/apt-repository.py. Only this
-# job has the signing key, through the environment the APT_SIGNING_KEY variable is limited to. The site is also the
-# index the next publish starts from, read from these artifacts, so they never expire. The publish of a pipeline which
-# is not the one of the newest commit exits with 3, which the job allows as a failure, and then it keeps no artifacts,
-# so GitLab Pages deploys nothing from it.
-publish:
-  stage: publish
+# Publishes: adds the builds and vendor packages the jobs of this pipeline uploaded to the APT repository, once every
+# build and test passed, and writes its Pages site into public/, which GitLab Pages deploys in its pages:deploy job, see
+# ci/apt-repository.py. Only this job has the signing key, through the environment the APT_SIGNING_KEY variable is
+# limited to. The site is also the index the next publish starts from, read from these artifacts, so they never expire.
+# The publish of a pipeline which is not the one of the newest commit exits with 3, which the job allows as a failure,
+# and then it keeps no artifacts, so GitLab Pages deploys nothing from it.
+pages:
+  stage: deploy
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
 
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $SCHEDULE != "firefox-addons"
-
-  pages: true
 
   environment:
     name: apt-repository
