@@ -236,7 +236,11 @@ stays selected when the keyboard opened the menu or moved the focus in it, and t
 pointer used, or which Left or Right opened without going into it, closes at once. Some Electron applications export
 their menus without underlined letters, so there Alt with a letter stays with the application. The window stays active
 while one of these menus is open, and the keys of the menu go to the menu, while a shortcut of the window, a key with
-Ctrl or Super, Insert or Delete with Shift, or a function key, closes the menu and acts in the window. While the middle
+Ctrl or Super, Insert or Delete with Shift, or a function key, closes the menu and acts in the window. The Top Bar entry
+of Ctrl+Esc gives the keyboard to the top bar and leaves the window focused, so its menus stay shown, and the arrow keys
+move along the whole top bar. Escape, an item chosen in a menu, or a shortcut of the window gives the keyboard back to
+the window, and so does a click outside the top bar, which reaches nothing else, as a click outside an open menu only
+closes the menu. The Dash entry of Ctrl+Esc, which Ubuntu Dock adds, still leaves no window focused. While the middle
 of the top bar is empty, as it is with the clock moved to the right by Just Perfection, the menus have the whole width
 of the top bar up to the status icons, which keep their full width, and follow indicators which extensions add or
 remove. Otherwise they end before the middle. Menus which do not fit are submenus of a » button after the last menu

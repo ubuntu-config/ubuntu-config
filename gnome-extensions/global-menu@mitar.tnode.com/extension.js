@@ -8,6 +8,7 @@ import {MenuBar} from './menuBar.js';
 import {PanelLayout} from './panelLayout.js';
 import {RegistrarClient, deactivateRegistrar} from './registrar.js';
 import {MenuSources} from './source.js';
+import {TopBarFocus} from './topBarFocus.js';
 
 /**
  * Returns whether mutter has the calls of the patches of ubuntu-config which the extension needs: grabs which leave
@@ -33,7 +34,8 @@ function mutterHasPatches() {
  * The extension stays enabled while the screen is locked, so that GTK windows do not show their menu bars for the time
  * of the lock and change their layouts twice, and hides the menu bar and gives back its keys meanwhile.
  *
- * The menu bar has the width of the top bar which the status area does not need, see PanelLayout.
+ * The menu bar has the width of the top bar which the status area does not need, see PanelLayout. The Top Bar entry of
+ * the switcher of Ctrl+Alt+Tab leaves the focused window focused, so that its menus stay shown, see TopBarFocus.
  */
 export default class GlobalMenuExtension extends Extension {
     enable() {
@@ -47,6 +49,7 @@ export default class GlobalMenuExtension extends Extension {
         this._panelLayout = new PanelLayout();
         this._menuBar = new MenuBar(this._sources);
         this._keyboard = new Keyboard(this._menuBar);
+        this._topBarFocus = new TopBarFocus();
         global.display.set_shell_shows_menubar(true);
         Main.sessionMode.connectObject('updated', () => this._syncSessionMode(), this);
         this._syncSessionMode();
@@ -57,6 +60,8 @@ export default class GlobalMenuExtension extends Extension {
             return;
         Main.sessionMode.disconnectObject(this);
         global.display.set_shell_shows_menubar(false);
+        this._topBarFocus.destroy();
+        this._topBarFocus = null;
         this._keyboard.destroy();
         this._keyboard = null;
         this._menuBar.destroy();
@@ -73,5 +78,6 @@ export default class GlobalMenuExtension extends Extension {
         const active = !Main.sessionMode.isLocked;
         this._menuBar.setActive(active);
         this._keyboard.setActive(active);
+        this._topBarFocus.setActive(active);
     }
 }

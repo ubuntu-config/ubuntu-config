@@ -2036,6 +2036,35 @@ def menu_app(session, checks, out_dir, toolkit):
     events = read_events(log)
     lost = [e for e in events if e["event"] in ("active", "focus") and e["value"] is False]
     checks.check(f"{toolkit}: the window never lost its active state or its keyboard focus", not lost, str(events))
+
+    # The window loses its keyboard focus from here on, while menus of GNOME Shell are open. Left in the menu of the
+    # application's name moves onto the Activities button, whose empty menu GNOME Shell opens instead, and Right moves
+    # back, which opens the menu of the name again from the keyboard, so it underlines the letters of the mnemonics at
+    # once. The same holds for Right in View, the last menu, and Left back. A tap of Alt opens the menu of the title
+    # under the pointer, so the pointer moves away first.
+    app = menu_state(session)["titles"][0]
+    session.call("movePointerAway")
+    session.press("Alt_L")
+    wait_menu(session, lambda s: s["open"] == app)
+    session.press("Left")
+    left = wait_menu(session, lambda s: s["open"] is None)
+    session.press("Right")
+    state = wait_menu(session, lambda s: s["open"] == app and s["underlinedTitles"] == titles, 3)
+    checks.check(f"{toolkit}: Left from the menu of the application's name and Right back open it again with the letters of "
+                 "the mnemonics underlined", left["open"] is None and state["open"] == app and state["underlinedTitles"] == titles,
+                 str([left, state]))
+    close_menus(session)
+    session.press("v", "Alt_L")
+    wait_menu(session, lambda s: s["open"] == "View")
+    session.press("Right")
+    right = wait_menu(session, lambda s: s["open"] is None)
+    others = session.call("openTopBarMenus")
+    session.press("Left")
+    state = wait_menu(session, lambda s: s["open"] == "View" and s["underlinedTitles"] == titles, 3)
+    checks.check(f"{toolkit}: Right from View into the next menu of the top bar and Left back open View again with the "
+                 "letters of the mnemonics underlined", right["open"] is None and state["open"] == "View" and
+                 state["underlinedTitles"] == titles, str([others, right, state]))
+    close_menus(session)
     session.logout()
     return {"events": events}
 
@@ -2174,6 +2203,150 @@ def global_menu_date_menu(session, checks, out_dir):
     checks.check("Escape closes File, which the pointer opened, leaves no title selected, and the window keeps its "
                  "keyboard focus", state["open"] is None and state["selected"] is None and focus()[-1:] == [True],
                  str([state["open"], state["selected"], focus()]))
+    session.logout()
+    return {"events": read_events(log)}
+
+
+# Where the keyboard is: the title of the focused window, whether the keyboard focus is in the top bar, and its
+# accessible name there, and whether the top bar holds the grab of TopBarFocus of the global menu.
+TOP_BAR_KEYBOARD = """(() => {
+  const focus = global.stage.get_key_focus();
+  return {
+    window: global.display.focus_window?.get_title() ?? null,
+    inTopBar: !!focus && Main.panel.contains(focus),
+    focus: focus ? (focus.accessible_name || focus.label?.text || focus.constructor.name) : null,
+    grab: global.stage.get_grab_actor() === Main.panel,
+  };
+})()"""
+
+
+@test
+def global_menu_top_bar(session, checks, out_dir):
+    """The Top Bar entry of the switcher of Ctrl+Alt+Tab, which configure-gnome-keys.sh binds to Ctrl+Esc, gives the
+    keyboard to the top bar and leaves the focused window focused, so that the global menu keeps showing its menus. The
+    window loses its keyboard focus meanwhile, as while a menu of GNOME Shell is open, and has it again while one of its
+    own menus is open. The arrow keys move along the top bar, also past the global menu, Return opens the menu of a
+    title, and Escape closes it, back to its title. Escape gives the keyboard back to the window, as do an item chosen in
+    a menu and a shortcut of the window, which then reaches the window. A click into the window gives the keyboard back
+    too, and the window does not receive it. The window is the GTK 4 window of apps/menuapp.py, which logs the focus of
+    its text field, its clicks and its activated items."""
+    install_global_menu(session)
+    session.gsettings("org.gnome.desktop.wm.keybindings", "switch-panels", "['<Primary>Escape']")
+    log = out_dir / "menuapp-gtk4.log"
+    session.login()
+    session.call("spawnCommandLine", f"python3 {APPS_DIR}/menuapp.py gtk4 {log}")
+    title = "menu-test-gtk4"
+    window = shown_window(session, None, lambda w: w["title"] == title, 30)
+    checks.check("the window opened", bool(window), str(window_summary(window)))
+    if not window:
+        return {}
+    titles = ["File", "Edit", "View"]
+    check_menu_titles(session, checks, "gtk4", titles)
+    app = menu_state(session)["titles"][0]
+
+    def events(name):
+        return [e["value"] for e in read_events(log) if e["event"] == name]
+
+    def keyboard():
+        return session.eval(TOP_BAR_KEYBOARD)
+
+    def wait_keyboard(predicate, timeout=5):
+        return wait_for(lambda: (lambda state: state if predicate(state) else None)(keyboard()), timeout) or keyboard()
+
+    # The switcher preselects its second entry, the top bar, as the first is the focused window, and chooses it when
+    # Ctrl is released. Ctrl stays held until the switcher is open: GNOME Shell's switcher which finds Ctrl released
+    # when it opens chooses its entry at once, before CtrlAltTabManager.popup() connects to its destruction, and
+    # Ctrl+Esc then does nothing anymore.
+    def enter_top_bar():
+        before = keyboard()
+        session.call("setKey", "Control_L", True)
+        time.sleep(0.2)
+        session.press("Escape")
+        time.sleep(1)
+        session.call("setKey", "Control_L", False)
+        state = wait_keyboard(lambda k: k["inTopBar"] and k["grab"])
+        checks.check("Ctrl+Esc and Top Bar give the keyboard to the top bar", state["inTopBar"] and state["grab"],
+                     str([before, state]))
+        return state
+
+    def press(*keys):
+        for key in keys:
+            session.press(key)
+            time.sleep(0.5)
+
+    focus_before = len(events("focus"))
+    state = enter_top_bar()
+    shown = menu_state(session)
+    checks.check("Ctrl+Esc and Top Bar give the keyboard to the top bar, on the Activities button, and the window stays "
+                 "focused with its menus shown", state["inTopBar"] and state["grab"] and state["focus"] == "Activities" and
+                 state["window"] == title and shown["shown"] and shown["titles"][1:] == titles, str([state, shown]))
+    checks.check("the window loses its keyboard focus meanwhile",
+                 wait_for(lambda: events("focus")[focus_before:][-1:] == [False], 5), str(events("focus")[focus_before:]))
+
+    press("Right", "Right")
+    state = menu_state(session)
+    checks.check("Right twice moves along the top bar to File", state["selected"] == "File" and state["open"] is None,
+                 str(state))
+    focus_closed = len(events("focus"))
+    press("Return")
+    state = wait_menu(session, lambda s: s["open"] == "File")
+    checks.check("Return opens File, and the window has its keyboard focus while File is open",
+                 state["open"] == "File" and wait_for(lambda: events("focus")[focus_closed:][-1:] == [True], 5),
+                 str([state["open"], events("focus")[focus_closed:]]))
+    press("Escape")
+    state = wait_menu(session, lambda s: s["open"] is None)
+    time.sleep(0.5)
+    state, top_bar = menu_state(session), keyboard()
+    checks.check("Escape closes File, and the top bar keeps the keyboard on File", state["open"] is None and
+                 state["selected"] == "File" and top_bar["inTopBar"] and top_bar["grab"], str([state, top_bar]))
+
+    for _ in range(4):
+        press("Right")
+        top_bar = keyboard()
+        if top_bar["focus"] not in [app, *titles]:
+            break
+    state = menu_state(session)
+    checks.check("Right moves on past the global menu along the top bar, which still shows the menus of the window",
+                 top_bar["inTopBar"] and top_bar["focus"] not in [app, *titles] and top_bar["window"] == title and
+                 state["shown"] and state["open"] is None, str([top_bar, state]))
+
+    focus_left = len(events("focus"))
+    press("Escape")
+    state = wait_keyboard(lambda k: not k["inTopBar"] and not k["grab"])
+    checks.check("Escape gives the keyboard back to the window", not state["inTopBar"] and not state["grab"] and
+                 state["window"] == title and wait_for(lambda: events("focus")[focus_left:][-1:] == [True], 5),
+                 str([state, events("focus")[focus_left:]]))
+
+    clicks = len(events("click"))
+    enter_top_bar()
+    session.call("clickWindow", window["id"])
+    state = wait_keyboard(lambda k: not k["inTopBar"] and not k["grab"])
+    time.sleep(0.5)
+    checks.check("a click into the window gives the keyboard back to the window, which does not receive the click",
+                 not state["inTopBar"] and not state["grab"] and state["window"] == title and
+                 len(events("click")) == clicks, str([state, events("click")[clicks:]]))
+    session.call("clickWindow", window["id"])
+    checks.check("the next click reaches the window", wait_for(lambda: len(events("click")) > clicks, 5),
+                 str(events("click")[clicks:]))
+
+    activated = len(events("activate"))
+    enter_top_bar()
+    press("Right", "Right", "Down")
+    state = wait_menu(session, lambda s: s["open"] == "File" and s["focus"] == "New")
+    press("Return")
+    top_bar = wait_keyboard(lambda k: not k["inTopBar"] and not k["grab"])
+    checks.check("Down opens File with New focused, and Return chooses New and gives the keyboard back to the window",
+                 state["focus"] == "New" and events("activate")[activated:] == ["_New"] and not top_bar["inTopBar"] and
+                 not top_bar["grab"], str([state["open"], state["focus"], events("activate")[activated:], top_bar]))
+
+    activated = len(events("activate"))
+    enter_top_bar()
+    session.press("n", "Control_L")
+    top_bar = wait_keyboard(lambda k: not k["inTopBar"] and not k["grab"])
+    checks.check("Ctrl+N gives the keyboard back to the window, which acts on it",
+                 not top_bar["inTopBar"] and not top_bar["grab"] and
+                 wait_for(lambda: events("activate")[activated:] == ["_New"], 5),
+                 str([top_bar, events("activate")[activated:]]))
     session.logout()
     return {"events": read_events(log)}
 

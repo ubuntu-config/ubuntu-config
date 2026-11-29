@@ -191,6 +191,14 @@ and V-Shell has closed the dialog it opens meanwhile:
                   open, as with any other menu of GNOME Shell. GNOME Shell holds its grab throughout and only the actor
                   of the grab changes, and patches/mutter/keep-keyboard-focus.patch decides again whether the window
                   keeps its focus whenever that actor changes.
+  global-menu-top-bar
+                  Ctrl+Esc and its Top Bar entry give the keyboard to the top bar and leave the GTK 4 window of
+                  apps/menuapp.py focused, so that the global menu keeps showing its menus, which needs TopBarFocus of
+                  the extension. The window loses its keyboard focus meanwhile and has it again while File is open. The
+                  arrow keys move along the top bar, also past the global menu, Return opens File and Escape closes it
+                  back to its title. Escape, New chosen in File and Ctrl+N give the keyboard back to the window, and
+                  Ctrl+N reaches it. A click into the window gives the keyboard back too, and only the next click
+                  reaches the window.
   global-menu-app-name
                   Ptyxis, which has no menus, has the menu of its name, which a tap of the left Alt opens, with New
                   Window, the items of the window and Quit, and Minimize there minimizes the window. With a second
@@ -274,9 +282,9 @@ serve their pages from a web server on localhost, and set Firefox as the default
 prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and Chromium
 from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
 SESSION_TEST_APPS names them: signal for global-menu-login, global-menu-signal and global-menu-reenable, gtk for
-looking-glass-focus, the tests of GTK, global-menu-date-menu and global-menu-overflow, gtk and ibus for
-global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the .deb files
-built here, as Ubuntu has it only as a snap.
+looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar and global-menu-overflow, gtk and
+ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the .deb
+files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

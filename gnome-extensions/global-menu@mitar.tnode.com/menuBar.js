@@ -461,15 +461,19 @@ export class MenuBar extends Signals.EventEmitter {
         this._updateMnemonics();
     }
 
-    // Ends the selection of a title, and the keyboard returns to the focused window.
+    // Ends the selection of a title, and the keyboard returns to the focused window, or while the top bar has the
+    // keyboard, see TopBarFocus, to the title in the top bar.
     _leaveTitle() {
         if (!this._titleGrab)
             return;
         const grab = this._titleGrab;
+        const selected = this._selectedTitle();
         this._titleGrab = null;
         global.stage.disconnectObject(this);
         Main.popModal(grab);
         this._box.reactive = false;
+        if (selected?.reactive && global.stage.get_grab_actor() === Main.panel)
+            selected.grab_key_focus();
         this._queueMnemonicsReset();
     }
 
@@ -653,6 +657,11 @@ export class MenuBar extends Signals.EventEmitter {
 
     _onMenuOpenStateChanged(button, open) {
         if (open) {
+            // A menu which a key opened underlines the letters of the mnemonics at once, also when Left or Right opens
+            // it from another item of the top bar, like the Activities button or the date menu, while no menu of the
+            // global menu was open.
+            if (Clutter.get_current_event()?.type() === Clutter.EventType.KEY_PRESS)
+                this._keyboardUsed = true;
             // A menu is engaged when the keyboard opened it with an item focused, or Space or Return on its selected
             // title, and not when the pointer or Left and Right from another menu opened it.
             this._engaged = this._engageOnOpen === button;

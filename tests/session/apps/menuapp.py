@@ -13,10 +13,11 @@ menu bar through gtk_shell1 and hides it when GNOME Shell announces that it show
 com.canonical.dbusmenu while com.canonical.AppMenu.Registrar has an owner.
 
 Each line of LOG is a JSON object with the event "activate" and the item's label for an activated menu item, "active"
-with the window's active state when it changes, "focus" with the text field's focus when it changes, with GTK "text"
-with the text field's text when it changes, with Qt "key" with "Shift+Insert" when the text field receives it, as Qt
-gives it to the text field and not to Paste, and "menubar-hidden" with whether the window's own menu bar is hidden, two
-seconds after the window opened and, with GTK, also when it opened and whenever it changes.
+with the window's active state when it changes, "focus" with the text field's focus when it changes, with GTK "click"
+for a press of a pointer button in the window and "text" with the text field's text when it changes, with Qt "key" with
+"Shift+Insert" when the text field receives it, as Qt gives it to the text field and not to Paste, and "menubar-hidden"
+with whether the window's own menu bar is hidden, two seconds after the window opened and, with GTK, also when it
+opened and whenever it changes.
 """
 
 import json
@@ -113,6 +114,7 @@ def run_gtk(version):
             window.add(entry)
             entry.connect("focus-in-event", lambda *_args: log("focus", True))
             entry.connect("focus-out-event", lambda *_args: log("focus", False))
+            window.connect("button-press-event", lambda *_args: log("click", True))
             window.show_all()
         else:
             window.set_child(entry)
@@ -120,6 +122,9 @@ def run_gtk(version):
             focus.connect("enter", lambda _controller: log("focus", True))
             focus.connect("leave", lambda _controller: log("focus", False))
             entry.add_controller(focus)
+            click = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+            click.connect("pressed", lambda *_args: log("click", True))
+            window.add_controller(click)
             window.present()
         window.connect("notify::is-active", lambda w, _pspec: log("active", w.is_active()))
         entry.connect("changed", lambda e: log("text", e.get_text()))

@@ -713,6 +713,21 @@ class SessionTest {
         this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     }
 
+    /**
+     * Clicks the middle of a window with the virtual pointer.
+     *
+     * @param {number} id - the window's ID
+     */
+    async clickWindow(id) {
+        await this._ensurePointer();
+        const rect = windowById(id).get_frame_rect();
+        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), rect.x + rect.width / 2, rect.y + rect.height / 2);
+        await sleep(200);
+        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        await sleep(50);
+        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+    }
+
     async _click(actor) {
         await this._ensurePointer();
         // A submenu opens with an animation, which moves the items below it, so the pointer goes to an item only
