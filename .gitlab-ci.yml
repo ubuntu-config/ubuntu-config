@@ -2,14 +2,16 @@
 # tests in tests/<source-package>/ against those builds, each test in a job of its own. On the default branch, the
 # builds which differ from the published ones and the newer packages of vendors without an APT repository are then
 # published in the APT repository of this repository, see ci/apt-repository.py. A daily pipeline schedule on the default
-# branch runs the whole pipeline, which publishes the builds of what Ubuntu and the vendors published since, and also
-# checks the releases of the patched Firefox add-ons.
+# branch runs the whole pipeline, which publishes the builds of what Ubuntu and the vendors published since.
+#
+# A second schedule sets the variable SCHEDULE to firefox-addons, which makes its pipeline run only the firefox_addons
+# job, so that a failure there marks only that pipeline as failed. The rules of every other job leave it out of that
+# pipeline.
 
 stages:
   - build
   - test
   - publish
-  - deploy
 
 workflow:
   rules:
@@ -82,6 +84,11 @@ default:
   stage: build
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
+
+  rules:
+    - if: $SCHEDULE == "firefox-addons"
+      when: never
+    - when: on_success
 
   variables:
     # The image sets LC_ALL to en_US.UTF-8, and sbuild builds with C.UTF-8.
@@ -224,6 +231,11 @@ build_noble:
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
 
+  rules:
+    - if: $SCHEDULE == "firefox-addons"
+      when: never
+    - when: on_success
+
   before_script:
     - !reference [.cores, before_script]
     - !reference [.apt, before_script]
@@ -268,6 +280,11 @@ test_glib_scope:
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
 
+  rules:
+    - if: $SCHEDULE == "firefox-addons"
+      when: never
+    - when: on_success
+
   needs:
     - job: build
       parallel:
@@ -301,6 +318,11 @@ test_session:
   stage: test
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
+
+  rules:
+    - if: $SCHEDULE == "firefox-addons"
+      when: never
+    - when: on_success
 
   needs:
     - job: build
@@ -674,7 +696,7 @@ vendor:
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
 
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $SCHEDULE != "firefox-addons"
 
   before_script:
     - !reference [.apt, before_script]
@@ -692,17 +714,15 @@ vendor:
     expire_in: 1 week
 
 # Fails while addons.mozilla.org offers another release of a patched Firefox add-on than the one firefox-addons/ pins,
-# reporting whether the patches apply to it, see firefox-addons/check-addon-release.py. It runs in the daily schedule.
-# Nothing waits for it, so a new release does not hold up publishing.
+# reporting whether the patches apply to it, see firefox-addons/check-addon-release.py. It runs alone in the pipelines
+# of the schedule which sets SCHEDULE to firefox-addons, whose failure GitLab mails.
 firefox_addons:
-  stage: deploy
+  stage: build
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
 
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-
-  needs: []
+    - if: $SCHEDULE == "firefox-addons"
 
   before_script:
     - !reference [.apt, before_script]
@@ -720,16 +740,20 @@ firefox_addons:
       exit $status
 
 # Adds the builds and vendor packages the jobs of this pipeline uploaded to the APT repository, once every build and
-# test passed, and writes its Pages site, see ci/apt-repository.py. Only this job has the signing key, through the
-# environment the APT_SIGNING_KEY variable is limited to. The publish of a pipeline which is not the one of the newest
-# commit exits with 3, which the job allows as a failure.
+# test passed, and writes its Pages site into public/, which GitLab Pages deploys, see ci/apt-repository.py. Only this
+# job has the signing key, through the environment the APT_SIGNING_KEY variable is limited to. The site is also the
+# index the next publish starts from, read from these artifacts, so they never expire. The publish of a pipeline which
+# is not the one of the newest commit exits with 3, which the job allows as a failure, and then it keeps no artifacts,
+# so GitLab Pages deploys nothing from it.
 publish:
   stage: publish
 
   image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
 
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $SCHEDULE != "firefox-addons"
+
+  pages: true
 
   environment:
     name: apt-repository
@@ -745,7 +769,7 @@ publish:
     - apt-get install -y -q --no-install-recommends apt-utils ca-certificates dpkg-dev git gpg gpg-agent python3
 
   script:
-    - python3 -I ci/apt-repository.py publish public
+    - python3 -I ci/apt-repository.py publish
 
   allow_failure:
     exit_codes: 3
@@ -753,26 +777,4 @@ publish:
   artifacts:
     paths:
       - public
-    expire_in: 1 week
-
-# Deploys the Pages site the publish job wrote. A publish which exited with 3 wrote none, and this job exits with 3 too.
-pages:
-  stage: deploy
-
-  image: registry.gitlab.com/tozd/docker/base:ubuntu-resolute
-
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-  needs:
-    - publish
-
-  script:
-    - '[ -d public ] || exit 3'
-
-  allow_failure:
-    exit_codes: 3
-
-  artifacts:
-    paths:
-      - public
+    expire_in: never

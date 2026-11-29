@@ -8,15 +8,18 @@ on to the registry. Both are public, so apt reads them without credentials.
 
 Layout of the registry:
 
-  generic/<source>/<job id>/<file>       the files of one build of a source package: its .deb, .ddeb, source package
-                                         and .buildinfo files, or the .deb fetch-vendor-debs.py packs for a vendor
-  generic/apt-index/current/index.tar.xz the index of the repository: the state and every Packages and Sources stanza
-                                         ever published, uploaded again by every publish which adds to it, of which
-                                         the registry serves the newest
+  generic/<source>/<job id>/<file>  the files of one build of a source package: its .deb, .ddeb, source package and
+                                    .buildinfo files, or the .deb fetch-vendor-debs.py packs for a vendor
 
-The index in the registry is what the repository is: a publish starts from it, adds what the jobs of its pipeline
-uploaded, uploads the result as the new index, and writes the files GitLab Pages serves from it. The Pages site can
-therefore be written again from the registry at any time, while losing the index would lose every published version.
+The index of the repository is the Pages site the newest successful publish job wrote, which that job keeps in its
+artifacts, and which never expire: its state.json and its Packages and Sources files, which list every version ever
+published. A publish starts from that index, adds what the jobs of its pipeline uploaded, and writes the new site as
+its own artifacts, which GitLab Pages then deploys. The publish job and the build jobs find the index by walking the
+pipelines of the default branch from the newest to the first one whose publish job succeeded, through the API and
+without a token, as the project and its pipelines are public. The publish jobs run one at a time, and each uploads its
+artifacts before it ends, so the next one always finds them. Deleting the pipeline of the newest successful publish, or
+its artifacts, makes the next publish start from the index of the publish before it, and dropping the versions only
+that one added. Once no successful publish job is left, the next publish starts from an empty index.
 
 The jobs of a pipeline tell its publish job what they uploaded with a manifest in their artifacts: build/<source>.json
 for a build, with its version, base, digest, job and its Packages and Sources stanzas, and vendor.json for the vendor
@@ -48,7 +51,7 @@ Commands
   upload SOURCE      upload the build in build/SOURCE, which rebuild-patched-packages.sh --prepare prepared and
                      dpkg-buildpackage built, unless it equals the published build
   vendor DIRECTORY   upload what fetch-vendor-debs.py --fetch wrote to DIRECTORY
-  publish DIRECTORY  add the uploads of this pipeline to the index and write the Pages site into DIRECTORY
+  publish            add the uploads of this pipeline to the index and write the Pages site into public/
 
 upload leaves out a build equal to the published one unless the variable FORCE_PUBLISH names its source, which a
 pipeline run by hand can set, separated by spaces, to publish a build of the same version and patches again, like
@@ -60,13 +63,13 @@ the secret key as gpg --export-secret-keys writes it, and refuses a key other th
 ubuntu-config.sources embeds, which is the key apt verifies the repository with.
 
 publish adds builds only in the pipeline of the newest commit of the default branch. Another pipeline exits with
-status 3, so that the publish of an older commit cannot add its builds after the builds of a newer one. The jobs allow
-that exit status as a failure, so that the pipeline passes with a warning.
+status 3, so that the publish of an older commit cannot add its builds after the builds of a newer one. The job allows
+that exit status as a failure, so that the pipeline passes with a warning, and as it fails, it keeps no artifacts:
+GitLab Pages deploys nothing from it, and no later publish reads an index from it.
 """
 
 import argparse
 import base64
-import io
 import json
 import lzma
 import os
@@ -74,7 +77,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.error
@@ -85,9 +87,9 @@ ORIGIN = 'ubuntu-config'
 LABEL = 'ubuntu-config'
 ARCHITECTURE = 'amd64'
 COMPONENTS = ('main', 'vendor', 'debug')
-INDEX_PACKAGE = 'apt-index'
-INDEX_VERSION = 'current'
-INDEX_FILE = 'index.tar.xz'
+PUBLISH_JOB = 'publish'
+# The directory the publish job writes the Pages site into, and keeps as its artifacts, which GitLab Pages deploys.
+SITE_DIR = 'public'
 VENDOR_MANIFEST = 'vendor.json'
 # The names the jobs of the build matrices have, like "build_large: [mutter]", with the source package in brackets.
 BUILD_JOB = re.compile(r'build\w*: \[([^\]]+)\]')
@@ -192,42 +194,75 @@ def compare_versions(a, relation, b):
     return subprocess.run(['dpkg', '--compare-versions', a, relation, b]).returncode == 0
 
 
-def load_index():
+def api_url(path):
+    """Returns the URL of path in the API of the project."""
+    return f'{environment("CI_API_V4_URL")}/projects/{environment("CI_PROJECT_ID")}/{path}'
+
+
+def paged(path):
+    """Yields the items of a listing of the API of the project, from all its pages."""
+    page = 1
+    while True:
+        separator = '&' if '?' in path else '?'
+        batch = json.loads(request('GET', api_url(f'{path}{separator}per_page=100&page={page}')))
+        yield from batch
+        if len(batch) < 100:
+            return
+        page += 1
+
+
+def job_artifact(job, path):
+    """Returns the file at path in the artifacts of job, as bytes. Raises NotFound when the job has no such file."""
+    return request('GET', api_url(f'jobs/{job["id"]}/artifacts/{urllib.parse.quote(path)}'))
+
+
+def published_job():
+    """Returns the publish job whose artifacts hold the index, see the module description, or None when there is none.
+
+    The publish job of this pipeline is still running, so it is never the one returned.
+    """
+    branch = urllib.parse.quote(environment('CI_DEFAULT_BRANCH'), safe='')
+    for pipeline in paged(f'pipelines?ref={branch}'):
+        # Earlier attempts of retried jobs are included, since a retry which failed, like the publish of a pipeline
+        # superseded meanwhile, leaves the attempt before it as the one whose artifacts hold the index.
+        published = [job for job in paged(f'pipelines/{pipeline["id"]}/jobs?scope%5B%5D=success&include_retried=true')
+                     if job['name'] == PUBLISH_JOB]
+        if published:
+            return max(published, key=lambda job: job['id'])
+    return None
+
+
+def site_path(name, suite):
+    """Returns the path in the Pages site of the stanza file name of the index, like main.Packages."""
+    component, kind = name.split('.')
+    return f'dists/{suite}/{component}/' + ('source' if kind == 'Sources' else f'binary-{ARCHITECTURE}') + f'/{kind}'
+
+
+def load_index(suite, stanzas=True):
     """Returns the state and the stanza files of the published index, as a dict and a dict of each file's text.
 
-    Returns an empty state and empty files when nothing has been published yet.
+    Returns an empty state and empty files when nothing has been published yet, and no stanza files when stanzas is
+    false. Exits with a message when the artifacts of the publish job which holds the index lack one of its files.
     """
-    try:
-        data = request('GET', registry_url(INDEX_PACKAGE, INDEX_VERSION, INDEX_FILE))
-    except NotFound:
+    job = published_job()
+    if job is None:
         return {'sources': {}, 'vendor': {}, 'redirects': {}}, {name: '' for name in INDEX_STANZAS}
+    paths = {'state.json': 'state.json'}
+    if stanzas:
+        paths.update({name: site_path(name, suite) for name in INDEX_STANZAS})
     files = {}
-    with tarfile.open(fileobj=io.BytesIO(data), mode='r:xz') as tar:
-        for name in ('state.json',) + INDEX_STANZAS:
-            member = tar.extractfile(name)
-            if member is None:
-                sys.exit(f'apt-repository: the published index has no {name}')
-            files[name] = member.read().decode()
+    for name, path in paths.items():
+        try:
+            files[name] = job_artifact(job, f'{SITE_DIR}/{path}').decode()
+        except NotFound:
+            sys.exit(f'apt-repository: the artifacts of job {job["id"]}, which holds the index, lack {SITE_DIR}/{path}')
+    print(f'read the index from the artifacts of job {job["id"]} of pipeline {job["pipeline"]["id"]}')
     return json.loads(files.pop('state.json')), files
-
-
-def save_index(state, files):
-    """Uploads the state and the stanza files as the new published index."""
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode='w:xz') as tar:
-        for name, text in [('state.json', json.dumps(state, indent=2, sort_keys=True) + '\n')] + sorted(files.items()):
-            data = text.encode()
-            info = tarfile.TarInfo(name)
-            info.size = len(data)
-            info.mtime = int(time.time())
-            info.mode = 0o644
-            tar.addfile(info, io.BytesIO(data))
-    upload(INDEX_PACKAGE, INDEX_VERSION, INDEX_FILE, buffer.getvalue())
 
 
 def command_state(args):
     """Writes the state of the published repository to args.output."""
-    state, _ = load_index()
+    state, _ = load_index(None, stanzas=False)
     with open(args.output, 'w') as file:
         json.dump(state, file, indent=2, sort_keys=True)
         file.write('\n')
@@ -357,24 +392,13 @@ def superseded():
 
 def pipeline_jobs():
     """Returns the jobs of this pipeline as the API describes them, the newest attempt of each retried job only."""
-    jobs = []
-    page = 1
-    while True:
-        url = (f'{environment("CI_API_V4_URL")}/projects/{environment("CI_PROJECT_ID")}/pipelines/'
-               f'{environment("CI_PIPELINE_ID")}/jobs?per_page=100&page={page}')
-        batch = json.loads(request('GET', url))
-        jobs += batch
-        if len(batch) < 100:
-            return jobs
-        page += 1
+    return list(paged(f'pipelines/{environment("CI_PIPELINE_ID")}/jobs'))
 
 
 def job_manifest(job, path):
     """Returns the manifest at path in the artifacts of job, decoded, or None when the job wrote none."""
-    url = (f'{environment("CI_API_V4_URL")}/projects/{environment("CI_PROJECT_ID")}/jobs/{job["id"]}/artifacts/'
-           f'{urllib.parse.quote(path)}')
     try:
-        return json.loads(request('GET', url))
+        return json.loads(job_artifact(job, path))
     except NotFound:
         return None
 
@@ -481,8 +505,7 @@ def write_site(state, files, directory, suite):
     # not warn about a missing one.
     files = dict({f'{component}.Sources': '' for component in COMPONENTS}, **files)
     for name, text in files.items():
-        component, kind = name.split('.')
-        path = os.path.join(dists, component, 'source' if kind == 'Sources' else f'binary-{ARCHITECTURE}', kind)
+        path = os.path.join(directory, site_path(name, suite))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w') as file:
             file.write(text)
@@ -522,21 +545,18 @@ def write_site(state, files, directory, suite):
 
 
 def command_publish(args):
-    """Adds the uploads of this pipeline to the published index and writes the Pages site into args.directory."""
+    """Adds the uploads of this pipeline to the published index and writes the Pages site, the new index, into SITE_DIR."""
     newest = superseded()
     if newest:
         print(f'{environment("CI_DEFAULT_BRANCH")} has moved on to {newest}, whose pipeline publishes instead')
         return SUPERSEDED_EXIT
-    state, files = load_index()
+    state, files = load_index(args.suite)
     jobs = pipeline_jobs()
     added = add_builds(state, files, jobs) + add_vendor(state, files, jobs)
     print('\n'.join(added) or 'nothing new to publish')
-    if os.path.exists(args.directory):
-        shutil.rmtree(args.directory)
-    write_site(state, files, args.directory, args.suite)
-    if any(': added ' in line for line in added):
-        save_index(state, files)
-        print('published the new index')
+    if os.path.exists(SITE_DIR):
+        shutil.rmtree(SITE_DIR)
+    write_site(state, files, SITE_DIR, args.suite)
     return 0
 
 
@@ -552,8 +572,7 @@ def main():
     vendor = commands.add_parser('vendor', help='upload what fetch-vendor-debs.py --fetch wrote to DIRECTORY')
     vendor.add_argument('directory')
     vendor.set_defaults(function=command_vendor)
-    publish = commands.add_parser('publish', help='publish the uploads of this pipeline into DIRECTORY')
-    publish.add_argument('directory')
+    publish = commands.add_parser('publish', help=f'publish the uploads of this pipeline into {SITE_DIR}/')
     publish.add_argument('--suite', default='resolute', help='the suite of the repository, resolute by default')
     publish.set_defaults(function=command_publish)
     args = parser.parse_args()
