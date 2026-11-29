@@ -176,7 +176,6 @@ ubuntu-config:\${distro_codename}                        $OWN_HOST
 # left alone. code writes microsoft.gpg only while its debconf answer allows it, see VSCODE_REPO_QUESTION.
 REPLACED='
 /etc/apt/sources.list.d/claude-desktop.list
-/etc/apt/sources.list.d/local.list
 /etc/apt/sources.list.d/mozilla.list
 /etc/apt/sources.list.d/naps2.list
 /etc/apt/sources.list.d/slack.list
