@@ -2909,12 +2909,22 @@ def quit_firefox_warning(session, checks, process):
     if len(before) != 2:
         return {"before": before}
     for window, page in zip(before, ["page-1", "page-2"]):
-        session.call("activateWindow", window["id"])
-        time.sleep(1)
-        session.press("l", "Control_L")
-        time.sleep(0.5)
-        session.type_text(f"localhost:{WEB_PORT}/{page}.html\n")
-        wait_for(lambda: find(session.windows(FIREFOX), titled(page)), 30)
+        def shown(window=window, page=page):
+            return find(session.windows(FIREFOX), lambda w: w["id"] == window["id"] and titled(page)(w))
+
+        # The keys reach the window only once it has the focus, which it receives a moment after its activation, so the
+        # address of a page which did not load is typed once more.
+        for _attempt in range(2):
+            session.call("activateWindow", window["id"])
+            wait_for(lambda window=window: find(session.windows(FIREFOX),
+                                                lambda w: w["id"] == window["id"] and w["focused"]), 10)
+            time.sleep(1)
+            session.press("l", "Control_L")
+            time.sleep(0.5)
+            session.type_text(f"localhost:{WEB_PORT}/{page}.html\n")
+            if wait_for(shown, 15):
+                break
+        checks.check(f"a window shows {page}", bool(shown()), str([window_summary(w) for w in session.windows(FIREFOX)]))
     # Firefox saves its session within a few seconds of a change.
     time.sleep(5)
     before = session.windows(FIREFOX)
