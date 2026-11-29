@@ -68,7 +68,11 @@ remove() {
 
 # Whether the package lists include the APT repository published by the CI of this repository.
 repository_listed() {
-  apt-cache policy 2>/dev/null | grep -qF "$REPOSITORY_URL "
+  # The output is read whole before grep, which stops at the first match, so that apt-cache is not killed by SIGPIPE,
+  # which pipefail would turn into a failure.
+  local policy
+  policy=$(apt-cache policy 2>/dev/null)
+  grep -qF "$REPOSITORY_URL " <<< "$policy"
 }
 
 # The holds of the local builds are removed below, together with what let unattended-upgrades install from the local
