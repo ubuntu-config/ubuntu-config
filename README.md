@@ -788,6 +788,14 @@ exit, and releases its inhibitor only after that, so that logind starts the shut
 seconds by default, which unattended-upgrades raises to 30 seconds. GNOME asks logind for the shutdown only once it is
 confirmed, so cancelling its confirmation dialog leaves the applications running.
 
+A shutdown or a reboot which starts outside of GNOME, as with `systemctl reboot` in a terminal, did not end the GNOME
+session at all: systemd stopped the applications with SIGTERM together with everything else, so GTK applications, which
+save their state and quit when the session ends, saved nothing, and Ptyxis and Text Editor restored the state of their
+last periodic save. When logind announces a shutdown, the same service now ends the GNOME session first, with a logout
+which neither asks for confirmation nor waits for inhibitors, the same one gnome-session starts itself on SIGTERM, and
+releases its inhibitor only once gnome-session exited, at most 15 seconds later. A shutdown from GNOME's menu has
+started to end the session already, so the service then only waits for gnome-session to exit.
+
 GNOME Shell is not ordered relative to the application scopes either, so at logout and at shutdown systemd stopped it
 while the applications were still quitting. GTK, which Chromium loads, ends a process whose Wayland connection breaks
 at once, with exit status 1, and Claude Desktop was cut off in the middle of its shutdown. A drop-in orders the Shell

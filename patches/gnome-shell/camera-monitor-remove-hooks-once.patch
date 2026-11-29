@@ -1,0 +1,40 @@
+Description: Remove the PipeWire hooks of the camera monitor only along with their objects.
+ shell_camera_monitor_disconnect_core() removed its core and registry hooks unconditionally. When PipeWire goes away,
+ on_core_error() disconnects, which removes the hooks and frees the registry proxy and the core, and schedules a
+ reconnect. Finalizing the monitor before the reconnect, as when GNOME Shell ends after PipeWire, at a reboot or a
+ shutdown which stops the session's services together, disconnected a second time: spa_hook_remove() leaves a removed
+ hook pointing into the list it was in, so removing it again wrote into the freed objects. The reconnect timeout,
+ allocated right after the free, could receive that memory, and GNOME Shell then crashed with SIGSEGV in
+ g_source_remove() of that timeout, called from the monitor's finalize while its JavaScript context was destroyed. The
+ hooks are now removed only while their objects exist.
+Author: Mitar
+Forwarded: not-needed
+Last-Update: 2026-11-29
+--- a/src/shell-camera-monitor.c
++++ b/src/shell-camera-monitor.c
+@@ -297,14 +297,22 @@
+   g_ptr_array_set_size (monitor->node_list, 0);
+   g_clear_handle_id (&monitor->delayed_disable_id, g_source_remove);
+ 
+-  spa_hook_remove (&monitor->registry_listener);
++  /* A removed hook still points into the list of the object it was added
++   * to, so removing it again, as finalizing does after a core error already
++   * disconnected, would write into the freed object. The hooks are therefore
++   * removed only along with their objects.
++   */
+   if (monitor->registry != NULL)
+     {
++      spa_hook_remove (&monitor->registry_listener);
+       pw_proxy_destroy ((struct pw_proxy *) monitor->registry);
+       monitor->registry = NULL;
+     }
+-  spa_hook_remove (&monitor->core_listener);
+-  g_clear_pointer (&monitor->core, pw_core_disconnect);
++  if (monitor->core != NULL)
++    {
++      spa_hook_remove (&monitor->core_listener);
++      g_clear_pointer (&monitor->core, pw_core_disconnect);
++    }
+ }
+ 
+ static gboolean

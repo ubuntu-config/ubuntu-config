@@ -1227,6 +1227,18 @@ def chromium(session, checks, out_dir):
 SHUTDOWN_INHIBITOR = "Stop application scopes before shutdown"
 
 
+def session_manager_running(session):
+    """Returns whether gnome-session's manager still owns its name on the session bus, which it releases when it exits
+    at the end of the session."""
+    try:
+        (owned,) = session.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                                         GLib.Variant("(s)", ("org.gnome.SessionManager",)), GLib.VariantType("(b)"),
+                                         Gio.DBusCallFlags.NONE, 5000, None).unpack()
+        return owned
+    except GLib.Error:
+        return False
+
+
 def browser_process():
     """Returns the ID of Chromium's browser process, the one in the scope Chromium created for itself, or None."""
     for pid in processes(r"^/usr/lib/chromium/chromium( |$)"):
@@ -1238,8 +1250,9 @@ def browser_process():
 @test
 def shutdown(session, checks, out_dir):
     """When logind announces a shutdown, Chromium exits before the shutdown starts, as a service of the user holds
-    logind's delay inhibitor until Chromium's browser process exited, and Chromium neither crashes nor loses its
-    session. Without it, logind starts the shutdown while the browser process still runs, and its helpers can die first."""
+    logind's delay inhibitor until it ended the GNOME session and Chromium's browser process exited, and Chromium neither
+    crashes nor loses its session. Without it, logind starts the shutdown while the browser process still runs, and its
+    helpers can die first."""
     home = pathlib.Path.home()
     pages = home / "pages"
     write_pages(pages, ["page-one"])
@@ -1266,13 +1279,16 @@ def shutdown(session, checks, out_dir):
 
         announced = time.time()
         exited = None
+        ended = None
 
-        # Polled often, so that when the browser process exited is known closely enough to compare it with when the
-        # inhibitor was released.
+        # Polled often, so that when the browser process exited and the session ended are known closely enough to
+        # compare them with when the inhibitor was released.
         def released():
-            nonlocal exited
+            nonlocal exited, ended
             if exited is None and browser and not pathlib.Path(f"/proc/{browser}").exists():
                 exited = time.time()
+            if ended is None and not session_manager_running(session):
+                ended = time.time()
             inhibitor = next((i for i in session.logind()["inhibitors"] if held and i["taken"] == held[0]["taken"]), None)
             return inhibitor if inhibitor and inhibitor["released"] else None
 
@@ -1282,20 +1298,119 @@ def shutdown(session, checks, out_dir):
                      f"{inhibitor['released'] - announced:.3f} s after the announcement" if inhibitor else "not released")
         if inhibitor:
             # The poll which saw the release may have been the first to see the process gone too.
-            exited = exited or time.time()
+            if exited is None and browser and not pathlib.Path(f"/proc/{browser}").exists():
+                exited = time.time()
             checks.check("Chromium's browser process exited before the inhibitor was released",
-                         exited - announced <= inhibitor["released"] - announced + 0.02,
-                         f"exited {exited - announced:.3f} s, released {inhibitor['released'] - announced:.3f} s after the announcement")
+                         exited is not None and exited - announced <= inhibitor["released"] - announced + 0.02,
+                         f"exited {exited - announced:.3f} s, released {inhibitor['released'] - announced:.3f} s after the announcement"
+                         if exited else "the browser process did not exit")
+            checks.check("the GNOME session ended before the inhibitor was released",
+                         ended is not None and ended - announced <= inhibitor["released"] - announced + 0.02,
+                         f"ended {ended - announced:.3f} s, released {inhibitor['released'] - announced:.3f} s after the announcement"
+                         if ended else "the session did not end")
         crashes = [line for line in session.journal(announced)
                    if "GPU process isn't usable" in line or re.search(r"chromium.*(SIGTRAP|core dumped|Crashpad)", line)]
         checks.check("Chromium did not crash", not crashes, str(crashes[:5]))
         preferences = json.loads((home / ".config/chromium/Default/Preferences").read_text())
         exit_type = preferences.get("profile", {}).get("exit_type")
         checks.check("Chromium recorded that the session ended", exit_type == "SessionEnded", str(exit_type))
-        session.logout()
+        session.wait_for_end()
         return {"logind": session.logind()}
     finally:
         server.terminate()
+
+
+@test
+def terminal_reboot(session, checks, out_dir):
+    """A shutdown or a reboot which starts outside of GNOME, as with systemctl reboot in a terminal, ends the GNOME
+    session before logind starts it, as stop-application-scopes-before-shutdown.py ends the session with a logout when
+    logind announces it, and releases its delay inhibitor only after that. Applications then save their state as at a
+    logout: Ptyxis brings back a window opened and a directory changed a second before the announcement, which SIGTERM
+    from the stopping service manager would have lost."""
+    home = pathlib.Path.home()
+    (home / "one").mkdir()
+    (home / "two").mkdir()
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
+    geometry = (100, 120, 1000, 600)
+
+    session.login()
+    own = lambda: [i for i in session.logind()["inhibitors"]
+                   if i["who"] == SHUTDOWN_INHIBITOR and i["uid"] == os.getuid() and i["released"] is None]
+    held = wait_for(own, 20)
+    checks.check("the service holds a delay inhibitor for shutdowns", bool(held), str(held))
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", PTYXIS)
+    first = shown_window(session, PTYXIS, lambda w: True)
+    if not first:
+        checks.check("Ptyxis opened a window", False)
+        return {}
+    time.sleep(1)
+    session.type_text("cd one\n")
+    time.sleep(5)
+    session.call("activateWorkspace", 4)
+    session.call("clickDockIcon", PTYXIS)
+    second = shown_window(session, PTYXIS, lambda w: w["id"] != first["id"])
+    checks.check("a launch on another workspace opened a second window", bool(second), str(session.windows(PTYXIS)))
+    if not second:
+        return {}
+    time.sleep(1)
+    session.type_text("cd two\n")
+    session.call("moveResizeWindow", second["id"], *geometry)
+    time.sleep(1)
+
+    announced = time.time()
+    ended = None
+    quit = None
+
+    # Polled often, so that when gnome-session exited and when Ptyxis quit are known closely enough to compare them with
+    # when the inhibitor was released.
+    def released():
+        nonlocal ended, quit
+        if ended is None and not session_manager_running(session):
+            ended = time.time()
+        if quit is None and not processes_of("ptyxis"):
+            quit = time.time()
+        inhibitor = next((i for i in session.logind()["inhibitors"] if held and i["taken"] == held[0]["taken"]), None)
+        return inhibitor if inhibitor and inhibitor["released"] else None
+
+    session.prepare_for_shutdown(True)
+    inhibitor = wait_for(released, 30, 0.01)
+    # released() looks at gnome-session and Ptyxis before at the inhibitor, so a session which ended and a Ptyxis which
+    # quit before the release are seen at the latest by the poll which sees the release.
+
+    def after(moment):
+        return f"{moment - announced:.3f} s" if moment is not None else "not"
+
+    timing = (f"session ended {after(ended)}, Ptyxis quit {after(quit)}, inhibitor released "
+              f"{after(inhibitor['released'] if inhibitor else None)} after the announcement")
+    checks.check("the GNOME session ended before the inhibitor was released",
+                 inhibitor and ended is not None and ended <= inhibitor["released"] + 0.02, timing)
+    checks.check("Ptyxis quit before the inhibitor was released",
+                 inhibitor and quit is not None and quit <= inhibitor["released"] + 0.02, timing)
+    session.wait_for_end()
+    # The shutdown does not happen in the container, and the service holds a new inhibitor once logind says so.
+    session.prepare_for_shutdown(False)
+
+    session.login()
+    session.call("activateWorkspace", 10)
+    session.call("clickDockIcon", PTYXIS)
+    shown_window(session, PTYXIS, lambda w: w["workspace"] == 10, 30)
+    time.sleep(3)
+    after = session.windows(PTYXIS)
+    restored = find(after, lambda w: w["workspace"] == 4)
+    checks.check("the window opened a second before the announcement returns to its workspace", bool(restored),
+                 str([window_summary(w) for w in after]))
+    if restored:
+        placed = (restored["x"], restored["y"], restored["width"], restored["height"])
+        checks.check("the window returns to its position and size", placed == geometry, f"{placed}, was {geometry}")
+        session.call("activateWindow", restored["id"])
+        time.sleep(1)
+        session.type_text("pwd\n")
+        text = copy_terminal_text(session, restored)
+        checks.check("the window's shell starts in the directory changed to a second before the announcement",
+                     f"{home}/two\n" in text, repr(text[-200:]))
+    session.logout()
+    return {"after": after, "logind": session.logind()}
 
 
 @test

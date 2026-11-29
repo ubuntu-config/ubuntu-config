@@ -153,3 +153,18 @@ pop-modal-before-restoring-focus.patch
     pops succeed and no modal is left, which fails without the patch. global-menu-activities replays
     the keys with the global menu which left a modal behind, and checks that none stays. After a
     version bump, check that popModal() still restores the key focus only after removing the record.
+
+camera-monitor-remove-hooks-once.patch
+    Fixes a crash of GNOME Shell when it ends after PipeWire, as at a reboot or a shutdown, which stop
+    the session's services together. The camera monitor of the top bar (src/shell-camera-monitor.c)
+    disconnects from PipeWire when PipeWire goes away, which removes its two hooks and frees the core
+    and the registry proxy they were in, and schedules a reconnect after 5 seconds. Finalizing the
+    monitor disconnected again and removed the hooks a second time, but spa_hook_remove() leaves a
+    removed hook pointing into the freed list, so the second removal wrote into freed memory. The
+    reconnect timeout, allocated right after, could receive that memory, and GNOME Shell crashed with
+    SIGSEGV in g_source_remove() of that timeout, while its JavaScript context was destroyed at the
+    end. In the session test container it crashed this way in 2 of about 26 reboots started from a
+    terminal and emulated there; AddressSanitizer reports the write into freed memory at the second
+    disconnect every time. The hooks are now removed only together with their objects. GNOME Shell's
+    main branch has the same code, and the change is not proposed upstream. Drop the patch once
+    Ubuntu ships a GNOME Shell whose shell_camera_monitor_disconnect_core() removes a hook only once.

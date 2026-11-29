@@ -209,6 +209,21 @@ class Session:
                 pass
             time.sleep(0.2)
 
+        self.wait_for_bus_restart()
+        return shown
+
+    def wait_for_end(self, timeout=60):
+        """Waits until the session ended without a logout of this class, as when a service of the user ends it, and
+        the session bus was restarted after it, as logout() does after its own logout."""
+        deadline = time.monotonic() + timeout
+        while self.leader.poll() is None:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"the session did not end within {timeout} seconds")
+            time.sleep(0.05)
+        self.wait_for_bus_restart()
+
+    def wait_for_bus_restart(self):
+        """Waits until the session bus of an ended session was stopped."""
         # gnome-session-restart-dbus.service stops the session bus a moment after the leader exits, and the socket of
         # dbus.service starts a new one for the next client. The next login waits for that: a gnome-session started
         # before would connect to the old bus, and the connection here would stay the closed one.
@@ -217,7 +232,6 @@ class Session:
             if time.monotonic() > deadline:
                 raise RuntimeError("the session bus was not restarted within 10 seconds after the session ended")
             time.sleep(0.01)
-        return shown
 
     def eval(self, code):
         """Runs JavaScript in GNOME Shell and returns its value, which has to be one JSON can represent."""

@@ -371,6 +371,7 @@ test_session:
           - ptyxis-quit
           - ptyxis-quick-end
           - shutdown
+          - terminal-reboot
           - lock-screen
           - workspace-attention
           - portal-inhibit
