@@ -1404,6 +1404,39 @@ def restart_bus(session, checks, out_dir):
 
 
 @test
+def switcher_quick_release(session, checks, out_dir):
+    """Ctrl+Esc, to which configure-gnome-keys.sh binds the switcher of Ctrl+Alt+Tab, keeps working after a press whose
+    Ctrl was released before the switcher opened, as with keys tapped quickly, which needs
+    patches/gnome-shell/ctrl-alt-tab-forget-closed-switcher.patch. The switcher then chooses its preselected second
+    entry at once: Top Bar while a window has the focus, as the entry of the windows comes first then, and the entry of
+    the windows while the top bar has the keyboard."""
+    session.gsettings("org.gnome.desktop.wm.keybindings", "switch-panels", "['<Primary>Escape']")
+    session.login()
+    session.call("activateApp", TEXT_EDITOR)
+    window = shown_window(session, TEXT_EDITOR, lambda w: True)
+    checks.check("Text Editor opened a window", window is not None, str(window_summary(window)))
+    if not window:
+        session.logout()
+        return {}
+
+    def wait_keyboard(predicate):
+        return wait_for(lambda: (lambda state: state if predicate(state) else None)(session.eval(TOP_BAR_KEYBOARD)), 5) or \
+            session.eval(TOP_BAR_KEYBOARD)
+
+    # The virtual keyboard sends the presses and releases at once, before GNOME Shell handles the binding.
+    session.press("Escape", "Control_L")
+    state = wait_keyboard(lambda k: k["inTopBar"] and k["window"] is None)
+    checks.check("a quick Ctrl+Esc while Text Editor has the focus gives the keyboard to the top bar",
+                 state["inTopBar"] and state["window"] is None, str(state))
+    session.press("Escape", "Control_L")
+    state = wait_keyboard(lambda k: k["window"] == window["title"])
+    checks.check("a second quick Ctrl+Esc gives the focus back to the window", state["window"] == window["title"],
+                 str(state))
+    session.logout()
+    return {}
+
+
+@test
 def portal_after_logout(session, checks, out_dir):
     """The GTK backend of xdg-desktop-portal, which xdg-desktop-portal starts through D-Bus activation, is not started
     once the session ended, so an activation which waited in systemd's queue while the session stopped leaves no
@@ -2254,9 +2287,7 @@ def global_menu_top_bar(session, checks, out_dir):
         return wait_for(lambda: (lambda state: state if predicate(state) else None)(keyboard()), timeout) or keyboard()
 
     # The switcher preselects its second entry, the top bar, as the first is the focused window, and chooses it when
-    # Ctrl is released. Ctrl stays held until the switcher is open: GNOME Shell's switcher which finds Ctrl released
-    # when it opens chooses its entry at once, before CtrlAltTabManager.popup() connects to its destruction, and
-    # Ctrl+Esc then does nothing anymore.
+    # Ctrl is released. Ctrl stays held until the switcher is open, as a person holds it, see switcher_quick_release().
     def enter_top_bar():
         before = keyboard()
         session.call("setKey", "Control_L", True)

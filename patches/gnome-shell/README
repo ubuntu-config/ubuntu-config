@@ -112,3 +112,20 @@ looking-glass-focus-while-hidden.patch
 
       Looking Glass      should focus its entry, and Ctrl+Page Down should move to its next page
       Escape             should close it, and the keys typed then should reach the focused window
+
+ctrl-alt-tab-forget-closed-switcher.patch
+    Keeps the switcher of Ctrl+Alt+Tab working after a press whose modifier was released before the
+    switcher opened. CtrlAltTabManager.popup() in js/ui/ctrlAltTab.js connected to the destruction of
+    its switcher only after SwitcherPopup.show() returned, and show() chooses the preselected entry and
+    destroys the switcher at once when it finds the modifier released, as when the keys are tapped
+    quickly. The manager then kept the destroyed switcher as its open one and opened no other, so the
+    bindings of switch-panels and switch-panels-backward, Ctrl+Esc and Ctrl+Shift+Esc with
+    configure-gnome-keys.sh, did nothing until GNOME Shell restarted. The manager now connects to the
+    destruction before show(). Alt+Tab is not affected, as its switchers are not kept. GNOME Shell's
+    main branch has the same code, and the change is not proposed upstream. Drop the patch once Ubuntu
+    ships a GNOME Shell whose popup() connects to the destruction before show().
+
+    The session test switcher-quick-release presses Ctrl+Esc twice with Ctrl released at once while
+    Text Editor has the focus. The first press gives the keyboard to the top bar, and the second gives
+    the focus back to Text Editor, which fails without the patch. After a version bump, check that
+    popup() still connects to the destruction before show().

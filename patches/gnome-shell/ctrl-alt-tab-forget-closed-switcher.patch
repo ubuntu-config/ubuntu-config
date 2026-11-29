@@ -1,0 +1,27 @@
+Description: Forget the Ctrl+Alt+Tab switcher also when it closes while it opens.
+ CtrlAltTabManager.popup() connected to the destruction of its switcher only after SwitcherPopup.show() returned.
+ When the modifier of the binding is released before the switcher opens, show() chooses the selected entry and
+ destroys the switcher at once, so the manager kept the destroyed switcher as its open one, and the bindings of
+ switch-panels and switch-panels-backward, Ctrl+Alt+Tab by default, did nothing anymore until GNOME Shell restarted.
+ The manager now connects to the destruction before show().
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-29
+---
+--- a/js/ui/ctrlAltTab.js
++++ b/js/ui/ctrlAltTab.js
+@@ -142,11 +142,12 @@
+ 
+         if (!this._popup) {
+             this._popup = new CtrlAltTabPopup(items);
+-            this._popup.show(backward, binding, mask);
+-
++            // show() destroys the popup at once when the modifier of the
++            // binding is released already.
+             this._popup.connect('destroy', () => {
+                 this._popup = null;
+             });
++            this._popup.show(backward, binding, mask);
+         }
+     }
+ 

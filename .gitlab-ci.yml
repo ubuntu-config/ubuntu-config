@@ -378,6 +378,7 @@ test_session:
           - desktop-keyboard-monitors
           - restart-bus
           - portal-after-logout
+          - switcher-quick-release
       - TEST:
           - looking-glass-focus
           - fixed-size-window-centered

@@ -122,6 +122,12 @@ The tests:
                   systemd/user/xdg-desktop-portal-gtk.service.d/50-requisite-graphical-session.conf. Otherwise an
                   activation which waited in systemd's queue while the session stopped starts the backend after GNOME
                   Shell is gone, and it fails without a display.
+  switcher-quick-release
+                  Ctrl+Esc, which opens the switcher of Ctrl+Alt+Tab, pressed with Ctrl released before the switcher
+                  opens, chooses its preselected entry at once, Top Bar while Text Editor has the focus, and pressed
+                  again so, the entry of the windows, which gives the focus back to Text Editor. Without
+                  patches/gnome-shell/ctrl-alt-tab-forget-closed-switcher.patch, GNOME Shell keeps the switcher closed
+                  at the first press as its open one, and the second press does nothing.
   looking-glass-focus
                   Creating Looking Glass, as Just Perfection does a second after it is enabled at every login, leaves
                   the keyboard with the focused GTK 4 window of apps/menuapp.py, which needs
@@ -303,7 +309,7 @@ their debug symbols:
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
         lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
-        desktop-keyboard-monitors restart-bus portal-after-logout'
+        desktop-keyboard-monitors restart-bus portal-after-logout switcher-quick-release'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local
 repository. prepare-container.sh can run again on a prepared container, for example without DEBS_DIR to install a
