@@ -126,6 +126,17 @@ quit-action.patch
     as it is under the conditions of a queued save, as when Ptyxis was started for a single
     command and has not restored the session.
 
+save-session-at-shutdown.patch
+    Writes the session when Ptyxis shuts down: a save queued by save-session-on-change.patch runs
+    then, while the windows still exist, and Ptyxis waits until the writes of the session and of
+    the screens finished, at most 5 seconds. At the end of the desktop session GTK quits Ptyxis,
+    so before the patch a logout less than 3 seconds after a change, such as a new window or a cd
+    in a tab, restored the session without it. The quit action and the end of the desktop
+    session quit with g_application_quit(), which ignores the hold of a write in progress, so a
+    write could also end unfinished. SIGTERM, which Ptyxis does not handle, still ends it without
+    saving, so a session changed less than 3 seconds before it, as before a reboot started from
+    a terminal, which stops every application with SIGTERM, restores without that change.
+
 The patches exist because none of this is reachable through settings. A shortcut in Ptyxis is
 spread across four places, and only the first is visible from outside:
 

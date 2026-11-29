@@ -47,9 +47,9 @@ export default class GlobalMenuExtension extends Extension {
         this._registrar = new RegistrarClient();
         this._sources = new MenuSources(this._registrar);
         this._panelLayout = new PanelLayout();
-        this._menuBar = new MenuBar(this._sources);
-        this._keyboard = new Keyboard(this._menuBar);
         this._topBarFocus = new TopBarFocus();
+        this._menuBar = new MenuBar(this._sources, this._topBarFocus);
+        this._keyboard = new Keyboard(this._menuBar);
         global.display.set_shell_shows_menubar(true);
         Main.sessionMode.connectObject('updated', () => this._syncSessionMode(), this);
         this._syncSessionMode();

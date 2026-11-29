@@ -1,0 +1,140 @@
+Description: Save an application's state a moment after a window is realized or removed.
+ GTK saves the state of an application which sets GtkApplication:support-save every 15 seconds while one of its
+ windows has the keyboard focus, and when the application quits. The state names each window by the session ID
+ mutter knows it by, which GTK gives a window when it is realized. An application which ends without quitting, on
+ SIGTERM, in a crash or at a reboot started from a terminal, which stops every application with SIGTERM, restored a
+ window opened less than 15 seconds before without its place, on the current workspace, and kept a window closed
+ shortly before in its state. GTK now also saves the state one second after a window was realized or removed, once
+ for windows which change together. While a window is not realized yet, as a restored one which the application shows
+ later, it has no session ID, and the state would leave out the one it is to be restored with, so that save is left
+ to the realization of that window.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-29
+--- a/gtk/gtkapplication.c
++++ b/gtk/gtkapplication.c
+@@ -216,6 +216,7 @@
+   gboolean         support_save;
+   guint            autosave_interval;
+   guint            autosave_id;
++  guint            window_change_save_id;
+   GVariant        *pending_window_state;
+   GVariant        *kept_window_state;
+   gboolean         restored;
+@@ -228,6 +229,9 @@
+ schedule_autosave (GtkApplication *application);
+ 
+ static void
++schedule_window_change_save (GtkApplication *application);
++
++static void
+ gtk_application_window_active_cb (GtkWindow      *window,
+                                   GParamSpec     *pspec,
+                                   GtkApplication *application)
+@@ -379,6 +383,8 @@
+   if (priv->impl == NULL)
+     return;
+ 
++  g_clear_handle_id (&priv->window_change_save_id, g_source_remove);
++
+   if (!priv->forgotten)
+     gtk_application_save (application);
+ 
+@@ -582,6 +588,8 @@
+         gtk_application_impl_window_forget (priv->impl, window);
+     }
+ 
++  schedule_window_change_save (application);
++
+   g_signal_handlers_disconnect_by_func (window,
+                                         gtk_application_window_active_cb,
+                                         application);
+@@ -684,6 +692,7 @@
+ 
+   g_clear_pointer (&priv->kept_window_state, g_variant_unref);
+   g_clear_handle_id (&priv->autosave_id, g_source_remove);
++  g_clear_handle_id (&priv->window_change_save_id, g_source_remove);
+ 
+   g_free (priv->help_overlay_path);
+ 
+@@ -1479,6 +1488,8 @@
+ 
+   if (priv->impl)
+     gtk_application_impl_handle_window_realize (priv->impl, window);
++
++  schedule_window_change_save (application);
+ }
+ 
+ void
+@@ -1699,6 +1710,7 @@
+   if (priv->autosave_id)
+     GTK_DEBUG (SESSION, "State forgotten, cancelling autosave");
+   g_clear_handle_id (&priv->autosave_id, g_source_remove);
++  g_clear_handle_id (&priv->window_change_save_id, g_source_remove);
+ 
+   priv->forgotten = TRUE;
+ }
+@@ -1872,3 +1884,63 @@
+   GTK_DEBUG (SESSION, "Scheduling autosave");
+   priv->autosave_id = g_timeout_add_seconds (priv->autosave_interval, autosave_cb, application);
+ }
++
++static gboolean
++window_change_save_cb (gpointer data)
++{
++  GtkApplication *application = GTK_APPLICATION (data);
++  GtkApplicationPrivate *priv = gtk_application_get_instance_private (application);
++
++  priv->window_change_save_id = 0;
++
++  /* A window which is not realized yet has no session ID, so the state would
++   * leave out the one it is to be restored with. Its realization schedules
++   * the save again.
++   */
++  for (GList *l = priv->windows; l != NULL; l = l->next)
++    {
++      if (!gtk_widget_get_realized (GTK_WIDGET (l->data)))
++        {
++          GTK_DEBUG (SESSION, "Not saving after a window change, a window is not realized");
++          return G_SOURCE_REMOVE;
++        }
++    }
++
++  GTK_DEBUG (SESSION, "Saving after a window change");
++  gtk_application_save (application);
++
++  return G_SOURCE_REMOVE;
++}
++
++/* Saves the state a moment after a window was realized or removed, once for
++ * windows which change together. The state names each window by the session
++ * ID it is restored with, which a window receives when it is realized, and
++ * the autosave runs only every autosave-interval seconds and only while a
++ * window is active, so an application which ends without quitting, as on
++ * SIGTERM or in a crash, would otherwise restore a window opened shortly
++ * before without its place, or one closed shortly before.
++ */
++static void
++schedule_window_change_save (GtkApplication *application)
++{
++  GtkApplicationPrivate *priv = gtk_application_get_instance_private (application);
++
++  if (!priv->support_save)
++    return;
++
++  if (priv->forgotten)
++    return;
++
++  /* Saving before the state is restored would replace it */
++  if (!priv->restored)
++    return;
++
++  if (priv->impl == NULL)
++    return;
++
++  if (priv->window_change_save_id != 0)
++    return;
++
++  GTK_DEBUG (SESSION, "Scheduling a save after a window change");
++  priv->window_change_save_id = g_timeout_add_seconds (1, window_change_save_cb, application);
++}

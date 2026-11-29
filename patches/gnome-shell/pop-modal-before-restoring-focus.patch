@@ -1,0 +1,36 @@
+Description: Remove the record of a popped modal before restoring the key focus.
+ popModal() looked up the position of the modal's record, restored the key focus it saved, and only then removed the
+ record at that position. Restoring the key focus can push and pop other modals: the menu manager opens the menu whose
+ source receives the key focus while another menu is active, which pushes a modal for that menu and pops the one of the
+ other menu. The record at the saved position was then another one, so popModal() removed that one, and the record of
+ the popped modal stayed on the stack without its grab. Main.modalCount never reached 0 again, the next pop of the
+ removed record failed with "incorrect pop", and a later pop could leave the action mode of a menu, in which the
+ keybindings of the desktop, like Super, Alt+F2 and the switching of workspaces, did nothing until the session ended.
+ The record now leaves the stack before the key focus is restored.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-29
+---
+--- a/js/ui/main.js
++++ b/js/ui/main.js
+@@ -846,6 +846,10 @@
+     if (focusIndex === modalActorFocusStack.length - 1) {
+         if (record.prevFocus)
+             record.prevFocus.disconnect(record.prevFocusDestroyId);
++        // Restoring the key focus can push and pop other modals, as the
++        // menu manager does when the key focus moves to the source of
++        // another menu, so the record leaves the stack first.
++        modalActorFocusStack.splice(focusIndex, 1);
+         actionMode = record.actionMode;
+         global.stage.set_key_focus(record.prevFocus);
+     } else {
+@@ -873,8 +877,8 @@
+             modalActorFocusStack[i].prevFocusDestroyId = modalActorFocusStack[i - 1].prevFocusDestroyId;
+             modalActorFocusStack[i].actionMode = modalActorFocusStack[i - 1].actionMode;
+         }
++        modalActorFocusStack.splice(focusIndex, 1);
+     }
+-    modalActorFocusStack.splice(focusIndex, 1);
+ 
+     if (modalCount > 0)
+         return;

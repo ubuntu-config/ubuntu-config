@@ -194,10 +194,12 @@ const MenuBarBox = GObject.registerClass({
 export class MenuBar extends Signals.EventEmitter {
     /**
      * @param {import('./source.js').MenuSources} sources - the menus of windows
+     * @param {import('./topBarFocus.js').TopBarFocus} topBarFocus - the keyboard in the top bar
      */
-    constructor(sources) {
+    constructor(sources, topBarFocus) {
         super();
         this._sources = sources;
+        this._topBarFocus = topBarFocus;
         this._tracker = Shell.WindowTracker.get_default();
         this._window = null;
         this._app = null;
@@ -237,6 +239,8 @@ export class MenuBar extends Signals.EventEmitter {
             this);
         // The grab of a selected title leaves the keyboard focus with the focused window, as the grabs of the menus do.
         global.display.set_grab_keeps_keyboard_focus(this._box, true);
+        // A title with the keyboard focus underlines the letters of the mnemonics, see _updateMnemonics().
+        global.stage.connectObject('notify::key-focus', () => this._updateMnemonics(), this._box);
         Main.panel._leftBox.insert_child_at_index(this._box, 0);
         this._place();
         Main.panel._leftBox.connectObject('child-added', () => this._place(), this);
@@ -245,6 +249,7 @@ export class MenuBar extends Signals.EventEmitter {
             if (this._app)
                 fillAppMenu(menu, this._app, this._window);
         }, null, event => this._onMenuEvent(this._appButton, event));
+        this._appButton.connect('key-press-event', (actor, event) => this._onTitleKeyPress(event));
         this._appButton.menu.connectObject('open-state-changed', (menu, open) => {
             if (open && this._focusOnOpen === this._appButton)
                 this._focusFirstItem(this._appButton);
@@ -257,6 +262,7 @@ export class MenuBar extends Signals.EventEmitter {
         this._overflowButton = new MenuButton('\u00bb', 'global-menu-title', menu => this._fillOverflow(menu), null,
             event => this._onMenuEvent(this._overflowButton, event));
         this._overflowButton.add_style_class_name('global-menu-overflow');
+        this._overflowButton.connect('key-press-event', (actor, event) => this._onTitleKeyPress(event));
         this._overflowButton.menu.connectObject('open-state-changed',
             (menu, open) => this._onOverflowOpenStateChanged(open), this);
         this._box.add_child(this._overflowButton.container);
@@ -398,6 +404,8 @@ export class MenuBar extends Signals.EventEmitter {
                 submenu.setSubmenuShown(false);
                 submenu.grab_key_focus();
                 this._engaged = true;
+            } else if (this._topBarFocus.active) {
+                this._closeToTopBar(button);
             } else if (this._engaged) {
                 this._selectTitle(button);
             } else {
@@ -413,7 +421,10 @@ export class MenuBar extends Signals.EventEmitter {
         if ((key === Clutter.KEY_space || key === Clutter.KEY_Return) && !hasModifiers(event)) {
             const focus = global.stage.get_key_focus();
             if (!focus || focus === button.menu.actor || !button.menu.actor.contains(focus)) {
-                this._selectTitle(button);
+                if (this._topBarFocus.active)
+                    this._closeToTopBar(button);
+                else
+                    this._selectTitle(button);
                 return Clutter.EVENT_STOP;
             }
         }
@@ -461,20 +472,37 @@ export class MenuBar extends Signals.EventEmitter {
         this._updateMnemonics();
     }
 
-    // Ends the selection of a title, and the keyboard returns to the focused window, or while the top bar has the
-    // keyboard, see TopBarFocus, to the title in the top bar.
+    // Closes the open menu of a title while the top bar has the keyboard, see TopBarFocus, and the title keeps the
+    // keyboard focus there, as it does after _selectTitle() otherwise. The arrow keys move on along the top bar then.
+    _closeToTopBar(button) {
+        button.menu.close();
+        if ([this._appButton, ...this._buttons, this._overflowButton].includes(button) && button.reactive)
+            this._topBarFocus.focus(button);
+    }
+
+    // Ends the selection of a title, and the keyboard returns to the focused window.
     _leaveTitle() {
         if (!this._titleGrab)
             return;
         const grab = this._titleGrab;
-        const selected = this._selectedTitle();
         this._titleGrab = null;
         global.stage.disconnectObject(this);
         Main.popModal(grab);
         this._box.reactive = false;
-        if (selected?.reactive && global.stage.get_grab_actor() === Main.panel)
-            selected.grab_key_focus();
         this._queueMnemonicsReset();
+    }
+
+    // While the top bar has the keyboard, see TopBarFocus, the letter of a mnemonic, which a title with the keyboard
+    // focus underlines, opens that menu, as in the selection of a title, see _onTitleEvent().
+    _onTitleKeyPress(event) {
+        if (!this._topBarFocus.active || this._titleGrab || hasModifiers(event))
+            return Clutter.EVENT_PROPAGATE;
+        const letter = typedLetter(event);
+        const index = letter ? this._titles.findIndex(title => title.mnemonic === letter) : -1;
+        if (index < 0)
+            return Clutter.EVENT_PROPAGATE;
+        this.openMenu(index);
+        return Clutter.EVENT_STOP;
     }
 
     // The selection of a title ends when the keyboard focus leaves the menu bar while no menu is open, as when the
@@ -564,8 +592,10 @@ export class MenuBar extends Signals.EventEmitter {
     }
 
     _updateMnemonics() {
+        const titleFocused = [this._appButton, ...this._buttons, this._overflowButton]
+            .includes(global.stage.get_key_focus());
         const shown = this._active &&
-            (this._altHeld || (this._keyboardUsed && (this.isMenuOpen() || !!this._titleGrab)));
+            (this._altHeld || titleFocused || (this._keyboardUsed && (this.isMenuOpen() || !!this._titleGrab)));
         if (shown === this._mnemonicsShown)
             return;
         this._mnemonicsShown = shown;
@@ -576,7 +606,7 @@ export class MenuBar extends Signals.EventEmitter {
     }
 
     // Moving from one menu to the next closes one and opens the other, so the letters are hidden only once no menu
-    // stays open and no title is selected.
+    // stays open and no title is selected or has the keyboard focus.
     _queueMnemonicsReset() {
         if (this._mnemonicsResetId)
             return;
@@ -839,6 +869,7 @@ export class MenuBar extends Signals.EventEmitter {
         setMnemonicShown(button.label, this._mnemonicsShown);
         button.menu.connectObject('open-state-changed',
             (menu, open) => this._onOpenStateChanged(this._buttons.indexOf(button), open), this);
+        button.connect('key-press-event', (actor, event) => this._onTitleKeyPress(event));
         this._box.insert_child_below(button.container, this._overflowButton.container);
         return button;
     }

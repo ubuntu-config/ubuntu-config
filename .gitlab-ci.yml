@@ -369,6 +369,7 @@ test_session:
           - dock-quit-firefox
           - dock-quit-isolated
           - ptyxis-quit
+          - ptyxis-quick-end
           - shutdown
           - lock-screen
           - workspace-attention
@@ -379,6 +380,7 @@ test_session:
           - restart-bus
           - portal-after-logout
           - switcher-quick-release
+          - modal-reentrant-pop
       - TEST:
           - looking-glass-focus
           - fixed-size-window-centered
@@ -419,6 +421,7 @@ test_global_menu:
           - global-menu-gtk4
           - global-menu-date-menu
           - global-menu-top-bar
+          - global-menu-activities
           - global-menu-lock
           - global-menu-overflow
         SESSION_TEST_APPS: gtk

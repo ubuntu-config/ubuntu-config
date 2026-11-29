@@ -129,3 +129,27 @@ ctrl-alt-tab-forget-closed-switcher.patch
     Text Editor has the focus. The first press gives the keyboard to the top bar, and the second gives
     the focus back to Text Editor, which fails without the patch. After a version bump, check that
     popup() still connects to the destruction before show().
+
+pop-modal-before-restoring-focus.patch
+    Keeps GNOME Shell's stack of modals right when popping a modal pushes and pops other modals.
+    Main.popModal() in js/ui/main.js looked up the position of the modal's record, restored the key
+    focus the record saved, and only then removed the record at that position. Restoring the key focus
+    can push and pop other modals: while a menu of the top bar is active, the menu manager opens the
+    menu whose source receives the key focus, which pushes a modal for it and pops the one of the other
+    menu. The record at the saved position was then another one, and popModal() removed that one, so
+    the record of the popped modal stayed without its grab, and the next pop of the other modal failed
+    with "incorrect pop". Main.modalCount never reached 0 again, which is when GNOME Shell sets the
+    action mode of the desktop, so a later pop could leave the action mode of a menu, in which Super,
+    Alt+F2, the switcher of Ctrl+Alt+Tab and the switching of workspaces did nothing until the session
+    ended. Typing into the overview did not search either, as the overview ignores the keys while
+    another modal is pushed. The global menu set this off when the overview, opened from the Activities
+    button, closed and gave the key focus back to a title of the global menu. The record now leaves the
+    stack before the key focus is restored. GNOME Shell's main branch has the same code, and the change
+    is not proposed upstream. Drop the patch once Ubuntu ships a GNOME Shell whose popModal() removes
+    the record before restoring the key focus.
+
+    The session test modal-reentrant-pop pushes modals for two actors, pops the second one while moving
+    the key focus back pushes a modal for a third actor and pops the first one, and checks that both
+    pops succeed and no modal is left, which fails without the patch. global-menu-activities replays
+    the keys with the global menu which left a modal behind, and checks that none stays. After a
+    version bump, check that popModal() still restores the key focus only after removing the record.

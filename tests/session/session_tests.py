@@ -414,6 +414,101 @@ def ptyxis(session, checks, out_dir):
 
 
 @test
+def ptyxis_quick_end(session, checks, out_dir):
+    """Ptyxis keeps a window and a directory changed shortly before it ends. Logging out less than 3 seconds after a new
+    window opened and a cd in it, before Ptyxis's queued save, brings both back, as Ptyxis writes the session when it
+    shuts down (patches/ptyxis/save-session-at-shutdown.patch). After SIGTERM, which Ptyxis does not handle, a window
+    opened 5 seconds before returns to its workspace, position and size, as GTK saves the name mutter places a window
+    by a second after the window is realized, instead of every 15 seconds only (patches/gtk4/
+    application-save-on-window-change.patch)."""
+    home = pathlib.Path.home()
+    (home / "one").mkdir()
+    (home / "two").mkdir()
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
+    second_geometry = (100, 120, 1000, 600)
+    third_geometry = (300, 200, 900, 500)
+
+    def directory_of(window):
+        session.call("activateWindow", window["id"])
+        time.sleep(1)
+        session.type_text("pwd\n")
+        return copy_terminal_text(session, window)
+
+    session.login()
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", PTYXIS)
+    first = shown_window(session, PTYXIS, lambda w: True)
+    if not first:
+        checks.check("Ptyxis opened a window", False)
+        return {}
+    time.sleep(1)
+    session.type_text("cd one\n")
+    time.sleep(5)
+
+    session.call("activateWorkspace", 4)
+    session.call("clickDockIcon", PTYXIS)
+    second = shown_window(session, PTYXIS, lambda w: w["id"] != first["id"])
+    checks.check("a launch on another workspace opened a second window", bool(second), str(session.windows(PTYXIS)))
+    if not second:
+        return {}
+    time.sleep(1)
+    session.type_text("cd two\n")
+    session.call("moveResizeWindow", second["id"], *second_geometry)
+    time.sleep(1)
+    session.logout()
+
+    session.login()
+    session.call("activateWorkspace", 10)
+    session.call("clickDockIcon", PTYXIS)
+    shown_window(session, PTYXIS, lambda w: w["workspace"] == 10, 30)
+    time.sleep(3)
+    after_logout = session.windows(PTYXIS)
+    restored = find(after_logout, lambda w: w["workspace"] == 4)
+    checks.check("the window opened right before logging out returns to its workspace", bool(restored),
+                 str([window_summary(w) for w in after_logout]))
+    if restored:
+        placed = (restored["x"], restored["y"], restored["width"], restored["height"])
+        checks.check("the window opened right before logging out returns to its position and size",
+                     placed == second_geometry, f"{placed}, was {second_geometry}")
+        text = directory_of(restored)
+        checks.check("the shell of that window starts in the directory changed to right before logging out",
+                     f"{home}/two\n" in text, repr(text[-200:]))
+
+    session.call("activateWorkspace", 7)
+    session.call("clickDockIcon", PTYXIS)
+    third = shown_window(session, PTYXIS, lambda w: w["workspace"] == 7, 30)
+    checks.check("a launch on a third workspace opened a window", bool(third), str(session.windows(PTYXIS)))
+    if not third:
+        session.logout()
+        return {"after_logout": after_logout}
+    time.sleep(1)
+    session.call("moveResizeWindow", third["id"], *third_geometry)
+    # Past the 3 seconds after which Ptyxis saves its session and mutter its windows, and the second after which GTK
+    # saves a new window, but well before GTK's autosave every 15 seconds would have to save it.
+    time.sleep(5)
+    for pid in processes_of("ptyxis"):
+        os.kill(pid, 15)
+    checks.check("Ptyxis ended on SIGTERM", wait_for(lambda: not processes_of("ptyxis"), 15))
+    # GNOME Shell lists the windows of the ended process for a moment, and a click on the dock icon would activate one.
+    wait_for(lambda: not session.windows(PTYXIS), 15)
+
+    session.call("activateWorkspace", 10)
+    session.call("clickDockIcon", PTYXIS)
+    shown_window(session, PTYXIS, lambda w: w["workspace"] == 10, 30)
+    time.sleep(3)
+    after_sigterm = session.windows(PTYXIS)
+    returned = find(after_sigterm, lambda w: w["workspace"] == 7)
+    checks.check("the window opened 5 seconds before SIGTERM returns to its workspace", bool(returned),
+                 str([window_summary(w) for w in after_sigterm]))
+    if returned:
+        placed = (returned["x"], returned["y"], returned["width"], returned["height"])
+        checks.check("the window opened 5 seconds before SIGTERM returns to its position and size",
+                     placed == third_geometry, f"{placed}, was {third_geometry}")
+    session.logout()
+    return {"after_logout": after_logout, "after_sigterm": after_sigterm}
+
+
+@test
 def ptyxis_quit(session, checks, out_dir):
     """Ctrl+Q, which configure-ptyxis.sh binds to the quit action of patches/ptyxis/quit-action.patch, asks first while
     a program runs in a tab of another window, and cancelling changes nothing. Confirmed, Ptyxis quits, the program ends
@@ -1403,6 +1498,56 @@ def restart_bus(session, checks, out_dir):
     return {}
 
 
+# Pushes modals for actors a and b, with the key focus on actor x before b, and pops b, which gives the key focus back to
+# x. Moving the key focus to x pushes a modal for actor c and pops the one of a, as GNOME Shell's menu manager does when
+# the key focus moves to the source of another menu while a menu is open. Then pops c, and returns what each pop threw,
+# GNOME Shell's count of modals after each pop, and whether the action mode is the one of the desktop again.
+REENTRANT_POP = """(() => {
+  const {Shell, St} = imports.gi;
+  const [a, b, c, x] = [0, 1, 2, 3].map(() => new St.Widget({reactive: true, can_focus: true}));
+  [a, b, c, x].forEach(actor => Main.uiGroup.add_child(actor));
+  const result = {before: Main.modalCount};
+  const grabA = Main.pushModal(a, {actionMode: Shell.ActionMode.POPUP});
+  global.stage.set_key_focus(x);
+  const grabB = Main.pushModal(b, {actionMode: Shell.ActionMode.POPUP});
+  let grabC = null;
+  const id = global.stage.connect('notify::key-focus', () => {
+    if (global.stage.key_focus !== x || grabC)
+      return;
+    grabC = Main.pushModal(c, {actionMode: Shell.ActionMode.POPUP});
+    Main.popModal(grabA);
+  });
+  try { Main.popModal(grabB); } catch (e) { result.popB = String(e); }
+  global.stage.disconnect(id);
+  result.afterB = Main.modalCount;
+  try { Main.popModal(grabC); } catch (e) { result.popC = String(e); }
+  result.afterC = Main.modalCount;
+  result.normal = Main.actionMode === Shell.ActionMode.NORMAL;
+  // Destroying an actor pops a modal still pushed for it.
+  [a, b, c, x].forEach(actor => actor.destroy());
+  result.afterDestroy = Main.modalCount;
+  return result;
+})()"""
+
+
+@test
+def modal_reentrant_pop(session, checks, out_dir):
+    """Popping a modal whose restored key focus pushes and pops other modals leaves GNOME Shell's stack of modals right,
+    which needs patches/gnome-shell/pop-modal-before-restoring-focus.patch: Main.popModal() removed the record of the
+    popped modal only after restoring the key focus, by its position from before, which another modal had then. The
+    record of the popped modal stayed without its grab, the next pop failed with "incorrect pop", and the action mode of a
+    menu could stay, in which the keybindings of the desktop did nothing."""
+    session.login()
+    result = session.eval(REENTRANT_POP)
+    checks.check("no modal is pushed before", result["before"] == 0, str(result))
+    checks.check("popping the modal whose restored key focus pushes and pops other modals succeeds, and one modal stays",
+                 "popB" not in result and result["afterB"] == 1, str(result))
+    checks.check("popping the modal pushed meanwhile succeeds, and no modal stays, with the action mode of the desktop",
+                 "popC" not in result and result["afterC"] == 0 and result["normal"], str(result))
+    session.logout()
+    return result
+
+
 @test
 def switcher_quick_release(session, checks, out_dir):
     """Ctrl+Esc, to which configure-gnome-keys.sh binds the switcher of Ctrl+Alt+Tab, keeps working after a press whose
@@ -2071,10 +2216,11 @@ def menu_app(session, checks, out_dir, toolkit):
     checks.check(f"{toolkit}: the window never lost its active state or its keyboard focus", not lost, str(events))
 
     # The window loses its keyboard focus from here on, while menus of GNOME Shell are open. Left in the menu of the
-    # application's name moves onto the Activities button, whose empty menu GNOME Shell opens instead, and Right moves
-    # back, which opens the menu of the name again from the keyboard, so it underlines the letters of the mnemonics at
-    # once. The same holds for Right in View, the last menu, and Left back. A tap of Alt opens the menu of the title
-    # under the pointer, so the pointer moves away first.
+    # application's name moves onto the Activities button, which closes the menu and leaves the keyboard in the top bar
+    # there, see TopBarFocus, and Right moves back to the name, which underlines the letters of the mnemonics, as the
+    # keyboard focus is on a title. Right in View, the last menu, opens the next menu of the top bar, and Left opens View
+    # again from the keyboard, so it underlines the letters at once. A tap of Alt opens the menu of the title under the
+    # pointer, so the pointer moves away first.
     app = menu_state(session)["titles"][0]
     session.call("movePointerAway")
     session.press("Alt_L")
@@ -2082,9 +2228,10 @@ def menu_app(session, checks, out_dir, toolkit):
     session.press("Left")
     left = wait_menu(session, lambda s: s["open"] is None)
     session.press("Right")
-    state = wait_menu(session, lambda s: s["open"] == app and s["underlinedTitles"] == titles, 3)
-    checks.check(f"{toolkit}: Left from the menu of the application's name and Right back open it again with the letters of "
-                 "the mnemonics underlined", left["open"] is None and state["open"] == app and state["underlinedTitles"] == titles,
+    state = wait_menu(session, lambda s: s["selected"] == app and s["underlinedTitles"] == titles, 3)
+    checks.check(f"{toolkit}: Left from the menu of the application's name closes it, and Right back moves the keyboard "
+                 "focus to the name, with the letters of the mnemonics underlined", left["open"] is None and
+                 state["open"] is None and state["selected"] == app and state["underlinedTitles"] == titles,
                  str([left, state]))
     close_menus(session)
     session.press("v", "Alt_L")
@@ -2241,7 +2388,9 @@ def global_menu_date_menu(session, checks, out_dir):
 
 
 # Where the keyboard is: the title of the focused window, whether the keyboard focus is in the top bar, and its
-# accessible name there, and whether the top bar holds the grab of TopBarFocus of the global menu.
+# accessible name there, whether the top bar holds the grab of TopBarFocus of the global menu, GNOME Shell's count of
+# modals, whether its action mode is the one of the desktop, in which its keybindings work, and whether the overview is
+# shown.
 TOP_BAR_KEYBOARD = """(() => {
   const focus = global.stage.get_key_focus();
   return {
@@ -2249,8 +2398,22 @@ TOP_BAR_KEYBOARD = """(() => {
     inTopBar: !!focus && Main.panel.contains(focus),
     focus: focus ? (focus.accessible_name || focus.label?.text || focus.constructor.name) : null,
     grab: global.stage.get_grab_actor() === Main.panel,
+    modals: Main.modalCount,
+    normal: Main.actionMode === imports.gi.Shell.ActionMode.NORMAL,
+    overview: Main.overview.visible,
   };
 })()"""
+
+
+def press_switcher(session):
+    """Presses Ctrl+Esc, which configure-gnome-keys.sh binds to the switcher of Ctrl+Alt+Tab. The switcher preselects its
+    second entry, the top bar, while the first is the focused window, and chooses it when Ctrl is released. Ctrl stays
+    held until the switcher is open, as a person holds it, see switcher_quick_release()."""
+    session.call("setKey", "Control_L", True)
+    time.sleep(0.2)
+    session.press("Escape")
+    time.sleep(1)
+    session.call("setKey", "Control_L", False)
 
 
 @test
@@ -2286,15 +2449,9 @@ def global_menu_top_bar(session, checks, out_dir):
     def wait_keyboard(predicate, timeout=5):
         return wait_for(lambda: (lambda state: state if predicate(state) else None)(keyboard()), timeout) or keyboard()
 
-    # The switcher preselects its second entry, the top bar, as the first is the focused window, and chooses it when
-    # Ctrl is released. Ctrl stays held until the switcher is open, as a person holds it, see switcher_quick_release().
     def enter_top_bar():
         before = keyboard()
-        session.call("setKey", "Control_L", True)
-        time.sleep(0.2)
-        session.press("Escape")
-        time.sleep(1)
-        session.call("setKey", "Control_L", False)
+        press_switcher(session)
         state = wait_keyboard(lambda k: k["inTopBar"] and k["grab"])
         checks.check("Ctrl+Esc and Top Bar give the keyboard to the top bar", state["inTopBar"] and state["grab"],
                      str([before, state]))
@@ -2316,8 +2473,8 @@ def global_menu_top_bar(session, checks, out_dir):
 
     press("Right", "Right")
     state = menu_state(session)
-    checks.check("Right twice moves along the top bar to File", state["selected"] == "File" and state["open"] is None,
-                 str(state))
+    checks.check("Right twice moves along the top bar to File, and the titles underline the letters of their mnemonics",
+                 state["selected"] == "File" and state["open"] is None and state["underlinedTitles"] == titles, str(state))
     focus_closed = len(events("focus"))
     press("Return")
     state = wait_menu(session, lambda s: s["open"] == "File")
@@ -2347,6 +2504,28 @@ def global_menu_top_bar(session, checks, out_dir):
     checks.check("Escape gives the keyboard back to the window", not state["inTopBar"] and not state["grab"] and
                  state["window"] == title and wait_for(lambda: events("focus")[focus_left:][-1:] == [True], 5),
                  str([state, events("focus")[focus_left:]]))
+
+    # The letter of a mnemonic on a title opens that menu with the keyboard focus on its first item, and Escape closes
+    # it back to its title in the top bar, from where Right moves on past the global menu.
+    enter_top_bar()
+    press("Right")
+    press("e")
+    state = wait_menu(session, lambda s: s["open"] == "Edit" and s["focus"] == "Copy")
+    checks.check("E on a title opens Edit with the keyboard focus on its first item", state["open"] == "Edit" and
+                 state["focus"] == "Copy", str(state))
+    press("Escape")
+    state, top_bar = wait_menu(session, lambda s: s["open"] is None), keyboard()
+    checks.check("Escape closes Edit back to its title in the top bar", state["open"] is None and
+                 state["selected"] == "Edit" and top_bar["inTopBar"] and top_bar["grab"], str([state, top_bar]))
+    for _ in range(4):
+        press("Right")
+        top_bar = keyboard()
+        if top_bar["focus"] not in [app, *titles]:
+            break
+    checks.check("Right moves on from Edit past the global menu", top_bar["inTopBar"] and
+                 top_bar["focus"] not in [app, *titles], str(top_bar))
+    press("Escape")
+    wait_keyboard(lambda k: not k["grab"])
 
     clicks = len(events("click"))
     enter_top_bar()
@@ -2378,6 +2557,115 @@ def global_menu_top_bar(session, checks, out_dir):
                  not top_bar["inTopBar"] and not top_bar["grab"] and
                  wait_for(lambda: events("activate")[activated:] == ["_New"], 5),
                  str([top_bar, events("activate")[activated:]]))
+    state = keyboard()
+    checks.check("no modal of GNOME Shell stays, and its keybindings work", state["modals"] == 0 and state["normal"],
+                 str(state))
+    session.logout()
+    return {"events": read_events(log)}
+
+
+@test
+def global_menu_activities(session, checks, out_dir):
+    """The arrow keys from an open menu of the top bar onto the Activities button close the menu and leave the keyboard
+    in the top bar on that button, see TopBarFocus of the global menu, where Space opens the overview, and Escape closes
+    it. GNOME Shell's menu manager opens the empty menu of the button instead, which holds a grab with nothing shown, in
+    which Escape does not close the overview and a click anywhere opens the overview. A click into the window with the
+    keyboard on the button gives the keyboard back to the window and opens no overview, and so does the pointer moved
+    from an open menu onto the button. The keys of sequence D, which once left GNOME Shell's modal of the overview
+    without its grab, as Main.popModal() was not safe against reentry, leave no modal behind, with
+    patches/gnome-shell/pop-modal-before-restoring-focus.patch. The window is the GTK 4 window of apps/menuapp.py."""
+    install_global_menu(session)
+    session.gsettings("org.gnome.desktop.wm.keybindings", "switch-panels", "['<Primary>Escape']")
+    log = out_dir / "menuapp-gtk4.log"
+    since = time.time()
+    session.login()
+    session.call("spawnCommandLine", f"python3 {APPS_DIR}/menuapp.py gtk4 {log}")
+    title = "menu-test-gtk4"
+    window = shown_window(session, None, lambda w: w["title"] == title, 30)
+    checks.check("the window opened", bool(window), str(window_summary(window)))
+    if not window:
+        return {}
+    check_menu_titles(session, checks, "gtk4", ["File", "Edit", "View"])
+    app = menu_state(session)["titles"][0]
+    session.call("movePointerAway")
+
+    def keyboard():
+        return session.eval(TOP_BAR_KEYBOARD)
+
+    def wait_keyboard(predicate, timeout=5):
+        return wait_for(lambda: (lambda state: state if predicate(state) else None)(keyboard()), timeout) or keyboard()
+
+    def press(*keys, wait=0.6):
+        for key in keys:
+            session.press(key)
+            time.sleep(wait)
+
+    def clicks():
+        return [e for e in read_events(log) if e["event"] == "click"]
+
+    def settled(label):
+        state = wait_keyboard(lambda k: k["modals"] == 0 and k["normal"] and not k["overview"])
+        checks.check(f"{label}: no modal of GNOME Shell stays, and its keybindings work",
+                     state["modals"] == 0 and state["normal"] and not state["overview"], str(state))
+
+    session.press("Alt_L")
+    wait_menu(session, lambda s: s["open"] == app)
+    press("Left")
+    state, top_bar = menu_state(session), wait_keyboard(lambda k: k["focus"] == "Activities" and k["grab"])
+    checks.check("Left from the menu of the application's name onto the Activities button closes the menu, and the top "
+                 "bar keeps the keyboard on the button", state["open"] is None and top_bar["focus"] == "Activities" and
+                 top_bar["grab"] and top_bar["modals"] == 1 and top_bar["normal"], str([state["open"], top_bar]))
+    press("space", wait=1.5)
+    top_bar = wait_keyboard(lambda k: k["overview"])
+    checks.check("Space opens the overview", top_bar["overview"] and not top_bar["grab"], str(top_bar))
+    press("Escape", wait=1.5)
+    top_bar = wait_keyboard(lambda k: not k["overview"])
+    checks.check("Escape closes the overview", not top_bar["overview"], str(top_bar))
+    settled("after the overview")
+
+    session.call("activateWindow", window["id"])
+    session.press("Alt_L")
+    wait_menu(session, lambda s: s["open"] == app)
+    press("Left")
+    wait_keyboard(lambda k: k["focus"] == "Activities" and k["grab"])
+    before = len(clicks())
+    session.call("clickWindow", window["id"])
+    time.sleep(1.5)
+    top_bar = keyboard()
+    checks.check("a click into the window with the keyboard on the Activities button gives the keyboard back to the "
+                 "window, opens no overview and does not reach the window", not top_bar["grab"] and
+                 not top_bar["overview"] and top_bar["window"] == title and len(clicks()) == before, str(top_bar))
+    settled("after the click")
+
+    session.call("clickGlobalMenu", "File")
+    wait_menu(session, lambda s: s["open"] == "File")
+    session.call("hoverTopBar", "activities")
+    state = wait_menu(session, lambda s: s["open"] is None)
+    top_bar = keyboard()
+    checks.check("the pointer moved from File onto the Activities button closes File, and the top bar does not keep the "
+                 "keyboard", state["open"] is None and not top_bar["grab"] and top_bar["modals"] == 0, str(top_bar))
+    before = len(clicks())
+    session.call("clickWindow", window["id"])
+    time.sleep(1.5)
+    top_bar = keyboard()
+    checks.check("a click into the window then opens no overview and reaches the window", not top_bar["overview"] and
+                 len(clicks()) > before, str(top_bar))
+    settled("after the pointer")
+
+    # Sequence D: Ctrl+Esc, the menu of the application's name, Left onto the Activities button, Right back, Left again,
+    # Space, Super and a click into the window.
+    session.call("activateWindow", window["id"])
+    press_switcher(session)
+    wait_keyboard(lambda k: k["grab"])
+    press("Right", "Return", "Left", "Right", "Left")
+    press("space", wait=1.5)
+    press("Super_L", wait=1.5)
+    session.call("clickWindow", window["id"])
+    time.sleep(1.5)
+    session.eval("Main.overview.hide(); true")
+    settled("after sequence D")
+    pops = [line for line in session.journal(since) if "incorrect pop" in line]
+    checks.check("GNOME Shell reports no incorrect pop of a modal", not pops, str(pops))
     session.logout()
     return {"events": read_events(log)}
 

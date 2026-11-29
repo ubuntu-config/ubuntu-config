@@ -50,6 +50,17 @@ application-store-unchanged-state.patch
     not write a state equal to what it holds. GTK main writes the same way, which makes this a candidate for an
     upstream merge request.
 
+application-save-on-window-change.patch
+    GTK saved the state of an application only every 15 seconds while one of its windows had the keyboard focus,
+    and when the application quit. The state names each window by the session ID mutter places it by, which GTK
+    gives a window when it is realized, so after an end without quitting, on SIGTERM, in a crash, or at a reboot
+    started from a terminal, which stops every application with SIGTERM, a window opened less than 15 seconds before
+    returned without its place, on the current workspace, and the state still held a window closed shortly before.
+    GTK now also saves the state one second after a window was realized or removed. It skips that save while a
+    window is not realized yet, as a restored window which the application shows later, since the state would then
+    leave out the session ID that window is restored with, and the realization of the window schedules the save
+    again.
+
 listitemmanager-unmatched-header.patch
     Upstream's commit fd669bc805 from GTK 4.25.1, with its test rebased onto 4.22. It is unrelated to session
     management. When GTK adds items to a list with sections right after a section's header which an earlier change

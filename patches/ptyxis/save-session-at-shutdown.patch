@@ -1,0 +1,88 @@
+Description: Write the session when Ptyxis shuts down, also a save which is queued or in progress.
+ save-session-on-change.patch saves the session 3 seconds after a change, and Ptyxis writes the session and the
+ screens of restore-screens.patch with GIO in a thread of its own. When GTK quits Ptyxis at the end of the desktop
+ session, a queued save never ran, so the windows, tabs and directories of the last 3 seconds before a logout were
+ missing at the next start. g_application_quit(), which the end of the desktop session and the quit action of
+ quit-action.patch call, ends the main loop regardless of the hold of a write in progress, so such a write could
+ also be left unfinished. Ptyxis now runs a queued save when it shuts down, while its windows still exist, and
+ waits until the writes in progress finished, including those they start for a newer state, at most 5 seconds.
+ SIGTERM, which Ptyxis does not handle, still ends it without saving.
+Author: Mitar
+Forwarded: not-needed
+Last-Update: 2026-11-29
+--- a/src/ptyxis-application.c
++++ b/src/ptyxis-application.c
+@@ -46,6 +46,9 @@
+  */
+ #define SAVE_SESSION_DELAY_SECONDS 3
+ 
++/* How long Ptyxis waits at most for the session to be written when it ends */
++#define FLUSH_SESSION_TIMEOUT_USEC (5 * G_USEC_PER_SEC)
++
+ struct _PtyxisApplication
+ {
+   AdwApplication       parent_instance;
+@@ -1416,6 +1419,8 @@
+     }
+ }
+ 
++static void ptyxis_application_shutdown (GApplication *application);
++
+ static void
+ ptyxis_application_class_init (PtyxisApplicationClass *klass)
+ {
+@@ -1430,6 +1435,7 @@
+   app_class->command_line = ptyxis_application_command_line;
+   app_class->open = ptyxis_application_open;
+   app_class->after_emit = ptyxis_application_after_emit;
++  app_class->shutdown = ptyxis_application_shutdown;
+ 
+   properties[PROP_CONTAINERS] =
+     g_param_spec_object ("containers", NULL, NULL,
+@@ -2775,6 +2781,46 @@
+                                                           self);
+ }
+ 
++/* Writes the session before Ptyxis ends, also when it ends without closing
++ * its windows, as when GTK quits it at the end of the desktop session.
++ */
++static void
++ptyxis_application_shutdown (GApplication *application)
++{
++  PtyxisApplication *self = (PtyxisApplication *)application;
++  gint64 deadline;
++
++  g_assert (PTYXIS_IS_APPLICATION (self));
++
++  /* A queued save would run only after Ptyxis ended, so it runs now, while
++   * the windows still exist.
++   */
++  if (self->save_session_source != 0)
++    {
++      g_clear_handle_id (&self->save_session_source, g_source_remove);
++
++      if (may_replace_saved_session (self) && has_session_window (self))
++        ptyxis_application_save_session (self);
++    }
++
++  /* GIO writes the session and the screens in a thread of its own, and
++   * g_application_quit() ignores the hold of a write in progress, so the
++   * main context is iterated until the writes finished, including those which
++   * their callbacks start for a newer state. A write which does not finish,
++   * as on a file system which stopped responding, does not keep Ptyxis from
++   * ending.
++   */
++  deadline = g_get_monotonic_time () + FLUSH_SESSION_TIMEOUT_USEC;
++  while ((self->writing_session || self->writing_screens) &&
++         g_get_monotonic_time () < deadline)
++    {
++      if (!g_main_context_iteration (NULL, FALSE))
++        g_usleep (G_USEC_PER_SEC / 100);
++    }
++
++  G_APPLICATION_CLASS (ptyxis_application_parent_class)->shutdown (application);
++}
++
+ gboolean
+ ptyxis_application_get_overlay_scrollbars (PtyxisApplication *self)
+ {

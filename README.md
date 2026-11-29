@@ -238,15 +238,17 @@ their menus without underlined letters, so there Alt with a letter stays with th
 while one of these menus is open, and the keys of the menu go to the menu, while a shortcut of the window, a key with
 Ctrl or Super, Insert or Delete with Shift, or a function key, closes the menu and acts in the window. The Top Bar entry
 of Ctrl+Esc gives the keyboard to the top bar and leaves the window focused, so its menus stay shown, and the arrow keys
-move along the whole top bar. Escape, an item chosen in a menu, or a shortcut of the window gives the keyboard back to
-the window, and so does a click outside the top bar, which reaches nothing else, as a click outside an open menu only
-closes the menu. The Dash entry of Ctrl+Esc, which Ubuntu Dock adds, still leaves no window focused. While the middle
-of the top bar is empty, as it is with the clock moved to the right by Just Perfection, the menus have the whole width
-of the top bar up to the status icons, which keep their full width, and follow indicators which extensions add or
-remove. Otherwise they end before the middle. Menus which do not fit are submenus of a » button after the last menu
-which fits. A submenu opens inside its menu, also a submenu inside another submenu, such as a folder of Thunderbird's
-folder menus. A long item, such as a page with a long title in Firefox's History and Bookmarks menus, ends with an
-ellipsis where Firefox ends its own menu items, so that its menu fits on the monitor.
+move along the whole top bar. There the titles underline their letters, and a letter opens its menu, which Escape closes
+back to its title. The arrow keys from an open menu onto the Activities button close the menu and continue there.
+Escape, an item chosen in a menu, or a shortcut of the window gives the keyboard back to the window, and so does a click
+outside the top bar, which reaches nothing else, as a click outside an open menu only closes the menu. The Dash entry of
+Ctrl+Esc, which Ubuntu Dock adds, still leaves no window focused. While the middle of the top bar is empty, as it is
+with the clock moved to the right by Just Perfection, the menus have the whole width of the top bar up to the status
+icons, which keep their full width, and follow indicators which extensions add or remove. Otherwise they end before the
+middle. Menus which do not fit are submenus of a » button after the last menu which fits. A submenu opens inside its
+menu, also a submenu inside another submenu, such as a folder of Thunderbird's folder menus. A long item, such as a page
+with a long title in Firefox's History and Bookmarks menus, ends with an ellipsis where Firefox ends its own menu items,
+so that its menu fits on the monitor.
 
 GTK 3 and GTK 4 applications, Qt applications, Chromium, Firefox, Thunderbird, LibreOffice and Electron applications
 such as Signal, Slack, Claude Desktop and Visual Studio Code show their menus there. GTK applications show their menu

@@ -22,7 +22,9 @@ const NAVIGATION_KEYS = new Set([Clutter.KEY_Left, Clutter.KEY_Right, Clutter.KE
  * meanwhile, as while a menu of GNOME Shell is open, and has it again while one of its own menus is open, see MenuBar.
  *
  * The arrow keys and Tab move along the top bar, and Return, Space and Down open the menu of the item with the
- * keyboard focus. The keyboard returns to the focused window with Escape, an item chosen in a menu, a shortcut of the
+ * keyboard focus. The keyboard moves there also from an open menu onto the Activities button: GNOME Shell's empty menu
+ * of that button would otherwise hold a grab with nothing shown, in which a click anywhere toggles the overview. The
+ * keyboard returns to the focused window with Escape, an item chosen in a menu, a shortcut of the
  * window, which then reaches the window, a click outside the top bar, which reaches nothing else, as a click outside an
  * open menu only closes the menu, and when another window receives the focus, the overview opens, or the keyboard
  * focus moves out of the top bar, as to the dock with the switcher of Ctrl+Alt+Tab. While the screen is locked and in
@@ -41,12 +43,41 @@ export class TopBarFocus {
             return;
         }
         this._item.focusCallback = timestamp => this._focus(timestamp);
+        this._activities = Main.panel.statusArea.activities ?? null;
+        this._activitiesId = 0;
+        this._activities?.menu.connectObject('open-state-changed', (menu, open) => {
+            if (open)
+                this._onActivitiesOpened();
+        }, this);
     }
 
     destroy() {
         this._leave();
+        this._activities?.menu.disconnectObject(this);
+        if (this._activitiesId)
+            GLib.source_remove(this._activitiesId);
         if (this._item)
             delete this._item.focusCallback;
+    }
+
+    /**
+     * Whether the top bar has the keyboard.
+     *
+     * @type {boolean}
+     */
+    get active() {
+        return !!this._grab;
+    }
+
+    /**
+     * Gives the keyboard focus to an item of the top bar while the top bar has the keyboard, as when a menu closed back
+     * to its title, which does not choose an item, also when Space or Return closed it.
+     *
+     * @param {Clutter.Actor} actor - the item
+     */
+    focus(actor) {
+        actor.grab_key_focus();
+        this._activated = false;
     }
 
     /**
@@ -67,20 +98,46 @@ export class TopBarFocus {
             Main.panel.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
             return;
         }
-        if (!this._grab) {
-            this._grab = Main.pushModal(Main.panel, {actionMode: Shell.ActionMode.NORMAL});
-            Main.panel.connectObject('captured-event', (actor, event) => this._onEvent(event), this);
-            global.stage.connectObject('notify::key-focus', () => this._onKeyFocusChanged(), this);
-            global.display.connectObject('notify::focus-window', () => this._leave(), this);
-            Main.overview.connectObject('showing', () => this._leave(), this);
-        }
+        this._enter();
         Main.panel.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
         // Return can choose the entry in the switcher, which does not choose an item of the top bar.
         this._activated = false;
     }
 
+    _enter() {
+        if (this._grab)
+            return;
+        this._grab = Main.pushModal(Main.panel, {actionMode: Shell.ActionMode.NORMAL});
+        Main.panel.connectObject('captured-event', (actor, event) => this._onEvent(event), this);
+        global.stage.connectObject('notify::key-focus', () => this._onKeyFocusChanged(), this);
+        global.display.connectObject('notify::focus-window', () => this._leave(), this);
+        Main.overview.connectObject('showing', () => this._leave(), this);
+    }
+
+    // GNOME Shell's menu manager opens the empty menu of the Activities button when the keyboard or the pointer moves
+    // onto it from an open menu. The empty menu is closed once the menu manager is done, and after the keyboard the top
+    // bar keeps it on the Activities button.
+    _onActivitiesOpened() {
+        const keyboard = Clutter.get_current_event()?.type() === Clutter.EventType.KEY_PRESS;
+        if (this._activitiesId)
+            GLib.source_remove(this._activitiesId);
+        this._activitiesId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._activitiesId = 0;
+            if (!this._activities.menu.isOpen)
+                return GLib.SOURCE_REMOVE;
+            this._activities.menu.close();
+            if (keyboard && this._active && !Main.overview.visible) {
+                this._enter();
+                this.focus(this._activities);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     // Ends the grab, and the keyboard returns to the focused window. A keyboard focus which moved out of the top bar
-    // stays there, as Main.popModal() gives the keyboard focus back to the actor which had it before the grab.
+    // stays there, as Main.popModal() gives the keyboard focus back to the actor which had it before the grab. That
+    // actor is in the top bar when an empty menu of the Activities button had the keyboard focus there, which would
+    // keep the keyboard from the window.
     _leave() {
         if (this._checkId)
             GLib.source_remove(this._checkId);
@@ -95,8 +152,11 @@ export class TopBarFocus {
         Main.overview.disconnectObject(this);
         const focus = global.stage.get_key_focus();
         Main.popModal(grab);
+        const restored = global.stage.get_key_focus();
         if (focus && !Main.panel.contains(focus))
             global.stage.set_key_focus(focus);
+        else if (restored && Main.panel.contains(restored))
+            global.stage.set_key_focus(null);
     }
 
     // The events which the top bar receives while it has the keyboard and no menu is open.
@@ -131,9 +191,9 @@ export class TopBarFocus {
     }
 
     // The keyboard focus moves within the top bar with the arrow keys, into a menu which opens, and back to its item in
-    // the top bar when the menu closes. The changes are checked once they settle, as a menu closing to its title moves
-    // the keyboard focus through the closed menu, see MenuBar._leaveTitle(). A menu closed with a click or with an item
-    // chosen ends the grab, and with Escape it does not.
+    // the top bar when the menu closes. The changes are checked once they settle, as closing a menu moves the keyboard
+    // focus back to the actor which had it before the menu opened, and then a menu of the menu bar can move it to its
+    // title, see focus(). A menu closed with a click or with an item chosen ends the grab, and with Escape it does not.
     _onKeyFocusChanged() {
         const event = Clutter.get_current_event();
         const type = event?.type();

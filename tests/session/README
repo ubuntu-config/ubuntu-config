@@ -128,6 +128,13 @@ The tests:
                   again so, the entry of the windows, which gives the focus back to Text Editor. Without
                   patches/gnome-shell/ctrl-alt-tab-forget-closed-switcher.patch, GNOME Shell keeps the switcher closed
                   at the first press as its open one, and the second press does nothing.
+  modal-reentrant-pop
+                  Popping a modal whose restored key focus pushes and pops other modals, as GNOME Shell's menu
+                  manager does when the key focus moves to the source of another menu, leaves GNOME Shell's stack of
+                  modals right, and the next pop succeeds with no modal left, which needs
+                  patches/gnome-shell/pop-modal-before-restoring-focus.patch. Otherwise the record of the popped modal
+                  stays without its grab, and the action mode of a menu can stay, in which the keybindings of the
+                  desktop do nothing.
   looking-glass-focus
                   Creating Looking Glass, as Just Perfection does a second after it is enabled at every login, leaves
                   the keyboard with the focused GTK 4 window of apps/menuapp.py, which needs
@@ -201,10 +208,18 @@ and V-Shell has closed the dialog it opens meanwhile:
                   Ctrl+Esc and its Top Bar entry give the keyboard to the top bar and leave the GTK 4 window of
                   apps/menuapp.py focused, so that the global menu keeps showing its menus, which needs TopBarFocus of
                   the extension. The window loses its keyboard focus meanwhile and has it again while File is open. The
-                  arrow keys move along the top bar, also past the global menu, Return opens File and Escape closes it
-                  back to its title. Escape, New chosen in File and Ctrl+N give the keyboard back to the window, and
-                  Ctrl+N reaches it. A click into the window gives the keyboard back too, and only the next click
-                  reaches the window.
+                  arrow keys move along the top bar, also past the global menu, and its titles underline the letters
+                  of their mnemonics. Return opens File and Escape closes it back to its title, and E opens Edit, from
+                  which Escape and Right move on past the global menu. Escape, New chosen in File and Ctrl+N give the
+                  keyboard back to the window, and Ctrl+N reaches it. A click into the window gives the keyboard back
+                  too, and only the next click reaches the window. No modal of GNOME Shell stays.
+  global-menu-activities
+                  Left from the menu of the application's name onto the Activities button closes the menu and leaves
+                  the keyboard in the top bar on the button, where Space opens the overview and Escape closes it. A
+                  click into the window with the keyboard there opens no overview, and neither does one after the
+                  pointer moved from File onto the button. The keys of a sequence which once left a modal of GNOME
+                  Shell without its grab leave no modal behind, and GNOME Shell's keybindings keep working, which also
+                  needs patches/gnome-shell/pop-modal-before-restoring-focus.patch.
   global-menu-app-name
                   Ptyxis, which has no menus, has the menu of its name, which a tap of the left Alt opens, with New
                   Window, the items of the window and Quit, and Minimize there minimizes the window. With a second
@@ -288,9 +303,9 @@ serve their pages from a web server on localhost, and set Firefox as the default
 prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and Chromium
 from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
 SESSION_TEST_APPS names them: signal for global-menu-login, global-menu-signal and global-menu-reenable, gtk for
-looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar and global-menu-overflow, gtk and
-ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the .deb
-files built here, as Ubuntu has it only as a snap.
+looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar, global-menu-activities and
+global-menu-overflow, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which
+installs Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which
@@ -309,7 +324,7 @@ their debug symbols:
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
         lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
-        desktop-keyboard-monitors restart-bus portal-after-logout switcher-quick-release'
+        desktop-keyboard-monitors restart-bus portal-after-logout switcher-quick-release modal-reentrant-pop'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local
 repository. prepare-container.sh can run again on a prepared container, for example without DEBS_DIR to install a

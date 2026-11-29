@@ -10,3 +10,4 @@ restore-window-placement.patch
 restore-screens.patch
 launch-opens-new-window.patch
 quit-action.patch
+save-session-at-shutdown.patch
