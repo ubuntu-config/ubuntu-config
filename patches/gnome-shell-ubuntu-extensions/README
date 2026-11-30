@@ -143,9 +143,12 @@ ding-return-focus-to-desktop.patch
     The extension now remembers which window had the keyboard focus before each window received it. When a window closes
     while it has the keyboard focus, and a desktop window had the focus before it, the extension activates that desktop
     window instead of the topmost window. mutter moves the focus away from a closed window only after the extension's
-    handler of its destroy signal. Upstream Desktop Icons NG removed the activation with its port to GTK 4, and passes
-    an empty window handle to Sushi also in version 51.4.0. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG
-    which gives the keyboard focus back to the desktop when such a window closes.
+    handler of its destroy signal. Upstream Desktop Icons NG removed the activation with its port to GTK 4, but passes
+    an empty window handle to Sushi also in version 51.4.0, so that mutter, which focuses the parent of a closed window,
+    or else the most recently used window of the workspace and a desktop window only when no other window is left, gives
+    the focus to another window too. In the container of the session tests with gnome-sushi 50.0 and Desktop Icons NG
+    51.4.0, Space in the preview gave the focus to an open Text Editor window. Drop the patch once Ubuntu 26.04 ships a
+    Desktop Icons NG which gives the keyboard focus back to the desktop when such a window closes.
 
     The session test desktop-preview-and-focus opens a Text Editor window, gives the keyboard focus to the desktop,
     opens a file with Return on an icon, and checks that the desktop has the keyboard focus again once the window of the
