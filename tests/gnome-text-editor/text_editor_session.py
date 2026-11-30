@@ -134,6 +134,19 @@ def focused(log_path):
     return kinds[-1] if kinds else None
 
 
+def text_input_enabled(log_path):
+    """Whether GTK enabled text input since the keyboard focus last entered a window, which it does once a text view of
+    that window has the focus. Keys which arrive before that reach no text view."""
+    enabled = False
+    with open(log_path, errors="replace") as log:
+        for line in log:
+            if re.search(r"wl_keyboard#\d+\.(enter|leave)\(", line) or re.search(r"-> zwp_text_input_v3#\d+\.disable\(\)", line):
+                enabled = False
+            elif re.search(r"-> zwp_text_input_v3#\d+\.enable\(\)", line):
+                enabled = True
+    return enabled
+
+
 def last_window_focused(log_path):
     """Whether the window which received the keyboard focus last is the window created last."""
     xdg_surfaces, toplevels, created, last = {}, {}, [], None
@@ -484,6 +497,9 @@ def main():
     check(wait_until(lambda: focused(log7) == "new"), "run 7: the new window has the keyboard focus")
     press(keyboard, F4, ALT)
     check(wait_until(lambda: focused(log7) == "restored"), "run 7: closing the new window focused a restored window")
+    # The restored window receives the keyboard focus a few milliseconds before its text view does, and text typed in
+    # between was lost.
+    check(wait_until(lambda: text_input_enabled(log7)), "run 7: the text view of the restored window has the focus")
     type_text(keyboard, TYPED[2])
     check(wait_until(lambda: any(TYPED[2] in text for text in draft_texts().values())),
           "run 7: the session saved the text typed after the restore")

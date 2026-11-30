@@ -36,8 +36,8 @@ Text Editor session restore: run-text-editor-session.sh, text_editor_session.py 
     keeps as a draft. Once Text Editor autosaved both drafts and GTK saved the names of both windows, it is ended with
     SIGTERM, which it does not handle, so it closes no window and its session keeps both. The seventh run restores both
     windows under their names of the sixth run and opens a new window beside them. Alt+F4 closes the new window, which
-    has only an empty draft, so a restored window receives the keyboard focus, and a line typed into it is autosaved
-    to its draft. That draft holds the line of the sixth run only if the restored document has it. Quitting would ask
+    has only an empty draft, so a restored window receives the keyboard focus, and a line typed into it, once GTK
+    enabled text input for its text view, is autosaved to its draft. That draft holds the line of the sixth run only if the restored document has it. Quitting would ask
     whether to save the changes, so the seventh run ends with SIGTERM too.
 
     The test covers the protocol between GTK and mutter and the link between GTK's window state and Text Editor's
