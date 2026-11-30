@@ -385,6 +385,8 @@ test_session:
           - switcher-quick-release
           - switcher-desktops
           - modal-reentrant-pop
+          - workspace-switch-monitors
+          - workspace-switch-vertical
       - TEST:
           - looking-glass-focus
           - fixed-size-window-centered

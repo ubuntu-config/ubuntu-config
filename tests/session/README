@@ -154,6 +154,17 @@ The tests:
                   patches/gnome-shell/pop-modal-before-restoring-focus.patch. Otherwise the record of the popped modal
                   stays without its grab, and the action mode of a menu can stay, in which the keybindings of the
                   desktop do nothing.
+  workspace-switch-monitors
+                  With two monitors and animations turned off, switching workspaces with the workspace switcher and
+                  with a swipe finishes each switch on its workspace, and GNOME Shell logs no "has been already
+                  disposed" error, which needs patches/gnome-shell/workspace-switch-primary-last.patch. Otherwise the
+                  switch finishes and destroys the groups of its animation before the group of the second monitor is
+                  eased. With animations, the workspaces adjustment reaches the workspace at the end of each switch.
+  workspace-switch-vertical
+                  With the workspaces in one column, as V-Shell arranges them, GNOME Shell's workspaces adjustment,
+                  which the overview and the workspace indicator follow, is at the index of the active workspace after
+                  each animated switch, and GNOME Shell logs no NaN, which needs
+                  patches/gnome-shell/workspace-switch-vertical-adjustment.patch.
   looking-glass-focus
                   Creating Looking Glass, as Just Perfection does a second after it is enabled at every login, leaves
                   the keyboard with the focused GTK 4 window of apps/menuapp.py, which needs

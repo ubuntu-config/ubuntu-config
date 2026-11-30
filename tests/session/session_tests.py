@@ -1877,6 +1877,152 @@ def modal_reentrant_pop(session, checks, out_dir):
     return result
 
 
+# Counts the calls of animateSwitch() of GNOME Shell's workspace switch animation, which animates every switch of
+# workspaces made while the overview is hidden, so that a test can tell that its switches were animated, records for
+# each call whether the switch was still in progress when it returned, as with animations, and hides the overview.
+COUNT_ANIMATED_SWITCHES = """(() => {
+  const controller = Main.wm._workspaceAnimation;
+  controller.testAnimatedSwitches = 0;
+  controller.testInProgressAfterAnimate = [];
+  const animateSwitch = controller.animateSwitch;
+  controller.animateSwitch = function (...args) {
+    this.testAnimatedSwitches++;
+    const result = animateSwitch.apply(this, args);
+    this.testInProgressAfterAnimate.push(this._switchData !== null);
+    return result;
+  };
+  Main.overview.hide();
+  return true;
+})()"""
+
+# The state of the workspace switch animation: the active workspace, whether the last switch finished, the groups of the
+# animation left in the stage, the value of GNOME Shell's workspaces adjustment, which the overview and the workspace
+# indicator follow, the number of animated switches, and whether the last of them was in progress when animateSwitch()
+# returned.
+SWITCH_STATE = """(() => {
+  const controller = Main.wm._workspaceAnimation;
+  return {
+    active: global.workspace_manager.get_active_workspace_index(),
+    finished: controller._switchData === null,
+    groups: Main.uiGroup.get_children().filter(actor => actor.constructor.name.includes('MonitorGroup')).length,
+    adjustment: Main.overview._overview.controls._workspaceAdjustment.value,
+    animated: controller.testAnimatedSwitches,
+    inProgressAfterAnimate: controller.testInProgressAfterAnimate.at(-1) ?? null,
+  };
+})()"""
+
+# Swipes to the workspace of an index, as a swipe on the touchpad does, through the handlers of the swipe tracker of the
+# workspace switch animation: the swipe begins on the primary monitor and ends at the progress of the workspace.
+SWIPE_TO_WORKSPACE = """(index => {
+  const controller = Main.wm._workspaceAnimation;
+  const tracker = controller._swipeTracker;
+  controller._switchWorkspaceBegin(tracker, Main.layoutManager.primaryIndex);
+  const workspace = global.workspace_manager.get_workspace_by_index(index);
+  const progress = controller._switchData.baseMonitorGroup.getWorkspaceProgress(workspace);
+  controller._switchWorkspaceUpdate(tracker, progress);
+  controller._switchWorkspaceEnd(tracker, 250, progress);
+  return true;
+})(%d)"""
+
+
+def switch_workspace(session, index, swipe=False):
+    """Switches to the workspace of an index with the workspace switcher, or with a swipe, and returns the state of the
+    workspace switch animation once the workspace is active and the switch finished, or after 5 seconds."""
+    if swipe:
+        session.eval(SWIPE_TO_WORKSPACE % index)
+    else:
+        session.call("activateWorkspace", index)
+    return wait_for(lambda: (lambda state: state if state["active"] == index and state["finished"] else None)(
+        session.eval(SWITCH_STATE)), 5) or session.eval(SWITCH_STATE)
+
+
+@test
+def workspace_switch_monitors(session, checks, out_dir):
+    """With animations turned off and two monitors, switching workspaces with the workspace switcher and with a swipe
+    finishes each switch on its workspace, and GNOME Shell does not touch the destroyed groups of the switch animation,
+    which needs patches/gnome-shell/workspace-switch-primary-last.patch. Without animations the transition of the primary
+    monitor's group completed at once and finished the switch, which destroyed the groups of both monitors before the
+    group of the second monitor was eased, so every switch logged "has been already disposed" errors. With animations,
+    the switch still finishes only once the primary monitor's group, which the workspaces adjustment follows, reached the
+    workspace, so the adjustment is at the workspace after each switch."""
+    dropin = pathlib.Path.home() / ".config/systemd/user/org.gnome.Shell@ubuntu.service.d"
+    dropin.mkdir(parents=True, exist_ok=True)
+    (dropin / "95-two-monitors.conf").write_text(TWO_MONITORS)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    session.gsettings("org.gnome.desktop.interface", "enable-animations", "false")
+    session.login()
+    monitors = session.eval(MONITORS)
+    checks.check("GNOME Shell has two monitors", bool(monitors) and len(monitors) == 2, str(monitors))
+    session.eval(COUNT_ANIMATED_SWITCHES)
+    since = time.time()
+    states = [switch_workspace(session, index) for index in (1, 2, 1, 0)]
+    states += [switch_workspace(session, index, swipe=True) for index in (1, 0)]
+    checks.check("each switch finished on its workspace, with no group of the animation left",
+                 all(s["active"] == i and s["finished"] and s["groups"] == 0 for s, i in zip(states, (1, 2, 1, 0, 1, 0))),
+                 str(states))
+    checks.check("the switches with the workspace switcher were animated, and the swipes were not",
+                 states[-1]["animated"] == 4, str(states[-1]))
+
+    # GNOME Shell turns animations off when it renders in software, as in the container, unless they are forced.
+    session.gsettings("org.gnome.desktop.interface", "enable-animations", "true")
+    session.eval("(() => { global.force_animations = true; return true; })()")
+    animated = []
+    for index in (1, 0):
+        switch_workspace(session, index)
+        time.sleep(0.5)
+        animated.append(session.eval(SWITCH_STATE))
+    checks.check("with animations, each switch was still in progress when animateSwitch() returned and finished on its "
+                 "workspace, with the workspaces adjustment at its index",
+                 all(s["active"] == i and s["finished"] and s["inProgressAfterAnimate"] and abs(s["adjustment"] - i) < 1e-6
+                     for s, i in zip(animated, (1, 0))), str(animated))
+    time.sleep(1)
+    disposed = [line for line in session.journal(since) if "already disposed" in line]
+    checks.check("GNOME Shell logs no use of a destroyed object", not disposed, str(disposed[:4]))
+    session.logout()
+    return {"monitors": monitors, "states": states, "animated": animated, "disposed": disposed}
+
+
+@test
+def workspace_switch_vertical(session, checks, out_dir):
+    """With the workspaces in one column, as V-Shell arranges them, an animated switch of workspaces leaves GNOME Shell's
+    workspaces adjustment, which the overview and the workspace indicator follow, at the index of the active workspace,
+    and logs no NaN, which needs patches/gnome-shell/workspace-switch-vertical-adjustment.patch. In one column the switch
+    animation moves the group of each workspace but the first up by the height of the top bar, so the progress of a group
+    was not its position among the workspaces of the switch, which the adjustment followed in every frame: the adjustment
+    stopped short of the workspace, and in a switch between two workspaces after the first one it looked up a workspace
+    before the first and became NaN, which GObject refused with a warning. Animations are turned on for the test, which
+    configure-gnome-desktop.sh turns off: without them the overview's workspaces set the adjustment to the workspace
+    after the switch animation did."""
+    session.gsettings("org.gnome.desktop.interface", "enable-animations", "true")
+    session.login()
+    # GNOME Shell turns animations off when it renders in software, as in the container, unless they are forced.
+    session.eval("(() => { global.force_animations = true; return true; })()")
+    layout = session.eval("(() => { const manager = global.workspace_manager; "
+                          "manager.override_workspace_layout(Meta.DisplayCorner.TOPLEFT, false, -1, 1); "
+                          "return [manager.layout_rows, manager.layout_columns, Main.panel.height]; })()")
+    checks.check("the workspaces are in one column, under a top bar", layout[0] == -1 and layout[1] == 1 and layout[2] > 0,
+                 str(layout))
+    session.eval(COUNT_ANIMATED_SWITCHES)
+    since = time.time()
+    states = []
+    for index in (1, 2, 1, 0):
+        switch_workspace(session, index)
+        # The overview's workspaces ease the adjustment to the workspace too, when the switch begins, and the switch
+        # animation sets it in every frame until it finishes.
+        time.sleep(0.5)
+        states.append(session.eval(SWITCH_STATE))
+    checks.check("each switch was animated, still in progress when animateSwitch() returned, and finished on its "
+                 "workspace", all(s["active"] == i and s["finished"] and s["inProgressAfterAnimate"]
+                                  for s, i in zip(states, (1, 2, 1, 0))) and states[-1]["animated"] == 4, str(states))
+    checks.check("after each switch the workspaces adjustment is at the index of the active workspace",
+                 all(s["adjustment"] is not None and abs(s["adjustment"] - s["active"]) < 1e-6 for s in states), str(states))
+    time.sleep(1)
+    nan = [line for line in session.journal(since) if 'value "nan"' in line]
+    checks.check("GNOME Shell logs no NaN", not nan, str(nan[:4]))
+    session.logout()
+    return {"layout": layout, "states": states, "nan": nan}
+
+
 @test
 def switcher_quick_release(session, checks, out_dir):
     """Ctrl+Esc, to which configure-gnome-keys.sh binds the switcher of Ctrl+Alt+Tab, keeps working after a press whose

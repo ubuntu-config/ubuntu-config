@@ -1,0 +1,43 @@
+Description: Follow the progress of the groups in the workspaces adjustment of a workspace switch.
+ With the workspaces in one column, MonitorGroup moves the group of every workspace except the first one up by the
+ height of the top bar, on the primary monitor and without a fullscreen window, so the progress of a group is not its
+ position in workspaceIndices. The binding of the progress to the workspaces adjustment assumed it is. The adjustment
+ then stopped short of the workspace at the end of an animated switch. In a switch between two workspaces after the
+ first one, the first group of the switch is moved up too and has a progress below 0, so the binding looked up the
+ workspace at index -1 and set the adjustment to NaN, which GObject refused with a warning. The binding now
+ interpolates the workspace between the groups whose progress the progress of the switch lies between.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/js/ui/workspaceAnimation.js
++++ b/js/ui/workspaceAnimation.js
+@@ -243,11 +243,23 @@
+                 this._workspacesAdjustment, 'value',
+                 GObject.BindingFlags.SYNC_CREATE,
+                 (bind, source) => {
+-                    const indices = [
+-                        workspaceIndices[Math.floor(source)],
+-                        workspaceIndices[Math.ceil(source)],
+-                    ];
+-                    return [true, Util.lerp(...indices, source % 1.0)];
++                    // In a vertical layout, the groups of the primary monitor
++                    // are moved up by the height of the panel, except the one of
++                    // the first workspace and those with a fullscreen window, so
++                    // the progress of a group is not its position in
++                    // workspaceIndices. The workspace is interpolated between the
++                    // groups whose progress the source lies between, and is the
++                    // first or the last one beyond them.
++                    const points = this.getSnapPoints();
++                    const upper = points.findIndex(p => p >= source);
++                    if (upper === 0)
++                        return [true, workspaceIndices[0]];
++                    if (upper === -1)
++                        return [true, workspaceIndices.at(-1)];
++
++                    const lower = upper - 1;
++                    const t = (source - points[lower]) / (points[upper] - points[lower]);
++                    return [true, Util.lerp(workspaceIndices[lower], workspaceIndices[upper], t)];
+                 },
+                 null);
+ 

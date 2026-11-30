@@ -9,3 +9,5 @@ ctrl-alt-tab-forget-closed-switcher.patch
 pop-modal-before-restoring-focus.patch
 camera-monitor-remove-hooks-once.patch
 ctrl-alt-tab-numbered-desktops.patch
+workspace-switch-primary-last.patch
+workspace-switch-vertical-adjustment.patch

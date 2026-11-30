@@ -187,3 +187,47 @@ ctrl-alt-tab-numbered-desktops.patch
     windows are named Desktop with the numbers 1 and 2 of their monitors, which fails without the patch,
     and saves a screenshot of the switcher. After a version bump, check that the switcher still names
     the windows of its entries by their titles.
+
+workspace-switch-primary-last.patch
+    Eases the group of the primary monitor last in a switch of workspaces. animateSwitch() and
+    _switchWorkspaceEnd() in js/ui/workspaceAnimation.js ease the progress of the group of each monitor,
+    and the transition of the primary monitor's group finishes the switch, which destroys the groups of
+    all monitors. With animations turned off, the transition completes at once, within ease_property(),
+    so with a second monitor after the primary one the loop then eased the destroyed group of the second
+    monitor. Every switch of workspaces, with the keyboard, the workspace switcher or a swipe, and the
+    switches of the session restore at login, logged "has been already disposed" errors, up to about
+    4000 a day on the laptop with the external monitor. The groups of the other monitors are now eased
+    before the primary monitor's group. The primary monitor's group still finishes the switch, so with
+    animations the switch still finishes once that group, which the workspaces adjustment follows,
+    reached the workspace. GNOME Shell issue https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/8360
+    reports the errors with two monitors and animations turned off. GNOME Shell's main branch has the
+    same code. Drop the patch once Ubuntu ships a GNOME Shell which eases the groups of all monitors
+    before it finishes a switch.
+
+    The session test workspace-switch-monitors switches workspaces with two monitors and animations
+    turned off, with the workspace switcher and with a swipe, and checks that each switch finishes on
+    its workspace and GNOME Shell logs no "has been already disposed" error, which fails without the
+    patch. It then switches with animations and checks that the workspaces adjustment reaches the
+    workspace. After a version bump, check that the primary monitor's group still finishes the switch.
+
+workspace-switch-vertical-adjustment.patch
+    Keeps GNOME Shell's workspaces adjustment, which the overview and the workspace indicator follow, at
+    the index of the active workspace after a switch of workspaces in one column. With the workspaces in
+    one column, MonitorGroup in js/ui/workspaceAnimation.js moves the group of every workspace except
+    the first one up by the height of the top bar, so the progress of a group is not its position among
+    the workspaces of the switch, which the binding of the progress to the adjustment assumed. The
+    adjustment stopped short of the workspace at the end of an animated switch, 0.973 instead of 1 with
+    a monitor 1080 pixels high, and in a switch between two workspaces after the first one, whose first
+    group has a progress below 0, the binding looked up a workspace before the first one and set the
+    adjustment to NaN, which GObject refused with 'value "nan" of type 'gdouble' is invalid or out of
+    range for property 'value' of type 'gdouble''. The binding now interpolates the workspace between
+    the groups whose progress the progress of the switch lies between. GNOME Shell arranges its
+    workspaces in one row; V-Shell arranges them in one column, and replaces MonitorGroup's constructor,
+    which holds the binding, with a copy of it, so the patch has no effect while V-Shell's workspace
+    animation module is enabled. GNOME Shell's main branch has the same code. Drop the patch once Ubuntu
+    ships a GNOME Shell whose binding follows the progress of the groups.
+
+    The session test workspace-switch-vertical arranges the workspaces in one column, switches between
+    them and checks that the adjustment is at the index of the active workspace after each switch and
+    GNOME Shell logs no NaN, which fails without the patch. After a version bump, check that the binding
+    still maps the progress to the workspace.

@@ -1,0 +1,53 @@
+Description: Ease the group of the primary monitor last in a workspace switch.
+ animateSwitch() and _switchWorkspaceEnd() ease the progress of the group of each monitor, and the transition of the
+ primary monitor's group finishes the switch, which destroys the groups of all monitors. With animations turned off,
+ the transition completes at once, within ease_property(), so with a second monitor after the primary one the loop then
+ eased the destroyed group of the second monitor, and every switch of workspaces logged "has been already disposed"
+ errors. The groups of the other monitors are now eased before the primary monitor's group, which still finishes the
+ switch, so with animations the switch still finishes once the primary monitor's group, which the workspaces
+ adjustment follows, reached the workspace.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/8360
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/js/ui/workspaceAnimation.js
++++ b/js/ui/workspaceAnimation.js
+@@ -428,6 +428,19 @@
+         this.movingWindow = null;
+     }
+ 
++    // Returns the groups of the switch, with the group of the primary monitor
++    // last. Its transition finishes the switch, which destroys the groups of all
++    // monitors, and without animations it completes right away, within
++    // ease_property(), so the other groups are eased before it.
++    _primaryMonitorGroupLast() {
++        const {primaryIndex} = Main.layoutManager;
++        const {monitors} = this._switchData;
++        return [
++            ...monitors.filter(m => m.index !== primaryIndex),
++            ...monitors.filter(m => m.index === primaryIndex),
++        ];
++    }
++
+     animateSwitch(from, to, direction, onComplete) {
+         this._swipeTracker.enabled = false;
+ 
+@@ -460,7 +473,7 @@
+         const fromWs = global.workspace_manager.get_workspace_by_index(from);
+         const toWs = global.workspace_manager.get_workspace_by_index(to);
+ 
+-        for (const monitorGroup of this._switchData.monitors) {
++        for (const monitorGroup of this._primaryMonitorGroupLast()) {
+             monitorGroup.progress = monitorGroup.getWorkspaceProgress(fromWs);
+             const progress = monitorGroup.getWorkspaceProgress(toWs);
+ 
+@@ -538,7 +551,7 @@
+         const newWs = switchData.baseMonitorGroup.findClosestWorkspace(endProgress);
+         const endTime = Clutter.get_current_event_time();
+ 
+-        for (const monitorGroup of this._switchData.monitors) {
++        for (const monitorGroup of this._primaryMonitorGroupLast()) {
+             const progress = monitorGroup.getWorkspaceProgress(newWs);
+ 
+             const params = {
