@@ -848,12 +848,11 @@ def set_up_desktop_icons(session, checks):
 @test
 def desktop_keyboard_monitors(session, checks, out_dir):
     """With two monitors, selecting an icon of the other monitor with a key moves the keyboard focus to the desktop
-    window of that monitor, so that the icon shows that it is selected: Desktop Icons NG has a window for each monitor,
-    and shows the selection only in the window with the focus. The selection stays hidden while another window has the
-    focus. Home selects the topmost icon of the leftmost column, although the first row of the second monitor, which
-    has no top bar, is higher, and End the bottommost icon of the rightmost column. The focus needs
-    ding-keyboard-focus-follows-selection.patch, and Home needs ding-home-end-first-last-icon.patch of
-    patches/gnome-shell-ubuntu-extensions/."""
+    window of that monitor, which Desktop Icons NG has for each monitor, and the icon shows that it is selected. The
+    selection stays hidden while another window has the focus. Home selects the topmost icon of the leftmost column,
+    although the first row of the second monitor, which has no top bar, is higher, and End the bottommost icon of the
+    rightmost column. The focus needs ding-keyboard-on-several-monitors.patch, and Home needs
+    ding-home-end-first-last-icon.patch of patches/gnome-shell-ubuntu-extensions/."""
     monitors, desktops = set_up_desktop_icons(session, checks)
     if not desktops:
         return {}
@@ -929,11 +928,11 @@ def desktop_keyboard_monitors(session, checks, out_dir):
 @test
 def desktop_click_and_arrows(session, checks, out_dir):
     """With two monitors, a click on an icon moves the keyboard selection of Desktop Icons NG to it, which
-    ding-keyboard-selection-follows-click.patch of patches/gnome-shell-ubuntu-extensions/ needs: Return then opens the
+    ding-keyboard-and-mouse-select-alike.patch of patches/gnome-shell-ubuntu-extensions/ needs: Return then opens the
     clicked file, and not nothing, as when the icon which the keys selected before on the other monitor counts as
     selected too. The arrow keys on the desktop of a monitor start on its first icon when the keyboard selection is on
     the other monitor, as after choosing that desktop in the switcher of Ctrl+Alt+Tab, which
-    ding-arrows-start-on-focused-monitor.patch needs, and the desktop keeps the keyboard focus."""
+    ding-keyboard-on-several-monitors.patch needs, and the desktop keeps the keyboard focus."""
     # The virtual pointer's way to an icon in the corner of the second monitor would otherwise set off the hot corner,
     # and the overview would receive the click.
     session.gsettings("org.gnome.desktop.interface", "enable-hot-corners", "false")
@@ -986,6 +985,95 @@ def desktop_click_and_arrows(session, checks, out_dir):
     checks.check("on the desktop of the second monitor, Down twice selects right-2, below its first icon, while the keys "
                  "had selected left-1 on the first monitor, and the desktop keeps the keyboard focus",
                  stayed and opened("right-2"), f"{desktop_windows(session)}, {editors()}")
+    session.logout()
+    return {"monitors": monitors, "desktops": desktops}
+
+
+@test
+def desktop_selection(session, checks, out_dir):
+    """With two monitors, Desktop Icons NG selects icons with the keyboard and the mouse alike: the icon which the keys
+    act on has the thick border, a plain arrow key or click leaves only that icon selected, and Shift or Ctrl keeps the
+    icons selected before, with the thin border, which ding-keyboard-and-mouse-select-alike.patch of
+    patches/gnome-shell-ubuntu-extensions/ needs. The actions on the selection act on every selected icon, so Return
+    opens a file only when a single icon is selected. The thick border stays shown on the second monitor while the
+    desktop of the first monitor has the keyboard focus, which ding-keyboard-on-several-monitors.patch needs."""
+    session.gsettings("org.gnome.desktop.interface", "enable-hot-corners", "false")
+    monitors, desktops = set_up_desktop_icons(session, checks)
+    if not desktops:
+        return {}
+
+    def focused_desktop():
+        return next((monitor for monitor, w in desktop_windows(session).items() if w["focused"]), None)
+
+    def focus_desktop(monitor):
+        session.call("activateDesktopWindow", desktops[monitor]["id"])
+        return wait_for(lambda: focused_desktop() == monitor, 10)
+
+    def press(key, *modifiers):
+        session.press(key, *modifiers)
+        time.sleep(0.7)
+
+    def click(name):
+        x, y = DESKTOP_ICONS[name]
+        session.call("clickAt", x + 40, y + 40)
+        time.sleep(1)
+
+    def opens(name):
+        """Presses Return, and returns whether it opened the file of name, and only then closes its window."""
+        before = {w["id"] for w in session.windows(TEXT_EDITOR)}
+        press("Return")
+        window = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["id"] not in before), 10)
+        if window:
+            session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {window['id']})"
+                         ".delete(global.get_current_time()); return true; })()")
+            wait_for(lambda: not find(session.windows(TEXT_EDITOR), lambda w: w["id"] == window["id"]), 10)
+            time.sleep(1)
+        return bool(window) and f"{name}.txt" in (window["title"] or ""), window and window["title"]
+
+    def second_monitor(name):
+        return screenshot_area(session, out_dir / f"second-monitor-{name}.png", *monitors[1])
+
+    unselected = second_monitor("unselected")
+
+    # A click on right-1, then Down on the desktop of the first monitor, which selects left-1 there.
+    click("right-1")
+    focus_desktop(0)
+    press("Down")
+    result, title = opens("left-1")
+    checks.check("after a click on right-1, Down on the desktop of the first monitor leaves only left-1 selected",
+                 result, str(title))
+
+    # A click on left-1, then Down, which moves to left-2.
+    click("left-1")
+    press("Down")
+    result, title = opens("left-2")
+    checks.check("after a click on left-1, Down leaves only left-2 selected", result, str(title))
+
+    # Shift with Up selects left-1 too, and a plain Right moves to right-1 on the second monitor, the closest icon.
+    focus_desktop(0)
+    press("Up", "Shift_L")
+    press("Right")
+    result, title = opens("right-1")
+    checks.check("after Shift with Up selected left-1 and left-2, Right leaves only right-1 selected", result, str(title))
+
+    # Shift with Down from right-1 selects right-2 too, so Return opens nothing, as two icons are selected.
+    focus_desktop(1)
+    press("Down", "Shift_L")
+    result, title = opens("right-2")
+    checks.check("Shift with Down from right-1 keeps right-1 selected with right-2", not title, str(title))
+
+    # The keys select right-2 again, the icon which had the keyboard selection last, and the desktop of the first
+    # monitor receives the keyboard focus. GTK can draw the keyboard focus only in the window which has it, so the
+    # screenshots need not be the same.
+    press("Escape")
+    press("Up")
+    selected = second_monitor("selected")
+    focus_desktop(0)
+    time.sleep(0.5)
+    shown = second_monitor("other-desktop")
+    checks.check("the icon with the keyboard selection on the second monitor shows it while the desktop of the first "
+                 "monitor has the keyboard focus", selected is not None and selected != unselected and
+                 shown is not None and shown != unselected, "second-monitor-selected.png, second-monitor-other-desktop.png")
     session.logout()
     return {"monitors": monitors, "desktops": desktops}
 

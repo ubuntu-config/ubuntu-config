@@ -104,20 +104,27 @@ The tests:
                   a tiled window floating.
   desktop-keyboard-monitors
                   With a second monitor, selecting an icon of the other monitor with the arrow keys, Home or End moves
-                  the keyboard focus to the desktop window of that monitor, so that the icon shows that it is
-                  selected: Desktop Icons NG has a desktop window for each monitor, and shows the selection only in
-                  the window with the focus. This needs ding-keyboard-focus-follows-selection.patch of
-                  patches/gnome-shell-ubuntu-extensions/. While another window has the focus, the selection stays
+                  the keyboard focus to the desktop window of that monitor, which Desktop Icons NG has for each
+                  monitor, and the icon shows that it is selected. This needs ding-keyboard-on-several-monitors.patch
+                  of patches/gnome-shell-ubuntu-extensions/. While another window has the focus, the selection stays
                   hidden. Home selects the topmost icon of the leftmost column, which needs
                   ding-home-end-first-last-icon.patch there, and End the bottommost icon of the rightmost column. The
                   test compares screenshots of the second monitor, which has neither the top bar nor the dock.
   desktop-click-and-arrows
                   With a second monitor, a click on an icon moves the keyboard selection of Desktop Icons NG to it, so
                   that Return opens the clicked file, also after the keys selected an icon on the other monitor, which
-                  needs patches/gnome-shell-ubuntu-extensions/ding-keyboard-selection-follows-click.patch. On the
+                  needs patches/gnome-shell-ubuntu-extensions/ding-keyboard-and-mouse-select-alike.patch. On the
                   desktop of a monitor, the arrow keys start on its first icon when the keyboard selection is on the
                   other monitor, and the desktop keeps the keyboard focus, which needs
-                  ding-arrows-start-on-focused-monitor.patch there.
+                  ding-keyboard-on-several-monitors.patch there.
+  desktop-selection
+                  With a second monitor, Desktop Icons NG selects with the keyboard and the mouse alike: after a click,
+                  or with Shift and an arrow key, a plain arrow key leaves only the icon it moves to selected, also on
+                  the other monitor, so Return opens that file, which needs
+                  patches/gnome-shell-ubuntu-extensions/ding-keyboard-and-mouse-select-alike.patch. Shift with an arrow
+                  key keeps the icon left behind selected. The thick border of the icon which the keys act on stays
+                  shown on the second monitor while the desktop of the first monitor has the keyboard focus, which needs
+                  ding-keyboard-on-several-monitors.patch there.
   restart-bus     Logging out restarts the session bus also while the start of a user service which needs it waits in
                   a queued job, as the start of xdg-desktop-portal does when Desktop Icons NG starts its process again
                   while GNOME Shell shuts down, which needs
@@ -336,8 +343,8 @@ their debug symbols:
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
         lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
-        desktop-keyboard-monitors desktop-click-and-arrows restart-bus portal-after-logout switcher-quick-release \
-        switcher-desktops modal-reentrant-pop'
+        desktop-keyboard-monitors desktop-click-and-arrows desktop-selection restart-bus portal-after-logout \
+        switcher-quick-release switcher-desktops modal-reentrant-pop'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local
 repository. prepare-container.sh can run again on a prepared container, for example without DEBS_DIR to install a

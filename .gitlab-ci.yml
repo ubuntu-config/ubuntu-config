@@ -379,6 +379,7 @@ test_session:
           - restore-monitors
           - desktop-keyboard-monitors
           - desktop-click-and-arrows
+          - desktop-selection
           - restart-bus
           - portal-after-logout
           - switcher-quick-release

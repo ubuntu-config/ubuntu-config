@@ -1,0 +1,153 @@
+Description: Desktop Icons NG: Select with the keyboard and the mouse alike.
+ Desktop Icons NG keeps the keyboard selection, the thick border of the icon which the keys act on, apart from the
+ selection, the thin border of the icons selected besides it, so that Ctrl+Space and Shift or Ctrl with an arrow key can
+ select several icons, and its actions on the selection, like Return, F2, Space, Delete, copying and dragging, act on
+ both. A click changed only the selection, and an arrow key, Home or End only the keyboard selection, so icons stayed
+ selected, also on another monitor, which the borders did not show as part of what the actions act on.
+ .
+ A click now moves the keyboard selection to the icon, also with Shift or Ctrl and with the secondary button, and an
+ icon which a click with Shift or Ctrl unselected is left without it. A plain arrow key, Home, End or click leaves only
+ the icon it reaches selected. With Shift or Ctrl, the icon which had the keyboard selection stays selected with the
+ ones selected before.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/subprojects/desktop-icons-ng/app/desktopIconItem.js
++++ b/subprojects/desktop-icons-ng/app/desktopIconItem.js
+@@ -352,9 +352,8 @@
+     }
+ 
+     _doButtonThreePressed(event) {
+-        if (!this._isSelected) {
+-            this._desktopManager.selected(this, Enums.Selection.RIGHT_BUTTON);
+-        }
++        // An icon which is selected stays selected with the others, see DesktopManager.selected().
++        this._desktopManager.selected(this, Enums.Selection.RIGHT_BUTTON);
+         this._desktopManager.fileItemMenu.showMenu(this, event);
+     }
+ 
+--- a/subprojects/desktop-icons-ng/app/desktopManager.js
++++ b/subprojects/desktop-icons-ng/app/desktopManager.js
+@@ -864,6 +864,21 @@
+         this._fileList.forEach(fileItem => fileItem.isKeyboardSelected = fileItem === icon);
+     }
+ 
++    // Moves the keyboard selection to an icon, which then is the only icon selected. With extend, as with Shift or Ctrl,
++    // the icon which had the keyboard selection is selected too, and the icons selected before stay selected.
++    _moveKeyboardSelection(icon, extend) {
++        const previous = this._getCurrentKeyboardIcon();
++        for (const item of this._fileList) {
++            if (!extend) {
++                item.unsetSelected();
++            } else if (item === previous) {
++                item.setSelected();
++            }
++            item.isKeyboardSelected = item === icon;
++        }
++        this._lastSelected = icon;
++    }
++
+     // Gives the keyboard focus to the window which shows the icon selected with the key of event, when it is not the
+     // window of grid, which received the key. Each monitor has a window of its own, the keys select icons of every
+     // monitor, and an icon shows that it is selected only while its window has the focus.
+@@ -913,27 +928,17 @@
+             const last = selected ?? (this._fileList.includes(this._lastSelected) ? this._lastSelected : null);
+             const first = this._getTopLeftIcon(grid);
+             if (first && (!last || (last.getCoordinates()[4] !== grid))) {
+-                this._setIconAsSelected(first);
+-                this._lastSelected = first;
++                this._moveKeyboardSelection(first, isCtrl || isShift);
+                 return false;
+             }
+-            // if there is no selected icon, select the last selected icon
++            // if there is no selected icon, select the last selected icon, and if there is no last selected, or the
++            // last selected isn't in the desktop (for example, because it was deleted), select the top-left icon.
+             if (!selected) {
+-                selected = this._getLastKeyboardIcon();
++                selected = last ?? this._getTopLeftIcon();
+                 if (selected) {
++                    this._moveKeyboardSelection(selected, isCtrl || isShift);
+                     this._focusWindowOfIcon(selected, grid, event);
+-                    return false;
+                 }
+-            }
+-            // if there is no last selected, or the last selected isn't in the desktop
+-            // (for example, because it was deleted), select the top-left icon.
+-            if (!selected) {
+-                selected = this._getTopLeftIcon();
+-                if (selected) {
+-                    selected.isKeyboardSelected = true;
+-                    this._focusWindowOfIcon(selected, grid, event);
+-                }
+-                this._lastSelected = selected;
+                 return false;
+             }
+             let selectedCoordinates = selected.getCoordinates();
+@@ -970,17 +975,10 @@
+                     newItem = item;
+                 }
+             }
+-            if (newItem === null) {
+-                newItem = selected;
+-            } else {
+-                selected.isKeyboardSelected = false;
+-                if (isCtrl || isShift) {
+-                    selected.setSelected();
+-                }
++            if (newItem !== null) {
++                this._moveKeyboardSelection(newItem, isCtrl || isShift);
++                this._focusWindowOfIcon(newItem, grid, event);
+             }
+-            newItem.isKeyboardSelected = true;
+-            this._lastSelected = newItem;
+-            this._focusWindowOfIcon(newItem, grid, event);
+             return false;
+         }
+         return false;
+@@ -996,15 +994,12 @@
+         const isShift = (event.get_state()[1] & Gdk.ModifierType.SHIFT_MASK) != 0;
+         const isAlt = (event.get_state()[1] & Gdk.ModifierType.MOD1_MASK) != 0;
+         const selection = this.getCurrentSelection(false);
+-        if (symbol == Gdk.KEY_Home) {
+-            const icon = this._getTopLeftIcon();
+-            this._setIconAsSelected(icon);
+-            this._focusWindowOfIcon(icon, grid, event);
+-            return true;
+-        } else if (symbol == Gdk.KEY_End) {
+-            const icon = this._getBottomRightIcon();
+-            this._setIconAsSelected(icon);
+-            this._focusWindowOfIcon(icon, grid, event);
++        if ((symbol == Gdk.KEY_Home) || (symbol == Gdk.KEY_End)) {
++            const icon = symbol == Gdk.KEY_Home ? this._getTopLeftIcon() : this._getBottomRightIcon();
++            if (icon) {
++                this._moveKeyboardSelection(icon, isCtrl || isShift);
++                this._focusWindowOfIcon(icon, grid, event);
++            }
+             return true;
+         } else if (isCtrl && (symbol === Gdk.KEY_space)) {
+             const selected = this._getCurrentKeyboardIcon();
+@@ -1440,6 +1435,8 @@
+             }
+             break;
+         case Enums.Selection.WITH_SHIFT:
++            // The icon which had the keyboard selection is selected too, as with Shift or Ctrl and an arrow key.
++            this._getCurrentKeyboardIcon()?.setSelected();
+             fileItem.toggleSelected();
+             break;
+         case Enums.Selection.RIGHT_BUTTON:
+@@ -1468,6 +1465,14 @@
+             }
+             break;
+         }
++        // A click moves the keyboard selection to the icon, so that the keys and the actions on the selection act on
++        // the clicked icon, and not also on an icon which the keys selected before, maybe on another monitor. GTK's
++        // lists move their keyboard focus with a click too. An icon which a click with Shift or Ctrl unselected stays
++        // without the keyboard selection, as the actions on the selection include the icon which has it.
++        if (action !== Enums.Selection.ENTER) {
++            this._setIconAsSelected(fileItem.isSelected ? fileItem : null);
++            this._lastSelected = fileItem;
++        }
+     }
+ 
+     _removeAllFilesFromGrids() {

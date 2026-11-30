@@ -38,26 +38,6 @@ ding-manage-window-before-map.patch
     each of 8 restarts of the desktop process moved the focus to the desktop for a moment without the patch, and none
     of 8 did with it. The desktop window stays a desktop window on every workspace and out of the window list.
 
-ding-keyboard-focus-follows-selection.patch
-    Gives the keyboard focus to the desktop window of the icon selected with a key. Desktop Icons NG has a desktop
-    window for each monitor, and marks the icon selected with the keyboard only while the window of the icon has the
-    focus. The arrow keys, Home and End select among the icons of every monitor, so with two monitors they selected
-    icons of the other monitor without any mark, and the focus stayed in the window of the first monitor. The window
-    of the selected icon now receives the focus. On Wayland, GTK asks for the focus with an activation token of the
-    window which received the key, which mutter accepts for the latest key event of the window with the focus. While
-    another application has the focus, the mark stays hidden, as Launchpad bug 2147578 asked for.
-
-    Upstream Desktop Icons NG (gitlab.com/rastersoft/desktop-icons-ng) has the same code also in version 51.4.0 of
-    its port to GTK 4, as has Ubuntu's Desktop Icons NG, which Ubuntu 26.10 ships. Drop the patch once Ubuntu 26.04
-    ships a Desktop Icons NG which gives the focus to the window of the icon selected with a key.
-
-    The package has no tests of Desktop Icons NG. The session test desktop-keyboard-monitors in tests/session/, with
-    two monitors, presses Home and Right on the desktop of the first monitor, which select an icon of the second one,
-    and checks that the desktop window of the second monitor has the focus and that a screenshot of the second monitor
-    shows the mark. While a Text Editor window has the focus, the screenshot is the one without the mark, End and Left
-    on the second monitor move the focus back to the first one, and End on the first monitor moves it to the second
-    one. Without the patch, the focus stays on the first monitor and the screenshot shows no mark.
-
 ding-home-end-first-last-icon.patch
     Makes Home select the topmost icon of the leftmost column, and End the bottommost icon of the rightmost column.
     Home moved to each icon further left or higher than the one it had, in the order of the list of icons, and End
@@ -90,37 +70,61 @@ ding-sushi-previewer2.patch
     error and opened no window without the patch. With the patch, it opened a focused Sushi window showing the file,
     which did not demand attention, and Space on the desktop again closed the window.
 
-ding-keyboard-selection-follows-click.patch
-    Moves the keyboard selection of Desktop Icons NG to the icon clicked. Desktop Icons NG keeps the icon selected with
-    the keys apart from the icons selected with clicks, so that Ctrl+Space and Shift or Ctrl with an arrow key can
-    select several icons, and its actions on the selection, like Return, F2, Space, Delete, copying and dragging, act
-    on both. A click changed only the selection, so the keyboard selection stayed where the keys had left it, maybe on
-    another monitor, with its thick border next to the thin one of the clicked icon. The keys went on from there,
-    Return and F2 did nothing as two icons counted as selected, and Delete moved both to the trash. A click, also with
-    Shift or Ctrl and with the secondary button, now moves the keyboard selection to the icon, and an icon which a click
-    with Shift or Ctrl unselected is left without it. Upstream Desktop Icons NG has the same code also in version 51.4.0
-    of its port to GTK 4. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG whose click moves the keyboard
-    selection.
+ding-keyboard-on-several-monitors.patch
+    Makes the keyboard work on the desktops of several monitors. Desktop Icons NG has a desktop window for each monitor,
+    and showed the keyboard selection, the thick border of the icon which the keys act on, only in the window with the
+    keyboard focus. The arrow keys, Home and End select among the icons of every monitor, so with two monitors they
+    selected icons of the other monitor without showing it, while the keyboard focus stayed in the first window, and
+    choosing the desktop of the other monitor in the switcher of Ctrl+Alt+Tab hid the border and choosing its own
+    desktop again showed it again, as if the icon had been selected anew.
 
-    The session test desktop-click-and-arrows in tests/session/ selects an icon on the first monitor with Home and
-    clicks an icon on the second one, and checks that Return opens the clicked file. Without the patch, Return opens
-    nothing.
+    The keyboard selection now shows on every monitor while any desktop window has the keyboard focus, so choosing a
+    desktop changes nothing, and it stays hidden while another window has the focus, as Launchpad bug 2147578 asked for.
+    The desktop windows lose and gain the focus one after the other, so Desktop Icons NG marks them once the change
+    settled. The window of the icon selected with a key receives the keyboard focus, which keeps a screen reader on the
+    icon selected. On Wayland, GTK asks for the focus with an activation token of the window which received the key,
+    which mutter accepts for the latest key event of the window with the focus. The arrow keys start on the monitor
+    whose desktop received them when the keyboard selection, or the icon which had it last, is on another monitor, as
+    after choosing that desktop in the switcher or a click on it, and select the first icon there. On a monitor without
+    icons they go on from the icon on the other monitor.
 
-ding-arrows-start-on-focused-monitor.patch
-    Makes the arrow keys of Desktop Icons NG start on the monitor whose desktop received them. They went on from the
-    icon with the keyboard selection, or the icon which had it last, also when that icon is on another monitor, as after
-    choosing the desktop in the switcher of Ctrl+Alt+Tab or a click on it, and without such an icon they selected the
-    first icon of the whole desktop. ding-keyboard-focus-follows-selection.patch then moved the keyboard focus to the
-    other monitor, and on the desktop chosen nothing was selected. The arrow keys now select the first icon of the
-    monitor whose desktop received them in both cases, and on a monitor without icons they go on as before. Upstream
-    Desktop Icons NG has the same code also in version 51.4.0 of its port to GTK 4, which handles the keys of all
-    monitors' windows alike. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG whose arrow keys start on the
-    monitor whose desktop received them.
+    Upstream Desktop Icons NG (gitlab.com/rastersoft/desktop-icons-ng) has the same code also in version 51.4.0 of its
+    port to GTK 4, which handles the keys of all monitors' windows alike, as has Ubuntu's Desktop Icons NG, which Ubuntu
+    26.10 ships. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG whose keyboard works on the desktops of
+    several monitors.
 
-    The session test desktop-click-and-arrows selects an icon on the first monitor with Home, gives the keyboard focus
-    to the desktop of the second monitor, as the switcher of Ctrl+Alt+Tab does, and checks that Down twice selects the
-    second icon of that monitor, and that its desktop keeps the keyboard focus. Without the patch, Down selects the icon
-    below the one on the first monitor, and the keyboard focus moves there.
+    The package has no tests of Desktop Icons NG. The session tests in tests/session/ check it with two monitors.
+    desktop-keyboard-monitors presses Home and Right on the desktop of the first monitor, which select an icon of the
+    second one, and checks that the desktop window of the second monitor has the focus and that a screenshot of the
+    second monitor shows the thick border. While a Text Editor window has the focus, the screenshot is the one without
+    the border, End and Left on the second monitor move the focus back to the first one, and End on the first monitor
+    moves it to the second one. desktop-click-and-arrows selects an icon on the first monitor with Home, gives the
+    keyboard focus to the desktop of the second monitor, as the switcher of Ctrl+Alt+Tab does, and checks that Down
+    twice selects the second icon of that monitor, which keeps the keyboard focus. desktop-selection selects an icon on
+    the second monitor with the keys, gives the keyboard focus to the desktop of the first monitor, and checks that a
+    screenshot of the second monitor still shows the thick border. Without the patch, these checks fail.
+
+ding-keyboard-and-mouse-select-alike.patch
+    Makes Desktop Icons NG select with the keyboard and the mouse alike. It keeps the keyboard selection, the thick
+    border of the icon which the keys act on, apart from the selection, the thin border of the icons selected besides
+    it, so that Ctrl+Space and Shift or Ctrl with an arrow key can select several icons, and its actions on the
+    selection, like Return, F2, Space, Delete, copying and dragging, act on both. A click changed only the selection,
+    and an arrow key, Home or End only the keyboard selection, so icons stayed selected, also on another monitor, which
+    the borders did not show as part of what the actions act on: after a click, the keys went on from the icon they had
+    selected before, Return and F2 did nothing as two icons counted as selected, and Delete moved both to the trash.
+
+    A click now moves the keyboard selection to the icon, also with Shift or Ctrl and with the secondary button, and an
+    icon which a click with Shift or Ctrl unselected is left without it. A plain arrow key, Home, End or click leaves
+    only the icon it reaches selected. With Shift or Ctrl, the icon which had the keyboard selection stays selected with
+    the ones selected before, with an arrow key as before, and now with a click too. Upstream Desktop Icons NG has the
+    same code also in version 51.4.0 of its port to GTK 4. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG
+    whose click moves the keyboard selection and whose plain moves leave only one icon selected.
+
+    The session test desktop-click-and-arrows selects an icon on the first monitor with Home, clicks an icon on the
+    second one, and checks that Return opens the clicked file. desktop-selection, with two monitors, checks that Down
+    after a click on the other monitor, Down after a click, and Right after Shift with Up each leave only the icon moved
+    to selected, so that Return opens its file, and that Shift with Down keeps the icon left behind selected. Without
+    the patch, Return opens nothing after the click and after the plain moves.
 
 dock-quit-requests-app-quit.patch
     Makes Quit in the menu of an application's icon in Ubuntu Dock call shell_app_request_quit(), which
