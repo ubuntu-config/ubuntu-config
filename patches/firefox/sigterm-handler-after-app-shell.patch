@@ -19,7 +19,9 @@ Description: Install the SIGTERM handler once the app shell exists, so that SIGT
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2086801
 Author: Mitar
 Forwarded: https://phabricator.services.mozilla.com/D340638, https://phabricator.services.mozilla.com/D346993
-Last-Update: 2026-11-27
+Applied-Upstream: 163, https://github.com/mozilla-firefox/firefox/commit/d136894ee97bf0061b9aed1c5dc2e7c9b78233cb,
+ https://github.com/mozilla-firefox/firefox/commit/f01118d7b455dec05539f7884d76da5389cd92d6
+Last-Update: 2026-11-30
 ---
 diff --git a/toolkit/xre/nsAppRunner.cpp b/toolkit/xre/nsAppRunner.cpp
 --- a/toolkit/xre/nsAppRunner.cpp
