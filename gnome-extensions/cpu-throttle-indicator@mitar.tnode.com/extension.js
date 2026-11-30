@@ -31,17 +31,19 @@ const THRESHOLD_PERCENT = 10;
 // blink.
 const HIDE_AFTER_SAMPLES = 2;
 
-// The hottest core's temperature from which a fan is expected to spin. The embedded controller runs the fan from the
-// sensors on the board only, and starts it once one of them passes about 50 C, which the board reaches some time
+// The hottest core's temperature from which the board is expected to warm up. The embedded controller runs the fan from
+// the sensors on the board only, and starts it once one of them passes about 50 C, which the board reaches some time
 // after the cores reach this.
 const FAN_NEEDED_ABOVE_C = 70;
 
 // The number of samples in a row in which the hottest core has to be at FAN_NEEDED_ABOVE_C or more, with no fan
 // spinning in that time or no board reading changing for BOARD_STALE_AFTER_S, before that is shown as the fan not
-// following the heat. It has to outlast the board warming up to where the EC starts the fan. Starting from a cool board
-// with the fan off, the EC was measured to start the fan at most about 10 seconds after the hottest core reached
-// FAN_NEEDED_ABOVE_C, for loads from a few threads to all of them, while lighter loads warm the board enough before the
-// cores reach that temperature, or never bring the cores to it.
+// following the heat. While every fan target is 0, a board reading which changes starts the count of samples with no
+// fan spinning over, because the EC then still reads the board and keeps the fan off until a reading reaches its fan
+// curve. On AC one thread brings its core to 90 C within a second, while the board's cpu sensor was measured to rise
+// from 40 C to only 49 C in the next 20 seconds, with the fan off. A hot core warms the board enough to change one of
+// its readings, which are in whole degrees, within a few seconds. The count therefore reaches this only for a fan which
+// does not spin although the EC asks for it, or for board readings which stopped changing.
 const FAULT_AFTER_HOT_SAMPLES = 15;
 
 // How long none of the board's temperature readings may change, with the hottest core at FAN_NEEDED_ABOVE_C or more
@@ -733,6 +735,11 @@ class ThrottleIndicator extends PanelMenu.Button {
                 sensor.temperature = temperature;
                 this._boardChangedAt = GLib.get_monotonic_time();
                 this._boardStale = false;
+                // The EC still reads the board, so with every fan target at 0 the fan is off because no reading has
+                // reached the EC's fan curve yet. A fan target above 0 with no fan spinning keeps counting, as a fan
+                // which does not follow the EC. A target which has not been read yet is not 0.
+                if (this._fanTargetRows.length > 0 && this._fanTargetRows.every(row => row.speed === 0))
+                    this._samplesFanOffWhileHot = 0;
             });
         }
     }
@@ -763,8 +770,9 @@ class ThrottleIndicator extends PanelMenu.Button {
         } else if (hot) {
             this._samplesFanOffWhileHot++;
         } else if (this._samplesFanOffWhileHot < FAULT_AFTER_HOT_SAMPLES) {
-            // Once the warning is shown for this, it stays until a fan spins again, because fan control which stopped
-            // reading its sensors does not recover as the processor cools down.
+            // Once the warning is shown for this, a cool sample does not hide it, because fan control which stopped
+            // reading its sensors does not recover as the processor cools down. A fan which spins again hides it, and
+            // so does a board reading which changes while every fan target is 0, in _sampleBoardSensors.
             this._samplesFanOffWhileHot = 0;
         }
 

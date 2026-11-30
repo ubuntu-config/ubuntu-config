@@ -593,9 +593,12 @@ come from one chip, which shares an I2C bus with the APU's SB-TSI, and Framework
 last temperature it read when it cannot read the chip any more. The readings then stay at the values they had, and
 the fan stays at the speed those values ask for, which is off when they stopped below 50 C. A suspend and resume
 makes the EC read them again. The indicator tells that the fan does not follow the heat from either of two signs.
-One is that no fan has spun for 30 seconds in a row while the hottest core was at 70 C or more: the board warms up
-after the cores do, but starting from a cool board with the fan off, a working EC starts the fan at most about 10
-seconds after the hottest core reaches 70 C, and under lighter loads before the cores reach it. The other is that
+One is that no fan has spun for 30 seconds in a row while the hottest core was at 70 C or more, and in that time
+either the EC asked for a fan speed or none of the board readings changed. The board warms up after the cores do, and
+a working EC keeps the fan off until a board reading reaches the fan curve: on AC one thread brings its core to 90 C
+within a second, while the board's cpu sensor was measured to rise from 40 C to only 49 C in the next 20 seconds. A
+board reading which changes while the EC's fan target is 0 shows that the EC still reads the board, so it starts the
+30 seconds over. A fan target above 0 with no fan spinning is a fan which does not follow the EC. The other is that
 none of the board readings has changed for 2 minutes while the hottest core has been at 70 C or more for the last 30
 seconds in a row: the readings are in whole degrees and can all stay the same for minutes while the processor idles,
 but once it heats up, at least one of them changes within seconds, until a steady load settles the board. This sign
@@ -603,7 +606,7 @@ is not judged while the EC's fan target is at 95% or more of the top of its fan 
 at the sustained power limit, with the fan at full speed, settled the board so that all of its readings stayed the
 same for minutes, and a reading which stopped changing there leaves the fan close to the fastest a fresh one could
 ask for anyway. The warning stays until the sign which raised it is gone, so until a fan spins again or a board
-reading changes.
+reading changes, for the first sign while the EC's fan target is 0.
 
 The indicator also turns red, naming the power limit which holds the APU back, and its menu shows a warning, when the
 EC's power limits no longer reach the APU. The EC sends them to the APU over AMD's SB-RMI mailbox, and after days of
