@@ -1,17 +1,20 @@
 Description: Export the icons of menu items with the menus which Thunderbird exports over D-Bus.
- The menus of the menu bar show icons for some items, like the folders of the Go > Folder menu, but the
- global menu bar (widget.gtk.global-menu.enabled) exported them without icons, as a TODO in the code noted. Each
- exported item now looks for its icon as the macOS menu bar of Gecko 140 does (nsMenuItemIconX::GetIconURI): the URL
- of its image attribute, or else its list-style-image. It loads the icon with IconLoader, as on macOS, and sets it as
- the item's icon-data once it is loaded, as a PNG of 32x32 pixels, twice the size at which menus show icons, so that
- they stay sharp on screens with a scale of up to 2. A vector icon is drawn with the context paint of the style of
- the item's .menu-icon image, which draws the icon in the menus in the window and has the context properties, like
- fill: currentColor, which the item itself does not have. The model is dirtied when the image attribute of an item changes, and when a <menupopup> creates
- its shadow tree, which it does when it is first shown: only then are its items in the flattened tree and have a
- style, which their CSS icons need, and the desktop's opened event shows the popup for this. Reading the style of an item
- flushes style, which must not happen while the DOM is being changed, so the menu bar's model is recomputed from a
- runnable, which handles all the changes of a task at once, while the models of native context menus are recomputed
- right away as before. An item loads its icon again only when the icon's URL changes.
+ The menus of the menu bar show icons for some items, like the folders of the Go > Folder menu, but the global menu bar
+ (widget.gtk.global-menu.enabled) exported them without icons, as a TODO in the code noted. Each exported item now
+ looks for its icon as the macOS menu bar of Gecko 140 does (nsMenuItemIconX::GetIconURI): the URL of its image
+ attribute, or else its list-style-image. Thunderbird's menus draw a checked item, also a radio item, with a check mark
+ as its list-style-image, and the desktop draws the mark of an item which is exported with a toggle type itself, so the
+ list-style-image of an item with the type checkbox or radio is not exported as its icon. It loads the icon with
+ IconLoader, as on macOS, and sets it as the item's icon-data once it is loaded, as a PNG of 32x32 pixels, twice the
+ size at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A vector icon is drawn
+ with the context paint of the style of the item's .menu-icon image, which draws the icon in the menus in the window
+ and has the context properties, like fill: currentColor, which the item itself does not have. The model is dirtied
+ when the image attribute of an item changes, and when a <menupopup> creates its shadow tree, which it does when it is
+ first shown: only then are its items in the flattened tree and have a style, which their CSS icons need, and the
+ desktop's opened event shows the popup for this. Reading the style of an item flushes style, which must not happen
+ while the DOM is being changed, so the menu bar's model is recomputed from a runnable, which handles all the changes
+ of a task at once, while the models of native context menus are recomputed right away as before. An item loads its
+ icon again only when the icon's URL changes.
  .
  The desktop shows the icons as they are drawn, and its menus can have another color scheme than Thunderbird's, like
  dark menus in the top bar and light windows. The new preference widget.gtk.global-menu.icon-color-scheme sets the
@@ -27,7 +30,7 @@ Description: Export the icons of menu items with the menus which Thunderbird exp
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2098059
 Forwarded: not-needed
-Last-Update: 2026-11-28
+Last-Update: 2026-11-30
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
 @@ -5,7 +5,19 @@
@@ -199,7 +202,7 @@ Last-Update: 2026-11-28
    void RecomputeModel() override;
  
    // Brings the children of aParent in line with the children of aElement.
-@@ -743,6 +815,234 @@
+@@ -743,6 +815,245 @@
    return aChildren.InsertElementAt(aPosition, std::move(item))->get();
  }
  
@@ -247,9 +250,10 @@ Last-Update: 2026-11-28
 +}
 +
 +// Returns the icon which the menus in the window show for aElement: the URL of
-+// its image attribute, or else its list-style-image, as the macOS menu bar
-+// finds it (nsMenuItemIconX::GetIconURI). An empty image attribute means that
-+// the element has no icon.
++// its image attribute, or else, unless aElement is a check or radio item, its
++// list-style-image, as the macOS menu bar finds it
++// (nsMenuItemIconX::GetIconURI). An empty image attribute means that the
++// element has no icon.
 +static DBusMenuIconSource GetMenuIcon(dom::Element& aElement) {
 +  // The context paint of the icon, like fill: currentColor, is in the style of
 +  // the image which draws it, the element's .menu-icon child, which the menus
@@ -267,6 +271,16 @@ Last-Update: 2026-11-28
 +      return {};
 +    }
 +    return {std::move(uri), std::move(style)};
++  }
++  // The desktop draws the check mark or the radio mark of an item which is
++  // exported with a toggle type, see UpdateRadioOrCheck(), so the
++  // list-style-image of such an item, which Thunderbird's menus set to a check
++  // mark while the item is checked, is not its icon.
++  static dom::Element::AttrValuesArray toggleTypes[] = {
++      nsGkAtoms::checkbox, nsGkAtoms::radio, nullptr};
++  if (aElement.FindAttrValueIn(kNameSpaceID_None, nsGkAtoms::type, toggleTypes,
++                               eCaseMatters) >= 0) {
++    return {};
 +  }
 +  // The list-style-image of the element, which its image inherits, unless the
 +  // image has a list-style-image of its own, like the check mark of a checked
@@ -434,7 +448,7 @@ Last-Update: 2026-11-28
  // Returns the value of a localized boolean preference of the menus, which the
  // menus in the window read for the access keys of their labels as well
  // (MozTextLabel in toolkit/content/widgets/text.js), and true when it has none.
-@@ -863,7 +1163,9 @@
+@@ -863,7 +1174,9 @@
        UpdateAccel(item, element);
        UpdateRadioOrCheck(item, element);
        UpdateEnabled(item, element);

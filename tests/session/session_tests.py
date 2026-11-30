@@ -3568,7 +3568,9 @@ def global_menu_thunderbird(session, checks, out_dir):
     menus as mnemonics (global-menu-mnemonics.patch of patches/thunderbird/), and the icons of its menu items, like the
     ones of the folders in Go > Folder, which a menu has only once it is first shown (global-menu-icons.patch), drawn
     for the dark menus of the top bar, so that the icon of Trash, in the text color of the menu, is light. Items without
-    an icon of their own, like the plain items of the Go menu, have none. The menu bar toolbar stays collapsed
+    an icon of their own, like the plain items of the Go menu, have none, and the checked items of View > Layout, like
+    Classic View, show only the check or radio mark of the top bar, without the check mark which Thunderbird's own menus
+    draw as their icon. The menu bar toolbar stays collapsed
     (collapse-menubar-toolbar-with-global-menu.patch): two taps of Alt, which open and close the menu of the
     application's name, do not show the menu bar in the window, nor does a menu which the global menu opens, and View >
     Toolbars does not list the menu bar. A message opened from a file, in a window of its own, does not show the menu
@@ -3638,6 +3640,21 @@ def global_menu_thunderbird(session, checks, out_dir):
         folders = state.get("folders") or []
         return any(item["label"] == "Trash" and item["icon"] for item in folders) and (state.get("trash") or 0) > 0.5
 
+    def checked_icons(window):
+        click_path(session, ["View", "Layout"])
+        wait_menu(session, lambda s: open_submenu(s["layout"], "Layout"), 5)
+
+        def checked(found):
+            items = (open_submenu(found["items"], "Layout") or {}).get("items", [])
+            labels = {item[4:] for item in items if isinstance(item, str) and item.startswith("[x] ")}
+            layout = (open_submenu(found["layout"], "Layout") or {}).get("items", [])
+            return sorted(labels), [item["label"] for item in layout if item["label"] in labels and item["icon"]]
+
+        # Thunderbird exports the icons of a menu once it first showed the menu, so they have some seconds to arrive.
+        found = wait_menu(session, lambda s: checked(s)[1], 5)
+        state["checked"], state["checked_icons"] = checked(found)
+        close_menus(session)
+
     def toolbars(window):
         click_path(session, ["View", "Toolbars"])
         submenu = open_submenu(wait_menu(session, lambda s: open_submenu(s["layout"], "Toolbars"), 5)["layout"],
@@ -3676,6 +3693,8 @@ def global_menu_thunderbird(session, checks, out_dir):
              (icons, "Go > Folder > Local Folders shows the icons of the folders, light for the dark menus of the top "
               "bar, and the plain items of the Go menu have no icon",
               lambda window: folder_icons() and state.get("plain") == []),
+             (checked_icons, "the checked items of View > Layout show only the check or radio mark of the top bar, "
+              "without an icon", lambda window: bool(state.get("checked")) and state.get("checked_icons") == []),
              (toolbars, "View > Toolbars does not list the menu bar",
               lambda window: bool(state.get("toolbars")) and "Menu Bar" not in state["toolbars"]),
              (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
@@ -3693,6 +3712,9 @@ def global_menu_thunderbird(session, checks, out_dir):
             checks.check(f"Local Folders had the items {state['folders']}, the icon of Trash the mean luminance "
                          f"{state.get('trash')}, and the plain items of the Go menu with an icon were "
                          f"{state.get('plain')}; the Go menu was {state.get('go')}", False)
+        if "checked" in state and not (state["checked"] and state.get("checked_icons") == []):
+            checks.check(f"View > Layout had the checked items {state['checked']}, of which {state.get('checked_icons')} "
+                         "had an icon", False)
         if "toolbars" in state and "Menu Bar" in state["toolbars"]:
             checks.check(f"View > Toolbars listed {state['toolbars']}", False)
 
