@@ -1826,12 +1826,16 @@ def switcher_desktops(session, checks, out_dir):
 # Pushes modals for actors a and b, with the key focus on actor x before b, and pops b, which gives the key focus back to
 # x. Moving the key focus to x pushes a modal for actor c and pops the one of a, as GNOME Shell's menu manager does when
 # the key focus moves to the source of another menu while a menu is open. Then pops c, and returns what each pop threw,
-# GNOME Shell's count of modals after each pop, and whether the action mode is the one of the desktop again.
+# GNOME Shell's count of modals after each pop, and whether the action mode is the one of the desktop again. When a modal
+# is pushed before, it also returns the class, style class and name of the actor which has the stage's grab then.
 REENTRANT_POP = """(() => {
   const {Shell, St} = imports.gi;
   const [a, b, c, x] = [0, 1, 2, 3].map(() => new St.Widget({reactive: true, can_focus: true}));
   [a, b, c, x].forEach(actor => Main.uiGroup.add_child(actor));
   const result = {before: Main.modalCount};
+  const grabbed = global.stage.get_grab_actor();
+  if (result.before && grabbed)
+    result.grab = `${grabbed.constructor.name} ${grabbed.style_class ?? ''} ${grabbed.name ?? ''}`;
   const grabA = Main.pushModal(a, {actionMode: Shell.ActionMode.POPUP});
   global.stage.set_key_focus(x);
   const grabB = Main.pushModal(b, {actionMode: Shell.ActionMode.POPUP});

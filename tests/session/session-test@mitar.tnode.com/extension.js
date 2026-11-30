@@ -456,7 +456,8 @@ class SessionTest {
      * GNOME Shell enables extensions one after another once it has started up, and V-Shell opens a modal dialog for half
      * a second while it enables.
      *
-     * @returns {boolean} whether every extension to enable has been enabled or failed, and no modal dialog is open
+     * @returns {boolean} whether every extension to enable has been enabled or failed, no modal dialog is open, and no
+     *     modal of GNOME Shell is pushed
      */
     extensionsSettled() {
         const manager = Main.extensionManager;
@@ -464,7 +465,7 @@ class SessionTest {
         return (manager._enabledExtensions ?? []).every(uuid => {
             const extension = manager.lookup(uuid);
             return !extension || done.includes(extension.state);
-        }) && this.dialogs().length === 0;
+        }) && this.dialogs().length === 0 && Main.modalCount === 0;
     }
 
     /**
