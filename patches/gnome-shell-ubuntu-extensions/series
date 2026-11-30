@@ -4,4 +4,5 @@ ding-home-end-first-last-icon.patch
 ding-sushi-previewer2.patch
 ding-keyboard-on-several-monitors.patch
 ding-keyboard-and-mouse-select-alike.patch
+ding-return-focus-to-desktop.patch
 dock-quit-requests-app-quit.patch

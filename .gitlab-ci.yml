@@ -380,6 +380,7 @@ test_session:
           - desktop-keyboard-monitors
           - desktop-click-and-arrows
           - desktop-selection
+          - desktop-preview-and-focus
           - restart-bus
           - portal-after-logout
           - switcher-quick-release

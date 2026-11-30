@@ -984,9 +984,11 @@ monitor, Home and End select the first and the last icon of the whole desktop, a
 start on its first icon. The icon which the keys act on shows a thick border on every monitor while a desktop has the
 keyboard, and the icons selected besides it a thin one. The keyboard and the mouse select alike: a plain arrow key,
 Home, End or click selects only the icon it reaches, and with Shift or Ctrl the icons selected before stay selected, so
-the actions on the selection, like Return and Delete, act on what the borders show
-(`patches/gnome-shell-ubuntu-extensions/`). The switcher of Ctrl+Esc names each monitor's desktop Desktop, with the
-number the Displays settings give its monitor in the icon (`patches/gnome-shell/ctrl-alt-tab-numbered-desktops.patch`).
+the actions on the selection, like Return and Delete, act on what the borders show. Space previews the icon with the
+thick border, and a window which received the keyboard from the desktop, like that preview, gives it back to the desktop
+when it closes (`patches/gnome-shell-ubuntu-extensions/`). The switcher of Ctrl+Esc names each monitor's desktop
+Desktop, with the number the Displays settings give its monitor in the icon
+(`patches/gnome-shell/ctrl-alt-tab-numbered-desktops.patch`).
 
 ### Claude Desktop and Slack show their tray icon after every login
 

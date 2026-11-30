@@ -8,7 +8,8 @@ Description: Desktop Icons NG: Select with the keyboard and the mouse alike.
  A click now moves the keyboard selection to the icon, also with Shift or Ctrl and with the secondary button, and an
  icon which a click with Shift or Ctrl unselected is left without it. A plain arrow key, Home, End or click leaves only
  the icon it reaches selected. With Shift or Ctrl, the icon which had the keyboard selection stays selected with the
- ones selected before.
+ ones selected before. Space previews the icon with the keyboard selection, the one selected last, and the first
+ selected icon in Desktop Icons NG's list of icons only when no icon has the keyboard selection.
 Author: Mitar
 Forwarded: no
 Last-Update: 2026-11-30
@@ -61,25 +62,25 @@ Last-Update: 2026-11-30
                  return false;
              }
 -            // if there is no selected icon, select the last selected icon
-+            // if there is no selected icon, select the last selected icon, and if there is no last selected, or the
-+            // last selected isn't in the desktop (for example, because it was deleted), select the top-left icon.
-             if (!selected) {
+-            if (!selected) {
 -                selected = this._getLastKeyboardIcon();
-+                selected = last ?? this._getTopLeftIcon();
-                 if (selected) {
-+                    this._moveKeyboardSelection(selected, isCtrl || isShift);
-                     this._focusWindowOfIcon(selected, grid, event);
+-                if (selected) {
+-                    this._focusWindowOfIcon(selected, grid, event);
 -                    return false;
-                 }
+-                }
 -            }
 -            // if there is no last selected, or the last selected isn't in the desktop
 -            // (for example, because it was deleted), select the top-left icon.
--            if (!selected) {
++            // if there is no selected icon, select the last selected icon, and if there is no last selected, or the
++            // last selected isn't in the desktop (for example, because it was deleted), select the top-left icon.
+             if (!selected) {
 -                selected = this._getTopLeftIcon();
--                if (selected) {
++                selected = last ?? this._getTopLeftIcon();
+                 if (selected) {
 -                    selected.isKeyboardSelected = true;
--                    this._focusWindowOfIcon(selected, grid, event);
--                }
++                    this._moveKeyboardSelection(selected, isCtrl || isShift);
+                     this._focusWindowOfIcon(selected, grid, event);
+                 }
 -                this._lastSelected = selected;
                  return false;
              }
@@ -127,7 +128,20 @@ Last-Update: 2026-11-30
              return true;
          } else if (isCtrl && (symbol === Gdk.KEY_space)) {
              const selected = this._getCurrentKeyboardIcon();
-@@ -1440,6 +1435,8 @@
+@@ -1051,8 +1046,10 @@
+                 return true;
+             }
+         } else if (selection && symbol == Gdk.KEY_space) {
+-            // Support previewing other grids file items.
+-            DBusUtils.RemoteFileOperations.ShowFileRemote(selection[0].uri, '', true, '');
++            // Space previews the icon with the keyboard selection, the one selected last, also when other icons are
++            // selected with it, or else the first selected icon. Support previewing other grids file items.
++            const icon = this._getCurrentKeyboardIcon() ?? selection[0];
++            DBusUtils.RemoteFileOperations.ShowFileRemote(icon.uri, '', true, '');
+             return true;
+         } else if (isCtrl && ((symbol == Gdk.KEY_A) || (symbol == Gdk.KEY_a))) {
+             this._selectAll();
+@@ -1440,6 +1437,8 @@
              }
              break;
          case Enums.Selection.WITH_SHIFT:
@@ -136,7 +150,7 @@ Last-Update: 2026-11-30
              fileItem.toggleSelected();
              break;
          case Enums.Selection.RIGHT_BUTTON:
-@@ -1468,6 +1465,14 @@
+@@ -1468,6 +1467,14 @@
              }
              break;
          }

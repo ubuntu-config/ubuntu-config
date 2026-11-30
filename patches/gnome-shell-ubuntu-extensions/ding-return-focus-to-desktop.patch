@@ -1,0 +1,84 @@
+Description: Desktop Icons NG: Give the keyboard focus back to the desktop when a window which received it from there closes.
+ When a window closes, the GNOME Shell extension of Desktop Icons NG activates the topmost window of the active
+ workspace, so that the desktop does not receive the keyboard focus, and it activates a desktop window only when the
+ workspace has no other window. A window which received the keyboard focus from the desktop, like the preview of a file
+ which Space on an icon opens in Sushi, gave it to another window when it closed, also when Space in the preview closed
+ it. Sushi cannot show the preview as a child of the desktop window, which would give the focus back to its parent,
+ because GTK 3 has no typelib for exporting a window's handle on Wayland, which the JavaScript of Desktop Icons NG would
+ need for that.
+ .
+ The extension now remembers which window had the keyboard focus before each window received it. When a window closes
+ while it has the keyboard focus, which mutter moves away from a closed window only after the extension's handler of
+ its destroy signal, and a desktop window had the focus before it, the extension activates that desktop window
+ instead of the topmost window.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-11-30
+---
+--- a/subprojects/desktop-icons-ng/emulateX11WindowType.js
++++ b/subprojects/desktop-icons-ng/emulateX11WindowType.js
+@@ -297,6 +297,16 @@
+         if (this._isX11) {
+             return;
+         }
++        // The window which had the keyboard focus before each window received it, see the handler of destroy.
++        this._focusedBefore = new WeakMap();
++        this._focusWindow = global.display.focus_window;
++        this._idFocus = global.display.connect('notify::focus-window', () => {
++            let focus = global.display.focus_window;
++            if (focus && focus !== this._focusWindow) {
++                this._focusedBefore.set(focus, this._focusWindow);
++                this._focusWindow = focus;
++            }
++        });
+         this._idCreated = global.display.connect('window-created', (display, window) => {
+             if (this._waylandClient && this._waylandClient.query_window_belongs_to(window)) {
+                 this.addWindow(window);
+@@ -311,6 +321,13 @@
+             if (window && (window.get_window_type() >= Meta.WindowType.DROPDOWN_MENU)) {
+                 return;
+             }
++            // A window which received the keyboard focus from a desktop window, like the preview which Space on an
++            // icon opens, gives it back to that desktop window when it closes with the focus. The window still has
++            // the focus here, as mutter moves the focus away from a closed window only after this signal.
++            let before = window && window.has_focus() ? this._focusedBefore.get(window) : null;
++            if (before && before.customJS_ding && before.customJS_ding._keepAtBottom) {
++                this._focusAfterClose = before;
++            }
+             this._refreshWindows(true);
+         });
+         /* Something odd happens with "stick" when using popup submenus, so
+@@ -347,6 +364,12 @@
+         this._windowList = [];
+ 
+         // disconnect signals
++        if (this._idFocus) {
++            global.display.disconnect(this._idFocus);
++            this._idFocus = null;
++        }
++        this._focusWindow = null;
++        this._focusAfterClose = null;
+         if (this._idCreated) {
+             global.display.disconnect(this._idCreated);
+             this._idCreated = null;
+@@ -404,13 +427,18 @@
+     _refreshWindows(checkWorkspace) {
+         if (!this._activate_window_ID) {
+             this._activate_window_ID = GLib.idle_add(GLib.PRIORITY_LOW, () => {
++                let desktop = this._focusAfterClose;
++                this._focusAfterClose = null;
+                 if (this._enableRefresh) {
+                     for (let window of this._windowList) {
+                         window.customJS_ding.refreshState(checkWorkspace);
+                     }
+-                    if (checkWorkspace) {
++                    let activeWorkspace = global.workspace_manager.get_active_workspace();
++                    if (checkWorkspace && desktop && this._windowList.includes(desktop) &&
++                        desktop.located_on_workspace(activeWorkspace)) {
++                        Main.activateWindow(desktop);
++                    } else if (checkWorkspace) {
+                         // activate the top-most window
+-                        let activeWorkspace = global.workspace_manager.get_active_workspace();
+                         let windows = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, activeWorkspace);
+                         let anyActive = false;
+                         for (let window of windows) {

@@ -1078,6 +1078,116 @@ def desktop_selection(session, checks, out_dir):
     return {"monitors": monitors, "desktops": desktops}
 
 
+
+@test
+def desktop_preview_and_focus(session, checks, out_dir):
+    """Space on the desktop previews the icon with the keyboard selection, the one selected last, also when Shift with
+    an arrow key selected another icon with it, which ding-keyboard-and-mouse-select-alike.patch of
+    patches/gnome-shell-ubuntu-extensions/ needs. apps/fake_previewer.py stands in for Sushi and records the files which
+    Desktop Icons NG asks it to preview. A window which received the keyboard focus from the desktop, here the window of
+    the file which Return on an icon opens, gives it back to the desktop when it closes, although another window is open
+    on the workspace, which ding-return-focus-to-desktop.patch needs. A window which received the keyboard focus from
+    another window gives it back to that window."""
+    monitors, desktops = set_up_desktop_icons(session, checks)
+    if not desktops:
+        return {}
+
+    def focused_desktop():
+        return next((monitor for monitor, w in desktop_windows(session).items() if w["focused"]), None)
+
+    def focus_desktop(monitor):
+        session.call("activateDesktopWindow", desktops[monitor]["id"])
+        return wait_for(lambda: focused_desktop() == monitor, 10)
+
+    def press(key, *modifiers):
+        session.press(key, *modifiers)
+        time.sleep(0.7)
+
+    previews = out_dir / "previews.txt"
+
+    def previewed():
+        return previews.read_text().splitlines() if previews.exists() else []
+
+    def preview():
+        """Presses Space and returns the URI of the file which Desktop Icons NG then asks to preview, or None."""
+        before = len(previewed())
+        press("space")
+        return wait_for(lambda: (lambda uris: uris[before] if len(uris) > before else None)(previewed()), 5)
+
+    def close(window):
+        session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {window['id']})"
+                     ".delete(global.get_current_time()); return true; })()")
+        return wait_for(lambda: not find(session.windows(TEXT_EDITOR), lambda w: w["id"] == window["id"]), 10)
+
+    since = time.time()
+    subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--", "python3", "-I",
+                    str(REPO_DIR / "tests/session/apps/fake_previewer.py"), str(previews)], check=True)
+    available = wait_for(lambda: any("Nautilus-Sushi" in line and "is now available" in line
+                                     for line in session.journal(since)), 20)
+    checks.check("Desktop Icons NG finds the stand-in for Sushi", available, "")
+
+    # Down selects left-1, the first icon of the first monitor, and Shift with Down selects left-2 too, which then has
+    # the keyboard selection. Escape unselects both, and Down selects left-2 again, the icon which had the keyboard
+    # selection last, and Shift with Up left-1 too. The selected icons are the same both times, so the first of them in
+    # Desktop Icons NG's list of icons is the same both times too.
+    focus_desktop(0)
+    press("Escape")
+    press("Down")
+    press("Down", "Shift_L")
+    down = preview()
+    checks.check("after Shift with Down from left-1, Space previews left-2, which has the keyboard selection",
+                 bool(down) and down.endswith("/left-2.txt"), str(down))
+    press("Escape")
+    press("Down")
+    press("Up", "Shift_L")
+    up = preview()
+    checks.check("after Shift with Up from left-2, Space previews left-1, which has the keyboard selection",
+                 bool(up) and up.endswith("/left-1.txt"), str(up))
+
+    # Text Editor has a window on the workspace, which the desktop of the first monitor then receives the keyboard focus
+    # from. Return opens left-1, which has the keyboard selection, in a window of its own.
+    session.call("activateApp", TEXT_EDITOR)
+    other = shown_window(session, TEXT_EDITOR, lambda w: True)
+    checks.check("Text Editor opened a window", other is not None, str(window_summary(other)))
+    if not other:
+        session.logout()
+        return {}
+    focus_desktop(0)
+    press("Escape")
+    press("Down")
+    press("Return")
+    opened = shown_window(session, TEXT_EDITOR, lambda w: "left-1.txt" in (w["title"] or ""))
+    checks.check("Return on the desktop opens left-1 in a window with the keyboard focus", opened is not None,
+                 str([window_summary(w) for w in session.windows(TEXT_EDITOR)]))
+    if opened:
+        close(opened)
+        checks.check("when the window of left-1 closes, the desktop of the first monitor, which had the keyboard focus "
+                     "before it, receives it again, and not the other window of Text Editor",
+                     wait_for(lambda: focused_desktop() == 0, 10),
+                     str([session.call("desktopWindows"), [window_summary(w) for w in session.windows(TEXT_EDITOR)]]))
+
+    # A file which a program opens while the other window of Text Editor has the keyboard focus opens in a window which
+    # receives the keyboard focus from that window, and gives it back to it when it closes.
+    session.call("activateApp", TEXT_EDITOR)
+    refocused = shown_window(session, TEXT_EDITOR, lambda w: w["id"] == other["id"])
+    checks.check("the other window of Text Editor has the keyboard focus again", refocused is not None,
+                 str([(w["id"], window_summary(w)) for w in session.windows(TEXT_EDITOR)]))
+    note = pathlib.Path.home() / "note.txt"
+    note.write_text("note\n")
+    session.run_in_session("gio", "open", str(note))
+    opened = shown_window(session, TEXT_EDITOR, lambda w: "note.txt" in (w["title"] or ""))
+    checks.check("a file opened by another program opens in a window of Text Editor with the keyboard focus",
+                 opened is not None, str([(w["id"], window_summary(w)) for w in session.windows(TEXT_EDITOR)]))
+    if opened:
+        close(opened)
+        checks.check("when that window closes, the other window of Text Editor, which had the keyboard focus before it, "
+                     "receives it again, and not the desktop",
+                     wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["id"] == other["id"] and w["focused"]), 10),
+                     str([session.call("desktopWindows"), [(w["id"], window_summary(w)) for w in session.windows(TEXT_EDITOR)]]))
+    session.logout()
+    return {"previews": previewed()}
+
+
 FIREFOX = "firefox.desktop"
 WEB_PORT = 8000
 

@@ -125,6 +125,14 @@ The tests:
                   key keeps the icon left behind selected. The thick border of the icon which the keys act on stays
                   shown on the second monitor while the desktop of the first monitor has the keyboard focus, which needs
                   ding-keyboard-on-several-monitors.patch there.
+  desktop-preview-and-focus
+                  Space on the desktop previews the icon with the keyboard selection, the one selected last, also when
+                  Shift with an arrow key selected another icon with it, which needs
+                  patches/gnome-shell-ubuntu-extensions/ding-keyboard-and-mouse-select-alike.patch.
+                  apps/fake_previewer.py stands in for Sushi and records the files to preview. A window which received
+                  the keyboard focus from the desktop, the window of a file which Return on an icon opens, gives it back
+                  to the desktop when it closes, although another window is open, which needs
+                  ding-return-focus-to-desktop.patch there.
   restart-bus     Logging out restarts the session bus also while the start of a user service which needs it waits in
                   a queued job, as the start of xdg-desktop-portal does when Desktop Icons NG starts its process again
                   while GNOME Shell shuts down, which needs
@@ -354,7 +362,8 @@ their debug symbols:
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
         lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
-        desktop-keyboard-monitors desktop-click-and-arrows desktop-selection restart-bus portal-after-logout \
+        desktop-keyboard-monitors desktop-click-and-arrows desktop-selection desktop-preview-and-focus \
+        restart-bus portal-after-logout \
         switcher-quick-release switcher-desktops modal-reentrant-pop'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local

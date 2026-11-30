@@ -116,15 +116,45 @@ ding-keyboard-and-mouse-select-alike.patch
     A click now moves the keyboard selection to the icon, also with Shift or Ctrl and with the secondary button, and an
     icon which a click with Shift or Ctrl unselected is left without it. A plain arrow key, Home, End or click leaves
     only the icon it reaches selected. With Shift or Ctrl, the icon which had the keyboard selection stays selected with
-    the ones selected before, with an arrow key as before, and now with a click too. Upstream Desktop Icons NG has the
-    same code also in version 51.4.0 of its port to GTK 4. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG
-    whose click moves the keyboard selection and whose plain moves leave only one icon selected.
+    the ones selected before, with an arrow key as before, and now with a click too. Space previews the icon with the
+    keyboard selection, the one selected last, where it previewed the first selected icon in Desktop Icons NG's list of
+    icons, which after Shift with Up or Down was often another one. Upstream Desktop Icons NG has the same code also in
+    version 51.4.0 of its port to GTK 4. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG whose click moves the
+    keyboard selection, whose plain moves leave only one icon selected, and whose Space previews the icon with the
+    keyboard selection.
 
     The session test desktop-click-and-arrows selects an icon on the first monitor with Home, clicks an icon on the
     second one, and checks that Return opens the clicked file. desktop-selection, with two monitors, checks that Down
     after a click on the other monitor, Down after a click, and Right after Shift with Up each leave only the icon moved
-    to selected, so that Return opens its file, and that Shift with Down keeps the icon left behind selected. Without
-    the patch, Return opens nothing after the click and after the plain moves.
+    to selected, so that Return opens its file, and that Shift with Down keeps the icon left behind selected.
+    desktop-preview-and-focus checks that Space after Shift with Down, and after Shift with Up, previews the icon moved
+    to, with apps/fake_previewer.py of tests/session/ in place of Sushi. Without the patch, Return opens nothing after
+    the click and after the plain moves, and Space previews the same icon both times.
+
+ding-return-focus-to-desktop.patch
+    Gives the keyboard focus back to the desktop when a window closes which received it from the desktop, like the
+    preview of a file which Space on an icon opens in Sushi. When a window closes, the GNOME Shell extension of Desktop
+    Icons NG activates the topmost window of the active workspace, so that the desktop does not receive the keyboard
+    focus, and so Space in the preview, which closes it, gave the focus to another window on the workspace, when it had
+    one. Sushi cannot show the preview as a child of the desktop window, which would give the focus back to its parent,
+    as GTK 3 has no typelib for exporting a window's handle on Wayland, which the JavaScript of Desktop Icons NG would
+    need for that.
+
+    The extension now remembers which window had the keyboard focus before each window received it. When a window closes
+    while it has the keyboard focus, and a desktop window had the focus before it, the extension activates that desktop
+    window instead of the topmost window. mutter moves the focus away from a closed window only after the extension's
+    handler of its destroy signal. Upstream Desktop Icons NG removed the activation with its port to GTK 4, and passes
+    an empty window handle to Sushi also in version 51.4.0. Drop the patch once Ubuntu 26.04 ships a Desktop Icons NG
+    which gives the keyboard focus back to the desktop when such a window closes.
+
+    The session test desktop-preview-and-focus opens a Text Editor window, gives the keyboard focus to the desktop,
+    opens a file with Return on an icon, and checks that the desktop has the keyboard focus again once the window of the
+    file closed, and that a window which received the focus from another window gives it back to that window. Without
+    the patch, the other Text Editor window receives the focus. The session tests do not install Sushi. In the container
+    of the session tests with gnome-sushi 50.0 installed, Space after Down and Shift with Down twice previewed the first
+    of the three icons, and Space in the preview gave the focus to an open Text Editor window. With this patch and
+    ding-keyboard-and-mouse-select-alike.patch, Space previewed the third icon, and Space in the preview closed it and
+    gave the focus back to the desktop.
 
 dock-quit-requests-app-quit.patch
     Makes Quit in the menu of an application's icon in Ubuntu Dock call shell_app_request_quit(), which
