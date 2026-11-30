@@ -199,10 +199,12 @@ workspace-switch-primary-last.patch
     4000 a day on the laptop with the external monitor. The groups of the other monitors are now eased
     before the primary monitor's group. The primary monitor's group still finishes the switch, so with
     animations the switch still finishes once that group, which the workspaces adjustment follows,
-    reached the workspace. GNOME Shell issue https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/8360
-    reports the errors with two monitors and animations turned off. GNOME Shell's main branch has the
-    same code. Drop the patch once Ubuntu ships a GNOME Shell which eases the groups of all monitors
-    before it finishes a switch.
+    reached the workspace. GNOME Shell issue
+    https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/8360 reports the errors with two monitors
+    and animations turned off, and
+    https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/8360#note_2951722 explains their cause with
+    the change. GNOME Shell's main branch has the same code. Drop the patch once Ubuntu ships a GNOME
+    Shell which eases the groups of all monitors before it finishes a switch.
 
     The session test workspace-switch-monitors switches workspaces with two monitors and animations
     turned off, with the workspace switcher and with a swipe, and checks that each switch finishes on
@@ -224,8 +226,10 @@ workspace-switch-vertical-adjustment.patch
     the groups whose progress the progress of the switch lies between. GNOME Shell arranges its
     workspaces in one row; V-Shell arranges them in one column, and replaces MonitorGroup's constructor,
     which holds the binding, with a copy of it, so the patch has no effect while V-Shell's workspace
-    animation module is enabled. GNOME Shell's main branch has the same code. Drop the patch once Ubuntu
-    ships a GNOME Shell whose binding follows the progress of the groups.
+    animation module is enabled. https://github.com/G-dH/vertical-workspaces/issues/344 asks V-Shell to
+    change its copy the same way. GNOME Shell's main branch has the same code. Reported upstream with
+    the change in https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9561. Drop the patch once
+    Ubuntu ships a GNOME Shell whose binding follows the progress of the groups.
 
     The session test workspace-switch-vertical arranges the workspaces in one column, switches between
     them and checks that the adjustment is at the index of the active workspace after each switch and

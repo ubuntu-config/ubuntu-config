@@ -7,8 +7,8 @@ Description: Ease the group of the primary monitor last in a workspace switch.
  switch, so with animations the switch still finishes once the primary monitor's group, which the workspaces
  adjustment follows, reached the workspace.
 Author: Mitar
-Bug: https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/8360
-Forwarded: no
+Bug: https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/8360
+Forwarded: https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/8360#note_2951722
 Last-Update: 2026-11-30
 ---
 --- a/js/ui/workspaceAnimation.js

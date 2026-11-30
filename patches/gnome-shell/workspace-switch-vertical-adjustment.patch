@@ -7,7 +7,7 @@ Description: Follow the progress of the groups in the workspaces adjustment of a
  workspace at index -1 and set the adjustment to NaN, which GObject refused with a warning. The binding now
  interpolates the workspace between the groups whose progress the progress of the switch lies between.
 Author: Mitar
-Forwarded: no
+Forwarded: https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9561
 Last-Update: 2026-11-30
 ---
 --- a/js/ui/workspaceAnimation.js
