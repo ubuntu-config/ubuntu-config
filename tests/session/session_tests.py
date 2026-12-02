@@ -3426,14 +3426,13 @@ def global_menu_vscode(session, checks, out_dir):
     does, a menu of its own for each window. New Window in its File menu opens a window, and so does Ctrl+Shift+N, which
     the global menu leaves to the window, also while the menu of the application's name is open after a tap of Alt. The
     top bar shows the menu of each new window once it has the focus, and the menu of the first window again once it is
-    activated, with all its titles at once, as the global menu keeps the menu of each window while the window exists. A
-    window opened a moment before can demand attention after that activation, which Just Perfection answers by
-    activating it, and the first window is then activated again. While the windows open, the top bar shows the menu of
-    the window which has the focus, also while Electron registered a new window which mutter does not show yet, see
-    RegistrarClient.lookup() of the global menu. Full Screen in its View menu acts only when Electron has a focused
-    window. It comes last, as a fullscreen window hides the top bar, with the first window focused again, so that the
-    click reaches the focused one of four windows, and the other three stay as they are. Visual Studio Code sets its
-    whole menu again whenever one of its menus opens, which must not replace the items under the pointer."""
+    activated, with all its titles at once, as the global menu keeps the menu of each window while the window exists.
+    While the windows open, the top bar shows the menu of the window which has the focus, also while Electron registered
+    a new window which mutter does not show yet, see RegistrarClient.lookup() of the global menu. Full Screen in its
+    View menu acts only when Electron has a focused window. It comes last, as a fullscreen window hides the top bar,
+    with the first window focused again, so that the click reaches the focused one of four windows, and the other three
+    stay as they are. Visual Studio Code sets its whole menu again whenever one of its menus opens, which must not
+    replace the items under the pointer."""
     settings = pathlib.Path.home() / ".config/Code/User/settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
@@ -3478,18 +3477,6 @@ def global_menu_vscode(session, checks, out_dir):
     # The top bar after each paint from the opening of the second window to the activation of the first one.
     shown = []
 
-    def activate_recorded(window):
-        # A window Visual Studio Code opened a moment before can demand attention after the first window was activated,
-        # which Just Perfection, with window-demands-attention-focus of this repository's settings, answers by
-        # activating it. The first window is then activated again, so that it keeps the focus for the steps after.
-        for _ in range(3):
-            session.call("activateWindow", window["id"])
-            if wait_for(lambda: focused(session)(window), 10) and not wait_for(lambda: not focused(session)(window), 2):
-                return
-            taker = next((w["id"] for w in session.windows() if w["focused"]), None)
-            print(f"VS Code: window {taker} has the focus instead of the first window, which is activated again",
-                  flush=True)
-
     def end_recording(window):
         shown[:] = session.call("recordGlobalMenuTitles", False)
 
@@ -3513,7 +3500,7 @@ def global_menu_vscode(session, checks, out_dir):
                                  "open, after a tap of Alt, closes the menu and opens a fourth window, which has the focus, "
                                  "and the top bar its menu",
                                  lambda window: own_menu(3)(window) and not menu_state(session)["open"]),
-                                (activate_recorded,
+                                (lambda window: session.call("activateWindow", window["id"]),
                                  "activating the first window focuses it, and the top bar shows its menu again",
                                  lambda window: focused(session)(window) and
                                  menu_state(session)["menuKey"] == menu_keys.get(window["id"])),
