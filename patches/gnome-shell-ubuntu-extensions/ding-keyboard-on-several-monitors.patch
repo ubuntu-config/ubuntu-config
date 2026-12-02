@@ -5,16 +5,17 @@ Description: Desktop Icons NG: Make the keyboard work on the desktops of several
  showing it, while the keyboard focus stayed in the first window, and choosing the desktop of the other monitor in the
  switcher of Ctrl+Alt+Tab hid the border.
  .
- The keyboard selection now shows on every monitor while any desktop window has the keyboard focus, and stays hidden
- while another window has it. The window of the icon selected with a key receives the keyboard focus: on Wayland, GTK
- asks for it with an activation token of the window which received the key, which mutter accepts for the latest key
- event of the window with the focus. The arrow keys start on the monitor whose desktop received them when the keyboard
- selection, or the icon which had it last, is on another monitor, as after choosing that desktop in the switcher or a
- click on it, and select the first icon there. On a monitor without icons they go on from the icon on the other
- monitor.
+ The keyboard selection now shows on every monitor while any desktop window has the keyboard focus. While another
+ window has it, the thick border is hidden, and the icon with the keyboard selection is drawn as the other selected
+ icons are, as the actions on the selection act on it too. It was drawn as not selected. The window of the icon
+ selected with a key receives the keyboard focus: on Wayland, GTK asks for it with an activation token of the window
+ which received the key, which mutter accepts for the latest key event of the window with the focus. The arrow keys
+ start on the monitor whose desktop received them when the keyboard selection, or the icon which had it last, is on
+ another monitor, as after choosing that desktop in the switcher or a click on it, and select the first icon there. On
+ a monitor without icons they go on from the icon on the other monitor.
 Author: Mitar
 Forwarded: no
-Last-Update: 2026-11-30
+Last-Update: 2026-12-02
 ---
 --- a/subprojects/desktop-icons-ng/app/desktopGrid.js
 +++ b/subprojects/desktop-icons-ng/app/desktopGrid.js
@@ -62,7 +63,12 @@ Last-Update: 2026-11-30
          this._desktopFilesChanged = false;
          this._readingDesktopFiles = false;
          this._desktopDir = DesktopIconsUtil.getDesktopDir();
-@@ -427,7 +428,7 @@
+@@ -423,11 +424,11 @@
+             new Gdk.RGBA({red: 0, green: 0, blue: 0, alpha: highContrast ? 0.9 : 0.5}) :
+             new Gdk.RGBA({red: 1, green: 1, blue: 1, alpha: highContrast ? 0.9 : 0.5});
+ 
+-        let style = `.desktop-icons-selected {
++        let style = `.desktop-icons-selected, .desktop-icons-keyboard-selected {
              background-color: rgba(${this.selectColor.red * 255},${this.selectColor.green * 255}, ${this.selectColor.blue * 255}, ${highContrast ? 0.7: 0.2});
              box-shadow: 0 0 0 1px rgba(${this.borderColor.red * 255},${this.borderColor.green * 255}, ${this.borderColor.blue * 255}, ${this.borderColor.alpha});
          }

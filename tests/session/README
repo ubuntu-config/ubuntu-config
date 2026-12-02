@@ -104,12 +104,13 @@ The tests:
                   a tiled window floating.
   desktop-keyboard-monitors
                   With a second monitor, selecting an icon of the other monitor with the arrow keys, Home or End moves
-                  the keyboard focus to the desktop window of that monitor, which Desktop Icons NG has for each
-                  monitor, and the icon shows that it is selected. This needs ding-keyboard-on-several-monitors.patch
-                  of patches/gnome-shell-ubuntu-extensions/. While another window has the focus, the selection stays
-                  hidden. Home selects the topmost icon of the leftmost column, which needs
-                  ding-home-end-first-last-icon.patch there, and End the bottommost icon of the rightmost column. The
-                  test compares screenshots of the second monitor, which has neither the top bar nor the dock.
+                  the keyboard focus to the desktop window of that monitor, which Desktop Icons NG has for each monitor,
+                  and the icon shows that it is selected. This needs ding-keyboard-on-several-monitors.patch of
+                  patches/gnome-shell-ubuntu-extensions/. While another window has the focus, the icon is drawn as the
+                  other selected icons are, without the thick border of the icon which the keys act on. Home selects the
+                  topmost icon of the leftmost column, which needs ding-home-end-first-last-icon.patch there, and End
+                  the bottommost icon of the rightmost column. The test compares screenshots of the second monitor,
+                  which has neither the top bar nor the dock.
   desktop-click-and-arrows
                   With a second monitor, a click on an icon moves the keyboard selection of Desktop Icons NG to it, so
                   that Return opens the clicked file, also after the keys selected an icon on the other monitor, which

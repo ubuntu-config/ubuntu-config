@@ -79,11 +79,13 @@ ding-keyboard-on-several-monitors.patch
     desktop again showed it again, as if the icon had been selected anew.
 
     The keyboard selection now shows on every monitor while any desktop window has the keyboard focus, so choosing a
-    desktop changes nothing, and it stays hidden while another window has the focus, as Launchpad bug 2147578 asked for.
-    The desktop windows lose and gain the focus one after the other, so Desktop Icons NG marks them once the change
-    settled. The window of the icon selected with a key receives the keyboard focus, which keeps a screen reader on the
-    icon selected. On Wayland, GTK asks for the focus with an activation token of the window which received the key,
-    which mutter accepts for the latest key event of the window with the focus. The arrow keys start on the monitor
+    desktop changes nothing. While another window has the focus, the thick border is hidden, as Launchpad bug 2147578
+    asked for, and the icon with the keyboard selection is drawn as the other selected icons are, as the actions on the
+    selection act on it too. It was drawn as not selected, while the icons selected with a click stayed drawn as
+    selected. The desktop windows lose and gain the focus one after the other, so Desktop Icons NG marks them once the
+    change settled. The window of the icon selected with a key receives the keyboard focus, which keeps a screen reader
+    on the icon selected. On Wayland, GTK asks for the focus with an activation token of the window which received the
+    key, which mutter accepts for the latest key event of the window with the focus. The arrow keys start on the monitor
     whose desktop received them when the keyboard selection, or the icon which had it last, is on another monitor, as
     after choosing that desktop in the switcher or a click on it, and select the first icon there. On a monitor without
     icons they go on from the icon on the other monitor.
@@ -96,13 +98,14 @@ ding-keyboard-on-several-monitors.patch
     The package has no tests of Desktop Icons NG. The session tests in tests/session/ check it with two monitors.
     desktop-keyboard-monitors presses Home and Right on the desktop of the first monitor, which select an icon of the
     second one, and checks that the desktop window of the second monitor has the focus and that a screenshot of the
-    second monitor shows the thick border. While a Text Editor window has the focus, the screenshot is the one without
-    the border, End and Left on the second monitor move the focus back to the first one, and End on the first monitor
-    moves it to the second one. desktop-click-and-arrows selects an icon on the first monitor with Home, gives the
-    keyboard focus to the desktop of the second monitor, as the switcher of Ctrl+Alt+Tab does, and checks that Down
-    twice selects the second icon of that monitor, which keeps the keyboard focus. desktop-selection selects an icon on
-    the second monitor with the keys, gives the keyboard focus to the desktop of the first monitor, and checks that a
-    screenshot of the second monitor still shows the thick border. Without the patch, these checks fail.
+    second monitor shows the thick border. While a Text Editor window has the focus, the screenshot is neither the one
+    without a selected icon nor the one with the thick border, End and Left on the second monitor move the focus back to
+    the first one, and End on the first monitor moves it to the second one. desktop-click-and-arrows selects an icon on
+    the first monitor with Home, gives the keyboard focus to the desktop of the second monitor, as the switcher of
+    Ctrl+Alt+Tab does, and checks that Down twice selects the second icon of that monitor, which keeps the keyboard
+    focus. desktop-selection selects an icon on the second monitor with the keys, gives the keyboard focus to the
+    desktop of the first monitor, and checks that a screenshot of the second monitor still shows the thick border.
+    Without the patch, these checks fail.
 
 ding-keyboard-and-mouse-select-alike.patch
     Makes Desktop Icons NG select with the keyboard and the mouse alike. It keeps the keyboard selection, the thick

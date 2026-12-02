@@ -848,8 +848,9 @@ def set_up_desktop_icons(session, checks):
 @test
 def desktop_keyboard_monitors(session, checks, out_dir):
     """With two monitors, selecting an icon of the other monitor with a key moves the keyboard focus to the desktop
-    window of that monitor, which Desktop Icons NG has for each monitor, and the icon shows that it is selected. The
-    selection stays hidden while another window has the focus. Home selects the topmost icon of the leftmost column,
+    window of that monitor, which Desktop Icons NG has for each monitor, and the icon shows that it is selected. While
+    another window has the focus, the icon is drawn as the other selected icons are, without the thick border of the
+    icon which the keys act on. Home selects the topmost icon of the leftmost column,
     although the first row of the second monitor, which has no top bar, is higher, and End the bottommost icon of the
     rightmost column. The focus needs ding-keyboard-on-several-monitors.patch, and Home needs
     ding-home-end-first-last-icon.patch of patches/gnome-shell-ubuntu-extensions/."""
@@ -890,8 +891,9 @@ def desktop_keyboard_monitors(session, checks, out_dir):
     if editor:
         session.call("moveResizeWindow", editor["id"], monitors[0][0] + 200, monitors[0][1] + 200, 800, 600)
     time.sleep(1)
-    checks.check("while another window has the focus, the icon does not show that it is selected",
-                 editor is not None and second_monitor("other-window") == unselected,
+    other_window = second_monitor("other-window")
+    checks.check("while another window has the focus, the icon is drawn as selected, without the thick border",
+                 editor is not None and other_window is not None and other_window not in (unselected, selected),
                  f"second-monitor-other-window.png, {window_summary(editor)}")
     focus_desktop(1)
     time.sleep(0.5)
