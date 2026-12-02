@@ -11,18 +11,11 @@ Description: Export the icons of menu items with the menus which Thunderbird exp
  and has the context properties, like fill: currentColor, which the item itself does not have. The model is dirtied
  when the image attribute of an item changes, and when a <menupopup> creates its shadow tree, which it does when it is
  first shown: only then are its items in the flattened tree and have a style, which their CSS icons need, and the
- desktop's opened event shows the popup for this. Reading the style of an item flushes style, which must not happen
- while the DOM is being changed, so the menu bar's model is recomputed from a runnable, which handles all the changes
- of a task at once, while the models of native context menus are recomputed right away as before. An item loads its
- icon again only when the icon's URL changes.
- .
- The desktop shows the icons as they are drawn, and its menus can have another color scheme than Thunderbird's, like
- dark menus in the top bar and light windows. The new preference widget.gtk.global-menu.icon-color-scheme sets the
- color scheme of the desktop's menus: 0 dark, 1 light, and 2, the default, the color scheme and text color of
- Thunderbird's own menus. With dark or light, a vector icon is drawn in that color scheme, and its context paint has
- the text color of Thunderbird's menus in that color scheme (MenuText) where it has the text color of the menu item.
- SVGImageContext::MaybeStoreContextPaint() accepts the color scheme and the value of currentcolor for that. Icons are
- loaded again when the preference changes.
+ desktop's opened event shows the popup for this. Every recomputation walks the whole menu bar and looks up the icon
+ of every item, so the menu bar's model is recomputed from a runnable, which handles all the changes of a task with
+ one recomputation, while the models of native context menus are recomputed right away as before. Each exported item
+ keeps its element alive, since the model is recomputed only after a removed element has left the DOM. An item loads
+ its icon again only when the icon's URL changes.
  .
  This is global-menu-icons.patch of patches/firefox/, proposed for Firefox as D346464, ported to Gecko 140, which has
  neither NativeMenu::GetIcon() nor the <img> children of menu items for their icons (Mozilla bug 1979338, Firefox
@@ -30,15 +23,14 @@ Description: Export the icons of menu items with the menus which Thunderbird exp
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2098059
 Forwarded: not-needed
-Last-Update: 2026-11-30
+Last-Update: 2026-12-02
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -5,7 +5,19 @@
+@@ -5,7 +5,18 @@
  
  #include "NativeMenuGtk.h"
  #include "AsyncDBus.h"
 +#include "ImageRegion.h"
-+#include "mozilla/LookAndFeel.h"
 +#include "mozilla/SVGImageContext.h"
 +#include "mozilla/UniquePtr.h"
 +#include "mozilla/WeakPtr.h"
@@ -53,15 +45,7 @@ Last-Update: 2026-11-30
  #include "mozilla/BasicEvents.h"
  #include "mozilla/dom/Document.h"
  #include "mozilla/dom/DocumentInlines.h"
-@@ -187,6 +199,7 @@
-     }
-     RecomputeModel();
-     mDirty = false;
-+    mRemovedChildren.Clear();
-   }
- 
-   bool IsShowing() { return mShowing; }
-@@ -200,16 +213,43 @@
+@@ -200,16 +211,39 @@
    virtual void RecomputeModel() = 0;
    virtual ~MenuModel() { mElement->RemoveMutationObserver(this); }
  
@@ -97,20 +81,17 @@ Last-Update: 2026-11-30
    bool mDirty = true;
    bool mShowing = false;
 +  // Whether DirtyModel() recomputes a showing model from a runnable, for a
-+  // model whose recomputation reads styles, which must not happen while the
-+  // DOM is being changed.
++  // model whose recomputation is too expensive to repeat for every change.
 +  bool mRecomputeFromRunnable = false;
 +  bool mRecomputePending = false;
-+  // The children removed since the model was recomputed last, kept alive until
-+  // it is recomputed, so that no item outlives the element it was created for.
-+  nsTArray<RefPtr<nsIContent>> mRemovedChildren;
  };
  
  class MenuModelGMenu final : public MenuModel {
-@@ -235,26 +275,40 @@
+@@ -234,6 +268,15 @@
+ };
  
  NS_IMPL_ISUPPORTS(MenuModel, nsIMutationObserver)
- 
++
 +// Whether aNode is content of the shadow tree of a <menupopup>, which the popup
 +// creates when it is first shown, before which its items are not in the
 +// flattened tree and have no style, which their icons need, see GetMenuIcon().
@@ -119,22 +100,10 @@ Last-Update: 2026-11-30
 +  return shadow && shadow->GetHost() &&
 +         shadow->GetHost()->IsXULElement(nsGkAtoms::menupopup);
 +}
-+
+ 
  void MenuModel::ContentWillBeRemoved(nsIContent* aChild,
                                       const BatchRemovalState* aState) {
-   if (NodeIsRelevant(*aChild)) {
--    // Keep the child alive until the model is recomputed, so that no item
--    // outlives the element it was created for.
--    nsContentUtils::AddScriptRunner(NS_NewRunnableFunction(
--        "MenuModel::ContentWillBeRemoved",
--        [self = RefPtr{this}, child = RefPtr{aChild}] { self->DirtyModel(); }));
-+    mRemovedChildren.AppendElement(aChild);
-+    // The child is still in the DOM, so the model is dirtied once it is
-+    // removed.
-+    nsContentUtils::AddScriptRunner(
-+        NS_NewRunnableFunction("MenuModel::ContentWillBeRemoved",
-+                               [self = RefPtr{this}] { self->DirtyModel(); }));
-   }
+@@ -247,13 +290,13 @@
  }
  
  void MenuModel::ContentInserted(nsIContent* aChild) {
@@ -144,20 +113,13 @@ Last-Update: 2026-11-30
    }
  }
  
--void MenuModel::ContentAppended(nsIContent* aChild) {
+ void MenuModel::ContentAppended(nsIContent* aChild) {
 -  if (NodeIsRelevant(*aChild)) {
--    DirtyModel();
-+void MenuModel::ContentAppended(nsIContent* aFirstNewContent) {
-+  for (nsIContent* child = aFirstNewContent; child;
-+       child = child->GetNextSibling()) {
-+    if (NodeIsRelevant(*child) || IsMenuPopupShadowContent(*child)) {
-+      DirtyModel();
-+      return;
-+    }
++  if (NodeIsRelevant(*aChild) || IsMenuPopupShadowContent(*aChild)) {
+     DirtyModel();
    }
  }
- 
-@@ -264,7 +318,8 @@
+@@ -264,7 +307,8 @@
    if (NodeIsRelevant(*aElement) &&
        (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
         aAttribute == nsGkAtoms::accesskey ||
@@ -167,42 +129,50 @@ Last-Update: 2026-11-30
      DirtyModel();
    }
  }
-@@ -461,17 +516,34 @@
- 
- #ifdef MOZ_ENABLE_DBUS
- 
-+static constexpr nsLiteralCString kDBusMenuIconColorSchemePref =
-+    "widget.gtk.global-menu.icon-color-scheme"_ns;
-+
- class MenubarModelDBus final : public MenuModel {
-  public:
-   explicit MenubarModelDBus(dom::Element* aElement) : MenuModel(aElement) {
+@@ -467,6 +511,12 @@
      mRoot = dont_AddRef(dbusmenu_menuitem_new());
      dbusmenu_menuitem_set_root(mRoot.get(), true);
      mShowing = true;
-+    // SyncChildren() reads the style of the icons, see GetMenuIcon().
++    // SyncChildren() walks the whole menu bar and looks up the icon of every
++    // item, see GetMenuIcon(). A menu adds its items one by one, and a
++    // <menupopup> creates its shadow tree when it is first shown, so
++    // recomputing for every change would walk the menu bar several times for
++    // each item.
 +    mRecomputeFromRunnable = true;
-+    Preferences::RegisterCallback(IconColorSchemeChanged,
-+                                  kDBusMenuIconColorSchemePref, this);
    }
  
    DbusmenuMenuitem* Root() const { return mRoot.get(); }
+@@ -643,10 +693,28 @@
+                         reinterpret_cast<gpointer>(cast_<uintptr_t>(aValue))); \
+     }
  
-  protected:
-+  ~MenubarModelDBus() override {
-+    Preferences::UnregisterCallback(IconColorSchemeChanged,
-+                                    kDBusMenuIconColorSchemePref, this);
-+  }
-+
-+  // Recomputing the model loads the icons again in the new color scheme.
-+  static void IconColorSchemeChanged(const char*, void* aModel) {
-+    static_cast<MenubarModelDBus*>(aModel)->DirtyModel();
-+  }
-+
-   void RecomputeModel() override;
+-PROP(dom::Element*, Element, "moz-menu-item-element", reinterpret_cast);
+ PROP(DBusItemKind, Kind, "moz-menu-item-kind", static_cast);
  
-   // Brings the children of aParent in line with the children of aElement.
-@@ -743,6 +815,245 @@
+ #  undef PROP
++
++// The element of an item, which the item keeps alive, so that no item outlives
++// the element it was created for, also when the model is recomputed only after
++// the element was removed.
++static dom::Element* Element(DbusmenuMenuitem* aItem) {
++  return static_cast<dom::Element*>(
++      g_object_get_data(G_OBJECT(aItem), "moz-menu-item-element"));
++}
++
++static void SetElement(DbusmenuMenuitem* aItem, const dom::Element* aElement) {
++  if (!aElement) {
++    g_object_set_data(G_OBJECT(aItem), "moz-menu-item-element", nullptr);
++    return;
++  }
++  RefPtr element = const_cast<dom::Element*>(aElement);
++  g_object_set_data_full(
++      G_OBJECT(aItem), "moz-menu-item-element", element.forget().take(),
++      [](gpointer aData) { static_cast<dom::Element*>(aData)->Release(); });
++}
+ 
+ static void ForgetElements(DbusmenuMenuitem* aItem) {
+   SetElement(aItem, nullptr);
+@@ -743,6 +811,217 @@
    return aChildren.InsertElementAt(aPosition, std::move(item))->get();
  }
  
@@ -210,20 +180,6 @@ Last-Update: 2026-11-30
 +// them, so that they stay sharp on screens with a scale of up to 2. Clients
 +// scale larger icons down to the size they show.
 +static constexpr int32_t kDBusMenuIconSize = 32;
-+
-+// The color scheme of the desktop's menus, see
-+// widget.gtk.global-menu.icon-color-scheme, or Nothing() for the color scheme
-+// of Firefox's own menus.
-+static Maybe<ColorScheme> DBusMenuIconColorScheme() {
-+  switch (StaticPrefs::widget_gtk_global_menu_icon_color_scheme()) {
-+    case 0:
-+      return Some(ColorScheme::Dark);
-+    case 1:
-+      return Some(ColorScheme::Light);
-+    default:
-+      return Nothing();
-+  }
-+}
 +
 +// The icon of a <menu> or <menuitem> element, and the element's style for the
 +// context paint of a vector icon.
@@ -297,10 +253,9 @@ Last-Update: 2026-11-30
 +  return {std::move(uri), std::move(style)};
 +}
 +
-+// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The
-+// icon is loaded whenever the URL of the item's icon or the color scheme of the
-+// desktop's menus changes, and set as the icon data of the item once it is
-+// loaded.
++// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The icon is
++// loaded whenever the URL of the item's icon changes, and set as the icon data
++// of the item once it is loaded.
 +class DBusMenuItemIcon final : public IconLoader::Listener {
 + public:
 +  explicit DBusMenuItemIcon(DbusmenuMenuitem* aItem) : mItem(aItem) {}
@@ -317,12 +272,10 @@ Last-Update: 2026-11-30
 +    if (icon) {
 +      icon.mURI->GetSpec(spec);
 +    }
-+    Maybe<ColorScheme> colorScheme = DBusMenuIconColorScheme();
-+    if (spec == mSpec && colorScheme == mColorScheme) {
++    if (spec == mSpec) {
 +      return;
 +    }
 +    mSpec = spec;
-+    mColorScheme = colorScheme;
 +    if (mLoader) {
 +      mLoader->Destroy();
 +      mLoader = nullptr;
@@ -365,10 +318,7 @@ Last-Update: 2026-11-30
 +  // Returns aImage at kDBusMenuIconSize. A vector image is drawn with the
 +  // context paint of the menu item's style, as the menus in the window draw it,
 +  // so that an icon which uses context-fill or context-stroke has the colors of
-+  // the menu item and not its fallback colors. With the color scheme of the
-+  // desktop's menus, it is drawn in that color scheme, and the text color of
-+  // Firefox's menus in that color scheme replaces the text color of the menu
-+  // item, so that an icon in the text color matches the desktop's menus.
++  // the menu item and not its fallback colors.
 +  already_AddRefed<GdkPixbuf> ToPixbuf(imgIContainer* aImage) {
 +    const nsIntSize size(kDBusMenuIconSize, kDBusMenuIconSize);
 +    RefPtr<nsPresContext> presContext = mPresContext.get();
@@ -383,15 +333,9 @@ Last-Update: 2026-11-30
 +      return nullptr;
 +    }
 +    gfxContext context(drawTarget);
-+    Maybe<nscolor> currentColor;
-+    if (mColorScheme) {
-+      currentColor =
-+          Some(LookAndFeel::Color(LookAndFeel::ColorID::Menutext, *mColorScheme,
-+                                  LookAndFeel::UseStandins::No));
-+    }
 +    SVGImageContext svgContext;
 +    SVGImageContext::MaybeStoreContextPaint(svgContext, *presContext, *mStyle,
-+                                            aImage, mColorScheme, currentColor);
++                                            aImage);
 +    if (aImage->Draw(
 +            &context, size, image::ImageRegion::Create(size),
 +            imgIContainer::FRAME_CURRENT, gfx::SamplingFilter::POINT,
@@ -413,8 +357,6 @@ Last-Update: 2026-11-30
 +  WeakPtr<nsPresContext> mPresContext;
 +  // The URL of the icon loaded last, empty for an item without an icon.
 +  nsCString mSpec;
-+  // The color scheme of the desktop's menus when the icon was loaded last.
-+  Maybe<ColorScheme> mColorScheme;
 +};
 +
 +namespace Props {
@@ -448,7 +390,7 @@ Last-Update: 2026-11-30
  // Returns the value of a localized boolean preference of the menus, which the
  // menus in the window read for the access keys of their labels as well
  // (MozTextLabel in toolkit/content/widgets/text.js), and true when it has none.
-@@ -863,7 +1174,9 @@
+@@ -863,7 +1142,9 @@
        UpdateAccel(item, element);
        UpdateRadioOrCheck(item, element);
        UpdateEnabled(item, element);
@@ -459,101 +401,3 @@ Last-Update: 2026-11-30
        continue;
      }
      if (child->IsXULElement(nsGkAtoms::menuseparator)) {
---- a/layout/svg/SVGImageContext.h
-+++ b/layout/svg/SVGImageContext.h
-@@ -57,9 +57,14 @@
-                                      nsIFrame* aFromFrame,
-                                      imgIContainer* aImgContainer);
- 
--  static void MaybeStoreContextPaint(SVGImageContext& aContext,
--                                     const nsPresContext&, const ComputedStyle&,
--                                     imgIContainer*);
-+  // For an image drawn for another context than the one of the style,
-+  // aColorScheme replaces the color scheme of the style, and aCurrentColor
-+  // replaces the color of the style as the value of currentcolor in the context
-+  // paint.
-+  static void MaybeStoreContextPaint(
-+      SVGImageContext& aContext, const nsPresContext&, const ComputedStyle&,
-+      imgIContainer*, const Maybe<ColorScheme>& aColorScheme = Nothing(),
-+      const Maybe<nscolor>& aCurrentColor = Nothing());
- 
-   static void MaybeStoreContextPaint(SVGImageContext& aContext,
-                                      nsISVGPaintContext* aPaintContext,
---- a/layout/svg/SVGImageContext.cpp
-+++ b/layout/svg/SVGImageContext.cpp
-@@ -29,17 +29,20 @@
- }
- 
- /* static */
--void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
--                                             const nsPresContext& aPresContext,
--                                             const ComputedStyle& aStyle,
--                                             imgIContainer* aImgContainer) {
-+void SVGImageContext::MaybeStoreContextPaint(
-+    SVGImageContext& aContext, const nsPresContext& aPresContext,
-+    const ComputedStyle& aStyle, imgIContainer* aImgContainer,
-+    const Maybe<ColorScheme>& aColorScheme,
-+    const Maybe<nscolor>& aCurrentColor) {
-   if (aImgContainer->GetType() != imgIContainer::TYPE_VECTOR) {
-     // Avoid this overhead for raster images.
-     return;
-   }
- 
--  if (StaticPrefs::svg_embedder_prefers_color_scheme_content_enabled() ||
--      aPresContext.Document()->ChromeRulesEnabled()) {
-+  if (aColorScheme) {
-+    aContext.SetColorScheme(aColorScheme);
-+  } else if (StaticPrefs::svg_embedder_prefers_color_scheme_content_enabled() ||
-+             aPresContext.Document()->ChromeRulesEnabled()) {
-     auto scheme = LookAndFeel::ColorSchemeForStyle(
-         *aPresContext.Document(), aStyle.StyleUI()->mColorScheme.bits,
-         ColorSchemeMode::Preferred);
-@@ -53,6 +56,11 @@
-     return;
-   }
- 
-+  auto calcColor = [&](const StyleColor& aColor) {
-+    return aCurrentColor ? aColor.CalcColor(*aCurrentColor)
-+                         : aColor.CalcColor(aStyle);
-+  };
-+
-   bool haveContextPaint = false;
- 
-   auto contextPaint = MakeRefPtr<SVGEmbeddingContextPaint>();
-@@ -60,12 +68,12 @@
-   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::FILL) &&
-       style->mFill.kind.IsColor()) {
-     haveContextPaint = true;
--    contextPaint->SetFill(style->mFill.kind.AsColor().CalcColor(aStyle));
-+    contextPaint->SetFill(calcColor(style->mFill.kind.AsColor()));
-   }
-   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::STROKE) &&
-       style->mStroke.kind.IsColor()) {
-     haveContextPaint = true;
--    contextPaint->SetStroke(style->mStroke.kind.AsColor().CalcColor(aStyle));
-+    contextPaint->SetStroke(calcColor(style->mStroke.kind.AsColor()));
-   }
-   if (style->mMozContextProperties.bits &
-       StyleContextPropertyBits::FILL_OPACITY) {
---- a/modules/libpref/init/StaticPrefList.yaml
-+++ b/modules/libpref/init/StaticPrefList.yaml
-@@ -18564,6 +18564,19 @@
-   value: false
-   mirror: always
- 
-+# The color scheme of the desktop's menus, in which the global menubar draws
-+# the icons whose colors follow the colors of the menu, like the icon of a page
-+# without a favicon, or a favicon with a variant for the dark color scheme. The
-+# desktop shows the icons as they are drawn, and its menus can have another
-+# color scheme than Firefox's, like dark menus in the top bar and light windows.
-+#   0: Dark
-+#   1: Light
-+#   2: The color scheme and the text color of Firefox's own menus
-+- name: widget.gtk.global-menu.icon-color-scheme
-+  type: int32_t
-+  value: 2
-+  mirror: always
-+
- # Whether GTK global menubar support is enabled using wayland's experimental
- # dbus_annotation protocol:
- # https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/52

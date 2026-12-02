@@ -38,18 +38,19 @@ global-menu-no-placeholder-items.patch
 global-menu-disabled-items.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch
+global-menu-icon-color-scheme.patch
     The global menu patches of patches/firefox/, ported to Gecko 140. The first four, from Firefox 162, update the
     exported items in place instead of creating all of them again at every change, for Mozilla bug 2029836 (KDE Plasma's
     global menu disappeared when nested menus opened) and bug 2013119 (lag with the global menu on Wayland), and the
-    last two build on them. global-menu-mnemonics.patch underlines the access keys of the menus in the top bar, so that
-    Alt with the letter of a menu opens it. global-menu-icons.patch exports the icons of the menu items, like the icons
-    of the folders in the folder menus, drawn for the dark menus of the top bar with the preference
-    widget.gtk.global-menu.icon-color-scheme, which thunderbird/policies.json sets. Gecko 140 has neither
-    NativeMenu::GetIcon() nor the <img> children of menu items for their icons, so the port finds an item's icon as the
-    macOS menu bar of Gecko 140 does, see the patch. A check or radio item exports no icon from its list-style-image,
-    which Thunderbird's menus set to a check mark while the item is checked, as the top bar draws its own mark from the
-    exported toggle state. An item of a closed <menupopup> has no style until the popup is first shown, so the icons of
-    its items are read once the desktop opens it.
+    last three build on them. global-menu-mnemonics.patch underlines the access keys of the menus in the top bar, so
+    that Alt with the letter of a menu opens it. global-menu-icons.patch exports the icons of the menu items, such as
+    the icons of the folders in the folder menus, and global-menu-icon-color-scheme.patch draws them for the dark menus
+    of the top bar with the preference widget.gtk.global-menu.icon-color-scheme, which thunderbird/policies.json sets.
+    Gecko 140 has neither NativeMenu::GetIcon() nor the <img> children of menu items for their icons, so the port finds
+    an item's icon as the macOS menu bar of Gecko 140 does, see the patch. A check or radio item exports no icon from
+    its list-style-image, which Thunderbird's menus set to a check mark while the item is checked, as the top bar draws
+    its own mark from the exported toggle state. An item of a closed <menupopup> has no style until the popup is first
+    shown, so the icons of its items are read once the desktop opens it.
 
     The session test global-menu-thunderbird checks them: the top bar underlines the access keys and Alt+F opens File,
     the folders of Go > Folder > Local Folders have their icons, drawn light for the dark menus of the top bar, plain

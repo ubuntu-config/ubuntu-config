@@ -189,6 +189,7 @@ global-menu-no-placeholder-items.patch
 global-menu-disabled-items.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch
+global-menu-icon-color-scheme.patch
     Complete the menus which Firefox exports for the top bar (the global menu bar, widget.gtk.global-menu.enabled, see
     "Application menus in the top bar" in README.md). Firefox exports the menus of its menu bar with the dbusmenu
     protocol, whose labels mark the underlined letter with an underscore before it, as GTK labels do. Firefox exported
@@ -201,27 +202,31 @@ global-menu-icons.patch
     the size at which menus show icons, so that they stay sharp on screens with a scale of up to 2, a vector icon with
     the colors of its menu item (SVG context paint), as in the menus in the window. A menu item adds its icon only when
     it is first shown, after it was exported, so the patch looks at an item's icon again when its image element is added
-    or changes, as Firefox's macOS menu bar does (nsMenuItemX). Submenus, such as bookmark folders, have no icon in the
-    top bar. The top bar shows the icons as Firefox draws them, and its menus are dark while windows are light (see
-    configure-gnome-desktop.sh), so the icon of a page without a favicon, in the text color of Firefox's light menus, was
-    dark on dark. The patch adds the preference widget.gtk.global-menu.icon-color-scheme, the color scheme of the
-    desktop's menus, which firefox/policies.json sets to dark: Firefox then draws a vector icon in the dark color scheme,
-    and in the text color of its own dark menus where the icon has the text color of its menu item. An SVG favicon with
-    a variant for the dark color scheme shows that variant. Container icons keep their colors.
+    or changes, as Firefox's macOS menu bar does (nsMenuItemX). The menu bar's model is recomputed once for all the
+    changes of a task, so that the first open of a Bookmarks menu with many bookmarks, whose items Places adds one by
+    one, does not walk the whole menu bar several times for each item. Submenus, such as bookmark folders, have no icon
+    in the top bar. The top bar shows the icons as Firefox draws them, and its menus are dark while windows are light
+    (see configure-gnome-desktop.sh), so the icon of a page without a favicon, in the text color of Firefox's light
+    menus, is dark on dark with global-menu-icons.patch alone. global-menu-icon-color-scheme.patch adds the preference
+    widget.gtk.global-menu.icon-color-scheme, the color scheme of the desktop's menus, which firefox/policies.json sets
+    to dark: Firefox then draws a vector icon in the dark color scheme, and in the text color of its own dark menus
+    where the icon has the text color of its menu item. An SVG favicon with a variant for the dark color scheme shows
+    that variant. Container icons keep their colors.
 
     The first four patches are from Firefox 162. Firefox 161 removes and creates again all exported items whenever an
     item is added or removed, or its label, disabled or hidden state changes, and the four patches update the items in
     place instead, for Mozilla bug 2029836 (KDE Plasma's global menu disappeared when nested menus opened) and bug
-    2013119 (Firefox lagged with the global menu on Wayland). The last two patches are written for Firefox 162 and
+    2013119 (Firefox lagged with the global menu on Wayland). The last three patches are written for Firefox 162 and
     later, and apply to 161 only after them. An item with an icon then loads its icon once, and again only when the
     icon changes, not at every change of the menus.
 
-    The session test global-menu-firefox checks the last two: Alt+F opens File, the History menu lists a page whose
+    The session test global-menu-firefox checks the last three: Alt+F opens File, the History menu lists a page whose
     title has underscores with its whole title and its icon, a page without a favicon with the default page icon in
     light colors, and a page bookmarked with Ctrl+D has its icon the first time its folder opens.
     global-menu-mnemonics.patch is in Firefox 163, merged for Mozilla bug 2098058 from D346463 on
-    phabricator.services.mozilla.com, and global-menu-icons.patch is proposed as D346464 for bug 2098059. Drop the first
-    four once the PPA's Firefox is 162 or newer, and global-menu-mnemonics.patch once it is 163 or newer.
+    phabricator.services.mozilla.com, and global-menu-icons.patch is proposed as D346464 for bug 2098059.
+    global-menu-icon-color-scheme.patch is proposed as D348198 for bug 2100454. Drop the first four once the PPA's
+    Firefox is 162 or newer, and global-menu-mnemonics.patch once it is 163 or newer.
 
 quit-action.patch
     Exports the action "quit" on the session bus, in an action group which every toplevel window and dialog announces

@@ -3572,7 +3572,8 @@ def global_menu_firefox(session, checks, out_dir):
     icon, and so has the bookmark of the page the first time its folder opens, although Firefox adds the icon of a menu
     item only when it first shows the item, after it exported the item. The page visited before has no favicon, so its
     entry has Firefox's default page icon, which Firefox draws in the text color of its menus, and for the dark menus
-    of the top bar with widget.gtk.global-menu.icon-color-scheme of firefox/policies.json, so its pixels are light. The History menu keeps the order of its entries
+    of the top bar with widget.gtk.global-menu.icon-color-scheme of firefox/policies.json and
+    global-menu-icon-color-scheme.patch, so its pixels are light. The History menu keeps the order of its entries
     while it opens again, although Firefox lists them anew then, see DbusMenuModel._queuePropertiesChanged(), and the
     entry of a closed tab in its submenu Recently Closed Tabs keeps its icon while the submenu opens again, although
     Firefox exports the entry first without its icon then, see DbusMenuModel._submenuOpenStateChanged(). In a new

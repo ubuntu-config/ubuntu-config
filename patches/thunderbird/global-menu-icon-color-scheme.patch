@@ -1,0 +1,243 @@
+Description: Add a preference for the color scheme of the icons of the menu items which Thunderbird exports over D-Bus.
+ The desktop shows the icons of the exported menu items as Thunderbird draws them, in the colors of Thunderbird's own
+ menus, and its menus can have another color scheme than Thunderbird's, such as dark menus in the top bar and light
+ windows. The new preference widget.gtk.global-menu.icon-color-scheme sets the color scheme of the desktop's menus:
+ 0 dark, 1 light, and 2, the default, the color scheme and text color of Thunderbird's own menus. With dark or light,
+ a vector icon is drawn in that color scheme, and its context paint has the text color of Thunderbird's menus in that
+ color scheme (MenuText) where it has the text color of the menu item. SVGImageContext::MaybeStoreContextPaint()
+ accepts the color scheme and the value of currentcolor for that. Icons are loaded again when the preference changes.
+ .
+ This is global-menu-icon-color-scheme.patch of patches/firefox/, proposed for Firefox as D348198, ported to Gecko 140.
+Author: Mitar
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2100454
+Forwarded: not-needed
+Last-Update: 2026-12-02
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -6,6 +6,7 @@
+ #include "NativeMenuGtk.h"
+ #include "AsyncDBus.h"
+ #include "ImageRegion.h"
++#include "mozilla/LookAndFeel.h"
+ #include "mozilla/SVGImageContext.h"
+ #include "mozilla/UniquePtr.h"
+ #include "mozilla/WeakPtr.h"
+@@ -505,6 +506,9 @@
+ 
+ #ifdef MOZ_ENABLE_DBUS
+ 
++static constexpr nsLiteralCString kDBusMenuIconColorSchemePref =
++    "widget.gtk.global-menu.icon-color-scheme"_ns;
++
+ class MenubarModelDBus final : public MenuModel {
+  public:
+   explicit MenubarModelDBus(dom::Element* aElement) : MenuModel(aElement) {
+@@ -517,11 +521,23 @@
+     // recomputing for every change would walk the menu bar several times for
+     // each item.
+     mRecomputeFromRunnable = true;
++    Preferences::RegisterCallback(IconColorSchemeChanged,
++                                  kDBusMenuIconColorSchemePref, this);
+   }
+ 
+   DbusmenuMenuitem* Root() const { return mRoot.get(); }
+ 
+  protected:
++  ~MenubarModelDBus() override {
++    Preferences::UnregisterCallback(IconColorSchemeChanged,
++                                    kDBusMenuIconColorSchemePref, this);
++  }
++
++  // Recomputing the model loads the icons again in the new color scheme.
++  static void IconColorSchemeChanged(const char*, void* aModel) {
++    static_cast<MenubarModelDBus*>(aModel)->DirtyModel();
++  }
++
+   void RecomputeModel() override;
+ 
+   // Brings the children of aParent in line with the children of aElement.
+@@ -816,6 +832,20 @@
+ // scale larger icons down to the size they show.
+ static constexpr int32_t kDBusMenuIconSize = 32;
+ 
++// The color scheme of the desktop's menus, see
++// widget.gtk.global-menu.icon-color-scheme, or Nothing() for the color scheme
++// of Firefox's own menus.
++static Maybe<ColorScheme> DBusMenuIconColorScheme() {
++  switch (StaticPrefs::widget_gtk_global_menu_icon_color_scheme()) {
++    case 0:
++      return Some(ColorScheme::Dark);
++    case 1:
++      return Some(ColorScheme::Light);
++    default:
++      return Nothing();
++  }
++}
++
+ // The icon of a <menu> or <menuitem> element, and the element's style for the
+ // context paint of a vector icon.
+ struct DBusMenuIconSource {
+@@ -888,9 +918,10 @@
+   return {std::move(uri), std::move(style)};
+ }
+ 
+-// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The icon is
+-// loaded whenever the URL of the item's icon changes, and set as the icon data
+-// of the item once it is loaded.
++// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The
++// icon is loaded whenever the URL of the item's icon or the color scheme of the
++// desktop's menus changes, and set as the icon data of the item once it is
++// loaded.
+ class DBusMenuItemIcon final : public IconLoader::Listener {
+  public:
+   explicit DBusMenuItemIcon(DbusmenuMenuitem* aItem) : mItem(aItem) {}
+@@ -907,10 +938,12 @@
+     if (icon) {
+       icon.mURI->GetSpec(spec);
+     }
+-    if (spec == mSpec) {
++    Maybe<ColorScheme> colorScheme = DBusMenuIconColorScheme();
++    if (spec == mSpec && colorScheme == mColorScheme) {
+       return;
+     }
+     mSpec = spec;
++    mColorScheme = colorScheme;
+     if (mLoader) {
+       mLoader->Destroy();
+       mLoader = nullptr;
+@@ -953,7 +986,10 @@
+   // Returns aImage at kDBusMenuIconSize. A vector image is drawn with the
+   // context paint of the menu item's style, as the menus in the window draw it,
+   // so that an icon which uses context-fill or context-stroke has the colors of
+-  // the menu item and not its fallback colors.
++  // the menu item and not its fallback colors. With the color scheme of the
++  // desktop's menus, it is drawn in that color scheme, and the text color of
++  // Firefox's menus in that color scheme replaces the text color of the menu
++  // item, so that an icon in the text color matches the desktop's menus.
+   already_AddRefed<GdkPixbuf> ToPixbuf(imgIContainer* aImage) {
+     const nsIntSize size(kDBusMenuIconSize, kDBusMenuIconSize);
+     RefPtr<nsPresContext> presContext = mPresContext.get();
+@@ -968,9 +1004,15 @@
+       return nullptr;
+     }
+     gfxContext context(drawTarget);
++    Maybe<nscolor> currentColor;
++    if (mColorScheme) {
++      currentColor =
++          Some(LookAndFeel::Color(LookAndFeel::ColorID::Menutext, *mColorScheme,
++                                  LookAndFeel::UseStandins::No));
++    }
+     SVGImageContext svgContext;
+     SVGImageContext::MaybeStoreContextPaint(svgContext, *presContext, *mStyle,
+-                                            aImage);
++                                            aImage, mColorScheme, currentColor);
+     if (aImage->Draw(
+             &context, size, image::ImageRegion::Create(size),
+             imgIContainer::FRAME_CURRENT, gfx::SamplingFilter::POINT,
+@@ -992,6 +1034,8 @@
+   WeakPtr<nsPresContext> mPresContext;
+   // The URL of the icon loaded last, empty for an item without an icon.
+   nsCString mSpec;
++  // The color scheme of the desktop's menus when the icon was loaded last.
++  Maybe<ColorScheme> mColorScheme;
+ };
+ 
+ namespace Props {
+--- a/layout/svg/SVGImageContext.h
++++ b/layout/svg/SVGImageContext.h
+@@ -57,9 +57,14 @@
+                                      nsIFrame* aFromFrame,
+                                      imgIContainer* aImgContainer);
+ 
+-  static void MaybeStoreContextPaint(SVGImageContext& aContext,
+-                                     const nsPresContext&, const ComputedStyle&,
+-                                     imgIContainer*);
++  // For an image drawn for another context than the one of the style,
++  // aColorScheme replaces the color scheme of the style, and aCurrentColor
++  // replaces the color of the style as the value of currentcolor in the context
++  // paint.
++  static void MaybeStoreContextPaint(
++      SVGImageContext& aContext, const nsPresContext&, const ComputedStyle&,
++      imgIContainer*, const Maybe<ColorScheme>& aColorScheme = Nothing(),
++      const Maybe<nscolor>& aCurrentColor = Nothing());
+ 
+   static void MaybeStoreContextPaint(SVGImageContext& aContext,
+                                      nsISVGPaintContext* aPaintContext,
+--- a/layout/svg/SVGImageContext.cpp
++++ b/layout/svg/SVGImageContext.cpp
+@@ -29,17 +29,20 @@
+ }
+ 
+ /* static */
+-void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
+-                                             const nsPresContext& aPresContext,
+-                                             const ComputedStyle& aStyle,
+-                                             imgIContainer* aImgContainer) {
++void SVGImageContext::MaybeStoreContextPaint(
++    SVGImageContext& aContext, const nsPresContext& aPresContext,
++    const ComputedStyle& aStyle, imgIContainer* aImgContainer,
++    const Maybe<ColorScheme>& aColorScheme,
++    const Maybe<nscolor>& aCurrentColor) {
+   if (aImgContainer->GetType() != imgIContainer::TYPE_VECTOR) {
+     // Avoid this overhead for raster images.
+     return;
+   }
+ 
+-  if (StaticPrefs::svg_embedder_prefers_color_scheme_content_enabled() ||
+-      aPresContext.Document()->ChromeRulesEnabled()) {
++  if (aColorScheme) {
++    aContext.SetColorScheme(aColorScheme);
++  } else if (StaticPrefs::svg_embedder_prefers_color_scheme_content_enabled() ||
++             aPresContext.Document()->ChromeRulesEnabled()) {
+     auto scheme = LookAndFeel::ColorSchemeForStyle(
+         *aPresContext.Document(), aStyle.StyleUI()->mColorScheme.bits,
+         ColorSchemeMode::Preferred);
+@@ -53,6 +56,11 @@
+     return;
+   }
+ 
++  auto calcColor = [&](const StyleColor& aColor) {
++    return aCurrentColor ? aColor.CalcColor(*aCurrentColor)
++                         : aColor.CalcColor(aStyle);
++  };
++
+   bool haveContextPaint = false;
+ 
+   auto contextPaint = MakeRefPtr<SVGEmbeddingContextPaint>();
+@@ -60,12 +68,12 @@
+   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::FILL) &&
+       style->mFill.kind.IsColor()) {
+     haveContextPaint = true;
+-    contextPaint->SetFill(style->mFill.kind.AsColor().CalcColor(aStyle));
++    contextPaint->SetFill(calcColor(style->mFill.kind.AsColor()));
+   }
+   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::STROKE) &&
+       style->mStroke.kind.IsColor()) {
+     haveContextPaint = true;
+-    contextPaint->SetStroke(style->mStroke.kind.AsColor().CalcColor(aStyle));
++    contextPaint->SetStroke(calcColor(style->mStroke.kind.AsColor()));
+   }
+   if (style->mMozContextProperties.bits &
+       StyleContextPropertyBits::FILL_OPACITY) {
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -18564,6 +18564,19 @@
+   value: false
+   mirror: always
+ 
++# The color scheme of the desktop's menus, in which the global menubar draws
++# the icons whose colors follow the colors of the menu, like the icon of a page
++# without a favicon, or a favicon with a variant for the dark color scheme. The
++# desktop shows the icons as they are drawn, and its menus can have another
++# color scheme than Firefox's, like dark menus in the top bar and light windows.
++#   0: Dark
++#   1: Light
++#   2: The color scheme and the text color of Firefox's own menus
++- name: widget.gtk.global-menu.icon-color-scheme
++  type: int32_t
++  value: 2
++  mirror: always
++
+ # Whether GTK global menubar support is enabled using wayland's experimental
+ # dbus_annotation protocol:
+ # https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/52
