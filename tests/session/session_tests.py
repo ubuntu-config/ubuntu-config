@@ -3426,10 +3426,12 @@ def global_menu_vscode(session, checks, out_dir):
     does, a menu of its own for each window. New Window in its File menu opens a window, and so does Ctrl+Shift+N, which
     the global menu leaves to the window, also while the menu of the application's name is open after a tap of Alt. The
     top bar shows the menu of each new window once it has the focus, and the menu of the first window again once it is
-    activated. Full Screen in its View menu acts only when Electron has a focused window. It comes last, as a fullscreen
-    window hides the top bar, with the first window focused again, so that the click reaches the focused one of four
-    windows, and the other three stay as they are. Visual Studio Code sets its whole menu again whenever one of its
-    menus opens, which must not replace the items under the pointer."""
+    activated, with all its titles at once, as the global menu keeps the menu of each window while the window exists. A
+    window opened a moment before can demand attention after that activation, which Just Perfection answers by
+    activating it, and the first window is then activated again. Full Screen in its View menu acts only when Electron
+    has a focused window. It comes last, as a fullscreen window hides the top bar, with the first window focused again,
+    so that the click reaches the focused one of four windows, and the other three stay as they are. Visual Studio Code
+    sets its whole menu again whenever one of its menus opens, which must not replace the items under the pointer."""
     settings = pathlib.Path.home() / ".config/Code/User/settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
@@ -3469,6 +3471,29 @@ def global_menu_vscode(session, checks, out_dir):
     def others_not_fullscreen(window):
         return not any(w["fullscreen"] for w in session.windows(window["app"]) if w["id"] != window["id"])
 
+    # The top bar after each paint from the activation of the first window on.
+    shown = []
+
+    def activate_recorded(window):
+        session.call("recordGlobalMenuTitles", True)
+        # A window Visual Studio Code opened a moment before can demand attention after the first window was activated,
+        # which Just Perfection, with window-demands-attention-focus of this repository's settings, answers by
+        # activating it. The first window is then activated again, so that it keeps the focus for the steps after.
+        for _ in range(3):
+            session.call("activateWindow", window["id"])
+            if wait_for(lambda: focused(session)(window), 10) and not wait_for(lambda: not focused(session)(window), 2):
+                return
+            taker = next((w["id"] for w in session.windows() if w["focused"]), None)
+            print(f"VS Code: window {taker} has the focus instead of the first window, which is activated again",
+                  flush=True)
+
+    def end_recording(window):
+        shown[:] = session.call("recordGlobalMenuTitles", False)
+
+    def titles_at_once(window):
+        states = [state for state in shown if state["menuKey"] == menu_keys.get(window["id"])]
+        return bool(states) and all(state["titles"] == titles for state in states)
+
     return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
                                titles, "f",
                                [(new_window(lambda window: click_path(session, ["File", "New Window"])),
@@ -3481,10 +3506,13 @@ def global_menu_vscode(session, checks, out_dir):
                                  "open, after a tap of Alt, closes the menu and opens a fourth window, which has the focus, "
                                  "and the top bar its menu",
                                  lambda window: own_menu(3)(window) and not menu_state(session)["open"]),
-                                (lambda window: session.call("activateWindow", window["id"]),
+                                (activate_recorded,
                                  "activating the first window focuses it, and the top bar shows its menu again",
                                  lambda window: focused(session)(window) and
                                  menu_state(session)["menuKey"] == menu_keys.get(window["id"])),
+                                (end_recording, "the top bar showed the menu of the first window with all its titles "
+                                 "from the first paint on, as the global menu kept the menu of the window",
+                                 titles_at_once),
                                 (["View", "Appearance", "Full Screen"], "makes the first window fullscreen",
                                  fullscreen(session)),
                                 (lambda window: time.sleep(1), "the other three windows stay out of fullscreen",

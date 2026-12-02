@@ -34,6 +34,41 @@ function parseLayout([id, props, children]) {
 }
 
 /**
+ * Returns the top-level menus of a layout, which the menu bar shows as titles.
+ *
+ * @param {{children: object[]}} root - the root of the layout
+ * @returns {object[]} the nodes of the top-level menus
+ */
+function topLevel(root) {
+    return root.children.filter(node => isVisible(node) && node.props.type !== 'separator');
+}
+
+/**
+ * Returns a text which changes only when the titles of a layout change. The IDs are left out, so the titles of a menu
+ * which the application renumbered stay the same.
+ *
+ * @param {{children: object[]}} root - the root of the layout
+ * @returns {string} the key
+ */
+function titlesKeyOf(root) {
+    return JSON.stringify(topLevel(root).map(node => [node.props.label, node.props.enabled]));
+}
+
+/**
+ * Collects the IDs of the nodes of a layout.
+ *
+ * @param {{id: number, children: object[]}} node - the node to start at
+ * @param {Set<number>} ids - receives the IDs
+ * @returns {Set<number>} ids
+ */
+function collectIds(node, ids = new Set()) {
+    ids.add(node.id);
+    for (const child of node.children)
+        collectIds(child, ids);
+    return ids;
+}
+
+/**
  * Returns whether a node is shown in a menu.
  *
  * @param {{props: object}} node - the node
@@ -59,8 +94,9 @@ function iconOf(node) {
 
 /**
  * The menu of a window exported over com.canonical.dbusmenu, by Chromium, Electron, Firefox, Qt and LibreOffice under
- * XWayland. It keeps the whole layout, read again whenever the application announces a change, so that a menu opens
- * with its items at once, and it asks the application to update a menu or submenu right before it opens.
+ * XWayland. It keeps the whole layout, read again whenever the application announces a change while the menu bar shows
+ * the menu, see active, so that a menu opens with its items at once, and it asks the application to update a menu or
+ * submenu right before it opens.
  *
  * Signals: "titles-changed" when the top-level menus change, "content-changed" when anything changes, and
  * "activation-requested" with the index of a top-level menu when the application asks for it to be opened, which Qt
@@ -97,6 +133,10 @@ export class DbusMenuModel extends Signals.EventEmitter {
         this._fetching = 0;
         this._fetchProperties = [];
         this._propertiesTimeoutId = 0;
+        // Whether the menu bar shows the menu, and whether the application announced a new layout while it did not,
+        // see active.
+        this._active = true;
+        this._stale = false;
         this._subscriptionId = this._bus.signal_subscribe(busName, INTERFACE, null, path, null,
             Gio.DBusSignalFlags.NONE,
             (_bus, _sender, _path, _interface, signal, parameters) => this._onSignal(signal, parameters));
@@ -124,7 +164,31 @@ export class DbusMenuModel extends Signals.EventEmitter {
     }
 
     _topLevel() {
-        return this._root.children.filter(node => isVisible(node) && node.props.type !== 'separator');
+        return topLevel(this._root);
+    }
+
+    /**
+     * Whether the menu bar shows the menu. The menu bar keeps the model of the menu of each window which had the focus,
+     * until the window is gone, so that the menu is there at once when the window has the focus again. Electron sets
+     * the menus of all its windows again whenever one of them gains the focus, and reading each of them, with three
+     * calls for each of its menus, would keep the application busy, so a model which is not shown sends no calls. It
+     * notes that the application announced a new layout, and reads it once it is shown again, until then showing the
+     * last layout it read.
+     *
+     * @type {boolean}
+     */
+    get active() {
+        return this._active;
+    }
+
+    set active(active) {
+        if (active === this._active)
+            return;
+        this._active = active;
+        if (active && this._stale) {
+            this._stale = false;
+            this._queueFetch();
+        }
     }
 
     async _call(method, parameters, replyType = null) {
@@ -141,10 +205,33 @@ export class DbusMenuModel extends Signals.EventEmitter {
     }
 
     async _fetch() {
+        if (!this._active) {
+            this._stale = true;
+            return;
+        }
         const serial = ++this._fetchSerial;
         this._fetching++;
         try {
             const root = await this._getLayout(0);
+            if (serial !== this._fetchSerial)
+                return;
+            // A model which the menu bar stopped showing meanwhile reads the layout again once it is shown.
+            if (!this._active) {
+                this._stale = true;
+                return;
+            }
+            // Submenus which the layout no longer has are forgotten, as Electron gives all items new IDs whenever it
+            // sets its menu again.
+            const ids = collectIds(root);
+            for (const id of this._asked) {
+                if (!ids.has(id))
+                    this._asked.delete(id);
+            }
+            // New titles are shown at once, before their menus are filled, which takes three calls for each menu which
+            // comes without its items, as Electron sends its menus. A menu which opens before its items are there reads
+            // them itself, see prepare().
+            if (titlesKeyOf(root) !== this._titlesKey)
+                this._publish(root);
             // Only the menus which can open next are filled: the top-level menus, and the submenus of the open menus
             // and submenus, which an application which sets its menu again, as Electron does, sends empty again.
             await this._fillEmptySubmenus(root);
@@ -155,11 +242,7 @@ export class DbusMenuModel extends Signals.EventEmitter {
             }
             if (serial !== this._fetchSerial)
                 return;
-            // A change announced while the layout was read can be missing from it, and applying again one which it
-            // has changes nothing.
-            for (const [updated, removed] of this._fetchProperties)
-                this._applyProperties(root, updated, removed);
-            this._root = root;
+            this._publish(root);
         } catch (error) {
             if (error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
                 return;
@@ -172,6 +255,15 @@ export class DbusMenuModel extends Signals.EventEmitter {
             if (--this._fetching === 0)
                 this._fetchProperties = [];
         }
+    }
+
+    // Makes a layout read by _fetch() the one shown.
+    _publish(root) {
+        // A change announced while the layout was read can be missing from it, and applying again one which it has
+        // changes nothing.
+        for (const [updated, removed] of this._fetchProperties)
+            this._applyProperties(root, updated, removed);
+        this._root = root;
         this._changed();
     }
 
@@ -187,6 +279,11 @@ export class DbusMenuModel extends Signals.EventEmitter {
     async _fillEmptySubmenus(node) {
         let filled = false;
         for (const child of node.children) {
+            // A model which the menu bar stopped showing asks no more, and reads the layout again once it is shown.
+            if (!this._active) {
+                this._stale = true;
+                break;
+            }
             if (child.props['children-display'] !== 'submenu' || child.children.length || this._asked.has(child.id))
                 continue;
             this._asked.add(child.id);
@@ -233,8 +330,7 @@ export class DbusMenuModel extends Signals.EventEmitter {
     }
 
     _changed() {
-        // The IDs are left out, so the titles of a menu which the application renumbered stay the same.
-        const titlesKey = JSON.stringify(this._topLevel().map(node => [node.props.label, node.props.enabled]));
+        const titlesKey = titlesKeyOf(this._root);
         if (titlesKey !== this._titlesKey) {
             this._titlesKey = titlesKey;
             this.emit('titles-changed');
@@ -250,6 +346,8 @@ export class DbusMenuModel extends Signals.EventEmitter {
             this._propertiesTimeoutId = 0;
             this._queueFetch();
         } else if (signal === 'ItemsPropertiesUpdated') {
+            if (this._stale)
+                return;
             const [updated, removed] = parameters.recursiveUnpack();
             this._applyProperties(this._root, updated, removed);
             if (this._fetching)
@@ -359,8 +457,13 @@ export class DbusMenuModel extends Signals.EventEmitter {
         try {
             [needUpdate] = (await this._call('AboutToShow', new GLib.Variant('(i)', [node.id]), '(b)')).deepUnpack();
             this._notify(node.id, 'opened');
-            if (needUpdate)
+            // A menu without items is read also when the application says that it did not change, as one which opens
+            // before _fetch() filled it after showing its title.
+            if (needUpdate || !node.children.length) {
+                const empty = !node.children.length;
                 node.children = (await this._getLayout(node.id)).children;
+                needUpdate ||= empty && node.children.length > 0;
+            }
             // The submenus of the menu can open next, also one which was empty when it was asked before, as the
             // Recently Closed Tabs of Firefox before a tab is closed.
             this._forgetAsked(node);

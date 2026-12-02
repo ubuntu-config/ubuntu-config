@@ -59,6 +59,10 @@ XK_W = 0x0077
 # about 600 MB of memory.
 SLOW_DRAFT_MEGABYTES = 96
 
+# The size of the file quit-during-load opens. Text Editor loads a few megabytes a second, so loading it lasts for
+# several seconds also on a fast machine.
+LOAD_MEGABYTES = 32
+
 failures = []
 
 
@@ -647,6 +651,59 @@ def run_standard_input_scenario(text_editor, out):
         proc.wait()
 
 
+def read_position(pid, path):
+    """The position up to which process pid has read the file at path, or None while it has the file not open."""
+    for fd in os.listdir("/proc/%d/fd" % pid):
+        try:
+            if os.readlink("/proc/%d/fd/%s" % (pid, fd)) == path:
+                with open("/proc/%d/fdinfo/%s" % (pid, fd)) as f:
+                    return int(f.readline().split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+    return None
+
+
+def run_quit_during_load_scenario(text_editor, out):
+    """Checks that the quit action quits while a large file still loads, without asking to save changes.
+
+    GtkSourceView's file loader inserts the text of the file into the buffer, which counts as modified until the load
+    ends, so without quit-skips-loading-documents.patch the quit action asks whether to save the changes of the file,
+    and Text Editor keeps running until the question is answered. The quit is sent while Text Editor has read part of
+    the file, but not all of it. Text Editor writes a file to its recent files only once it loaded the file, so a
+    recent file shows that the load ended before the quit, which then checked nothing.
+    """
+    name = "quit-during-load"
+    base = os.path.join(out, name)
+    env = scenario_env(base)
+    path = os.path.join(base, "large.txt")
+    with open(path, "w") as f:
+        line = "x" * 99 + "\n"
+        f.write(line * (LOAD_MEGABYTES * 10000))
+    uri = GLib.filename_to_uri(path, None)
+
+    with open(os.path.join(base, "text-editor.log"), "w") as log:
+        proc = subprocess.Popen([text_editor, path], stdout=log, stderr=subprocess.STDOUT, env=env)
+        if not wait_for_name() or not wait_for(lambda: window_count() == 1, 30):
+            check(False, "%s: Text Editor registered on the session bus with a window" % name)
+            proc.kill()
+            proc.wait()
+            return
+        size = os.path.getsize(path)
+        positions = []
+
+        def reading():
+            positions.append(read_position(proc.pid, path))
+            return positions[-1] is not None and 0 < positions[-1] < size
+
+        check(wait_for(reading, 30), "%s: Text Editor was reading the file when it was quit (at %s of %d bytes)" % (
+            name, positions[-1] if positions else None, size))
+        quit_text_editor(proc)
+    check(proc.returncode == 0, "%s: Text Editor quit while the file loaded, with status %s" % (name, proc.returncode))
+    recents = os.path.join(env["XDG_DATA_HOME"], APP_ID, "recently-used.xbel")
+    loaded = os.path.exists(recents) and uri in open(recents, errors="replace").read()
+    check(not loaded, "%s: the file was still loading when Text Editor quit" % name)
+
+
 def main():
     text_editor, out = sys.argv[1:3]
     for scenario in SCENARIOS:
@@ -658,6 +715,7 @@ def main():
     run_restored_windows_scenario(text_editor, out)
     run_last_tab_scenario(text_editor, out)
     run_standard_input_scenario(text_editor, out)
+    run_quit_during_load_scenario(text_editor, out)
     print("RESULT: %s" % ("OK" if not failures else "%d check(s) failed" % len(failures)))
     return 0 if not failures else 1
 

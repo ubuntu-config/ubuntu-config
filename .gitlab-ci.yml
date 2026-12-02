@@ -258,6 +258,7 @@ build_noble:
     exclude:
       - out/**/mesa_shader_cache/**/*
       - out/**/standard-input.txt
+      - out/**/quit-during-load/large.txt
     expire_in: never
 
 test_mutter_rename:

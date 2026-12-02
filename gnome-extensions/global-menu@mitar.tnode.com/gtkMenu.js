@@ -71,6 +71,7 @@ export class GtkMenuModel extends Signals.EventEmitter {
         this._models = new Map();
         this._titlesKey = '';
         this._changedId = 0;
+        this._active = true;
         this._track(this._root);
     }
 
@@ -83,6 +84,20 @@ export class GtkMenuModel extends Signals.EventEmitter {
         if (this._changedId)
             GLib.source_remove(this._changedId);
         this._changedId = 0;
+    }
+
+    /**
+     * Whether the menu bar shows the menu, see DbusMenuModel.active. GTK sends the changes of its menus itself, without
+     * calls, so a model which is not shown stays as it is.
+     *
+     * @type {boolean}
+     */
+    get active() {
+        return this._active;
+    }
+
+    set active(active) {
+        this._active = active;
     }
 
     _track(model) {

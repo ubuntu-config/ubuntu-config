@@ -205,6 +205,9 @@ export class MenuBar extends Signals.EventEmitter {
         this._app = null;
         this._model = null;
         this._modelKey = null;
+        // Each window whose menu was shown, to the keys of the models of the last two menus it named, the current one
+        // first, which are kept until the window is gone, see _hold(), and the ID of the window's unmanaged handler.
+        this._held = new Map();
         this._buttons = [];
         this._titles = [];
         // The content key, see the models' contentKey(), with which each top-level menu was last filled.
@@ -284,6 +287,8 @@ export class MenuBar extends Signals.EventEmitter {
         this._sources.disconnectObject(this);
         this._setWindow(null);
         this._setModel(null);
+        for (const window of [...this._held.keys()])
+            this._unhold(window);
         this._destroyButtons();
         this._appButton.destroy();
         this._overflowButton.destroy();
@@ -787,19 +792,62 @@ export class MenuBar extends Signals.EventEmitter {
         this._box.visible = this._active && !!this._app;
 
         const description = window ? this._sources.describe(window) : null;
+        if (window)
+            this._hold(window, description);
         if ((description?.key ?? null) === this._modelKey)
             return;
         this._setModel(description);
         this._queueRebuild();
     }
 
+    // Keeps the model of a window's menu until the window is gone, so that when the window has the focus again, the
+    // menu bar shows its menu at once, without reading the whole menu from the application anew. The model of the menu
+    // the window named before is kept as well, as Electron names the menu of a new window on the window which has the
+    // focus for a moment, while it opens the new window, and names that window's own menu again later, which can be
+    // after the window lost the focus.
+    _hold(window, description) {
+        const held = this._held.get(window);
+        const keys = held?.keys ?? [];
+        const key = description?.key ?? null;
+        if (keys[0] === key || (!key && !keys.length))
+            return;
+        if (!key) {
+            this._unhold(window);
+            return;
+        }
+        if (keys.includes(key)) {
+            held.keys = [key, ...keys.filter(k => k !== key)];
+            return;
+        }
+        this._sources.acquire(description);
+        if (keys.length > 1)
+            this._sources.release(keys[1]);
+        // The handler is connected without connectObject(), whose owner would be the menu bar, as _setWindow()
+        // disconnects the handlers the menu bar connected to the window it leaves.
+        const unmanagedId = held?.unmanagedId ?? window.connect('unmanaged', () => this._unhold(window));
+        this._held.set(window, {keys: [key, ...keys.slice(0, 1)], unmanagedId});
+    }
+
+    _unhold(window) {
+        const held = this._held.get(window);
+        if (!held)
+            return;
+        this._held.delete(window);
+        window.disconnect(held.unmanagedId);
+        for (const key of held.keys)
+            this._sources.release(key);
+    }
+
     _setModel(description) {
         if (this._model) {
             this._model.disconnectObject(this);
+            this._model.active = false;
             this._sources.release(this._modelKey);
         }
         this._model = description ? this._sources.acquire(description) : null;
         this._modelKey = description?.key ?? null;
+        if (this._model)
+            this._model.active = true;
         this._model?.connectObject(
             'titles-changed', () => this._queueRebuild(),
             'content-changed', () => this._refillOpenMenu(),
@@ -894,8 +942,8 @@ export class MenuBar extends Signals.EventEmitter {
     }
 
     /**
-     * Asks the application to fill a top-level menu which has no items, and calls done once the model reports a change
-     * or after FILL_TIMEOUT_MS.
+     * Asks the application to fill a top-level menu which has no items, and calls done once the menu has items or after
+     * FILL_TIMEOUT_MS.
      *
      * @param {number} index - the index of the top-level menu
      * @param {function(): void} done - called once
@@ -914,7 +962,12 @@ export class MenuBar extends Signals.EventEmitter {
             if (this._model === model)
                 done();
         };
-        const changedId = model.connect('content-changed', finish);
+        // The model reports a change also when only another menu received its items, as while it fills its menus after
+        // showing their titles.
+        const changedId = model.connect('content-changed', () => {
+            if (model.hasItems(index))
+                finish();
+        });
         timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FILL_TIMEOUT_MS, () => {
             timeoutId = 0;
             finish();

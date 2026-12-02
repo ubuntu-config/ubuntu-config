@@ -714,6 +714,52 @@ class SessionTest {
         return null;
     }
 
+    /**
+     * Starts recording the menu the global menu shows in the top bar each time GNOME Shell paints, or ends the
+     * recording and returns it, so that a test sees also a menu bar shown for a moment only.
+     *
+     * @param {boolean} start - true to start, false to end
+     * @returns {Promise<object[]|null>} at the end, the menu bar after each paint which changed it, until one more
+     *     paint which records the menu bar of the moment, as {menuKey, titles}, with the key of the menu shown, see
+     *     globalMenu(), and the titles of its top-level menus
+     */
+    async recordGlobalMenuTitles(start) {
+        if (!start && this._titlesRecording) {
+            // The handler of the recording was connected first, so it runs first in this paint.
+            await new Promise(resolve => {
+                const id = global.stage.connect('after-paint', () => {
+                    global.stage.disconnect(id);
+                    resolve();
+                });
+                global.stage.queue_redraw();
+            });
+        }
+        if (this._titlesRecording) {
+            global.stage.disconnect(this._titlesRecording.id);
+            this._titlesRecording.id = 0;
+        }
+        if (!start) {
+            const states = this._titlesRecording?.states ?? [];
+            this._titlesRecording = null;
+            return states;
+        }
+        const recording = {states: [], last: null, id: 0};
+        recording.id = global.stage.connect('after-paint', () => {
+            const menuBar = Main.extensionManager.lookup('global-menu@mitar.tnode.com')?.stateObj?._menuBar;
+            const state = {
+                menuKey: menuBar?._modelKey ?? null,
+                titles: (globalMenuButtons() ?? []).slice(1).map(button => button.label.text),
+            };
+            const key = JSON.stringify(state);
+            if (key !== recording.last) {
+                recording.last = key;
+                recording.states.push(state);
+            }
+        });
+        this._titlesRecording = recording;
+        return null;
+    }
+
     async _ensureKeyboard() {
         if (this._keyboard)
             return;
