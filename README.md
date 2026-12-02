@@ -930,6 +930,9 @@ session a few seconds after every change, including the screens, which are kept 
 (`patches/ptyxis/`). A window you close is not brought back, the last one neither, so after you close every terminal
 window the next start opens just a new one. Quitting asks once while programs run in any of its tabs, and lists them.
 
+![A terminal window after logging out and in again: the commands and the output of its last screen dimmed, followed by
+the prompt of a new shell in the same directory](docs/terminal-restored.png)
+
 ### Firefox runs with its whole sandbox
 
 Firefox's build from the Mozilla Team PPA is brought closer to Mozilla's in two ways. The libraries Mozilla runs in a

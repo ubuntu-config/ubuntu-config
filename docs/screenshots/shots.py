@@ -20,7 +20,8 @@ REPO_DIR = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_DIR / "tests/session"))
 
 import session_tests  # noqa: E402
-from session_tests import WEB_PORT, install_global_menu, menu_state, serve, shown_window, test, wait_for  # noqa: E402
+from session_tests import (PTYXIS, WEB_PORT, find, install_global_menu, menu_state, saved_screens, serve,  # noqa: E402
+                           shown_window, test, wait_for)
 from session import SESSION_ENV  # noqa: E402
 
 import gi  # noqa: E402
@@ -41,6 +42,16 @@ body {{ font-family: "Ubuntu Sans", sans-serif; max-width: 44em; margin: 2.5em a
 <h1>{PAGE_TITLE}</h1>
 <p>Scripts which turn an Ubuntu desktop installation into a malleable computer: a system whose behavior is changed to
 fit its user, not only through its settings.</p>
+"""
+
+# A prompt as Ubuntu's .bashrc sets it, with a user and a host name in place of the test user's and the container's.
+PROMPT = r"""PS1='\[\e]0;user@ubuntu: \w\a\]\[\e[01;32m\]user@ubuntu\[\e[00m\]:\[\e[01;34m\]\w\[\e[00m\]\$ '"""
+PLAN = """Spring
+- sow tomatoes and peppers indoors
+- prune the apple tree
+Summer
+- water the beds in the evening
+- pick the beans every other day
 """
 
 GEOMETRY = """(() => {
@@ -207,6 +218,73 @@ def throttle(session, checks, out_dir):
         os.killpg(load.pid, signal.SIGTERM)
     session.logout()
     return {"throttle": menu}
+
+
+@test
+def terminal(session, checks, out_dir):
+    """A Ptyxis window, configured by configure-ptyxis.sh, returned after logging out and in again, with the commands
+    and the output of its last screen dimmed above the prompt of a new shell in the same directory."""
+    home = pathlib.Path.home()
+    garden = home / "Projects/garden"
+    (garden / "photos").mkdir(parents=True)
+    (garden / "plan.txt").write_text(PLAN)
+    (garden / "seeds.csv").write_text("name,sown\ntomato,2026-03-01\npepper,2026-03-01\n")
+    (garden / "README.md").write_text("# Garden\n")
+    with open(home / ".bashrc", "a") as bashrc:
+        bashrc.write(f"\n{PROMPT}\n")
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
+    session.gsettings("org.gnome.desktop.interface", "cursor-blink", "false")
+    # configure-ptyxis.sh configures the default profile, which Ptyxis otherwise creates only when it first starts.
+    profile = "b1dcc9dd5262f4c4ddac8a8f1b3b2c5a"
+    session.gsettings("org.gnome.Ptyxis", "profile-uuids", f"['{profile}']")
+    session.gsettings("org.gnome.Ptyxis", "default-profile-uuid", f"'{profile}'")
+    configured = subprocess.run([str(REPO_DIR / "configure-ptyxis.sh"), "--apply"], capture_output=True, text=True)
+    (out_dir / "configure-ptyxis.log").write_text(configured.stdout + configured.stderr)
+    checks.check("configure-ptyxis.sh configured Ptyxis", configured.returncode == 0, configured.stderr[-500:])
+
+    log_in(session, checks, 1280, 800)
+    session.call("clickDockIcon", PTYXIS)
+    window = shown_window(session, PTYXIS, lambda w: True)
+    checks.check("Ptyxis opened a window", bool(window), str(session.windows()))
+    if not window:
+        session.logout()
+        return {}
+    time.sleep(2)
+    # The terminal echoes keys typed before the shell prints its prompt ahead of the prompt.
+    for command in ("cd Projects/garden", "ls", "cat plan.txt"):
+        session.type_text(f"{command}\n")
+        time.sleep(1.5)
+    checks.check("Ptyxis saved the screen with the output",
+                 bool(wait_for(lambda: any("pick the beans" in screen for screen in saved_screens(home)), 20)),
+                 repr(saved_screens(home)))
+    window = find(session.windows(PTYXIS), lambda w: w["id"] == window["id"])
+    x = 67 + (1280 - 67 - window["width"]) // 2
+    session.call("moveResizeWindow", window["id"], x, 96, window["width"], window["height"])
+    # Ptyxis saves its session a few seconds after a change.
+    time.sleep(5)
+    session.logout()
+
+    log_in(session, checks, 1280, 800)
+    # The launch opens a new window on the current workspace, and the restored window returns to the first one.
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", PTYXIS)
+    # The new window opens on the workspace which is current when it maps, so the workspace changes back only after.
+    windows = wait_for(lambda: (lambda ws: ws if sorted(w["workspace"] for w in ws) == [0, 1] else None)(session.windows(PTYXIS)), 30)
+    restored = find(windows or [], lambda w: w["workspace"] == 0)
+    checks.check("the window returned to its workspace, and the launch opened a new one on the current workspace",
+                 bool(restored), str(session.windows(PTYXIS)))
+    if not restored:
+        session.logout()
+        return {}
+    session.call("activateWorkspace", 0)
+    session.call("activateWindow", restored["id"])
+    time.sleep(3)
+    restored = find(session.windows(PTYXIS), lambda w: w["id"] == restored["id"])
+    margin = 32
+    shoot(session, checks, out_dir, "terminal-restored.png", restored["x"] - margin, restored["y"] - margin,
+          restored["width"] + 2 * margin, restored["height"] + 2 * margin)
+    session.logout()
+    return {"window": restored, "screens": saved_screens(home)}
 
 
 if __name__ == "__main__":

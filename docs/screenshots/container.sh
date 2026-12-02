@@ -13,9 +13,10 @@ set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
 
 # python-dbusmock mocks NetworkManager and UPower. ubuntu-settings sets the defaults of the Ubuntu desktop, its fonts,
-# icons, accent colour and wallpaper, which the container of tests/session does not have.
+# icons, accent colour and wallpaper, which the container of tests/session does not have. configure-ptyxis.sh needs
+# uuidgen.
 apt-get install -y -q --no-upgrade python3-dbusmock ubuntu-settings fonts-ubuntu yaru-theme-gtk yaru-theme-icon \
-  > /out/apt.log 2>&1
+  uuid-runtime > /out/apt.log 2>&1
 
 # The mocks own the names of NetworkManager and UPower on the system bus, which run-session-tests.sh starts.
 cat > /etc/dbus-1/system.d/screenshot-mocks.conf <<'END'
