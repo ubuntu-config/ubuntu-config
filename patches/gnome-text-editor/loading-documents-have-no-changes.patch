@@ -1,0 +1,68 @@
+Description: Treat documents which are still loading as having no changes.
+ While Text Editor loads a document, its buffer counts as modified until the load ends. So the quit action, Ctrl+Q,
+ and closing a window asked whether to save the changes of a large file which was still loading, although it had
+ none, and Text Editor kept running until the question was answered. Saving it from the question failed, as Text
+ Editor saves no document while it loads. Removing such a page, as closing its window or its tab does, also kept a
+ draft for it in the session, so the recent documents listed the file with unsaved changes, without a draft to
+ restore them from. The quit action and the close request of a window now leave documents which are still loading
+ out of the question, as closing several pages of a window already does, and removing a page keeps no draft for a
+ document which is still loading, for which no draft is saved either.
+ .
+ A document which is still loading is left out of the session saved at quitting, as before, so it does not return
+ at the next start.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-03
+diff --git a/src/editor-application-actions.c b/src/editor-application-actions.c
+--- a/src/editor-application-actions.c
++++ b/src/editor-application-actions.c
+@@ -290,6 +290,13 @@
+   for (guint i = 0; i < self->session->pages->len; i++)
+     {
+       EditorPage *page = g_ptr_array_index (self->session->pages, i);
++      EditorDocument *document = editor_page_get_document (page);
++
++      /* A document which is still loading has no changes yet, although its
++       * buffer counts as modified until the load ends.
++       */
++      if (gtk_source_buffer_get_loading (GTK_SOURCE_BUFFER (document)))
++        continue;
+ 
+       if (editor_page_get_is_modified (page))
+         g_ptr_array_add (unsaved, g_object_ref (page));
+diff --git a/src/editor-window.c b/src/editor-window.c
+--- a/src/editor-window.c
++++ b/src/editor-window.c
+@@ -370,6 +370,13 @@
+   for (guint i = 0; i < n_pages; i++)
+     {
+       EditorPage *page = editor_window_get_nth_page (self, i);
++      EditorDocument *document = editor_page_get_document (page);
++
++      /* A document which is still loading has no changes yet, although its
++       * buffer counts as modified until the load ends.
++       */
++      if (gtk_source_buffer_get_loading (GTK_SOURCE_BUFFER (document)))
++        continue;
+ 
+       if (editor_page_get_is_modified (page))
+         g_ptr_array_add (unsaved, g_object_ref (page));
+diff --git a/src/editor-session.c b/src/editor-session.c
+--- a/src/editor-session.c
++++ b/src/editor-session.c
+@@ -1326,9 +1326,13 @@
+        * to lose them when the page is removed. We want to
+        * keep track that there is modified state (and where
+        * to restore it from) so when the user clicks on it
+-       * from the sidebar, the state is reloaded.
++       * from the sidebar, the state is reloaded. A document
++       * which is still loading has no changes yet, and no
++       * draft is saved for it, although its buffer counts
++       * as modified until the load ends.
+        */
+-      if (editor_page_get_is_modified (page))
++      if (editor_page_get_is_modified (page) &&
++          !gtk_source_buffer_get_loading (GTK_SOURCE_BUFFER (document)))
+         {
+           g_autofree gchar *title = _editor_page_dup_title_no_i18n (page);
+           const gchar *draft_id = _editor_document_get_draft_id (document);

@@ -198,19 +198,23 @@ last-window-leaves-session.patch
     version bump, check that editor_window_do_close and editor_window_dispose in src/editor-window.c are still the only
     callers of _editor_session_remove_window.
 
-quit-skips-loading-documents.patch
+loading-documents-have-no-changes.patch
     While Text Editor loads a document, GtkSourceView's file loader inserts its text into the buffer, which counts as
-    modified until the load ends. The quit action, Ctrl+Q, asked to save every modified document, so quitting while a
-    large file still loaded asked whether to save changes the file did not have, and Text Editor kept running until
-    the question was answered. Save failed there, as Text Editor saves no document while it loads, and Discard
-    discarded the document. editor_application_actions_quit in src/editor-application-actions.c now skips documents
-    whose buffer is still loading, as _editor_window_request_close_pages in src/editor-window.c already does when
-    several pages of a window close. Closing a window while its document loads still asks, since a window removes its
-    pages, and the session keeps a draft for each modified page it removes. A document which is still loading is left
-    out of the session saved at quitting, as before, so it does not return at the next start. The patch applies to
-    Text Editor's main branch as it does to 50.1, and is not yet proposed upstream. It is tested by the scenario
-    quit-during-load of tests/gnome-text-editor/run-text-editor-autosave.sh. Drop it once Text Editor's quit action
-    skips documents which are still loading.
+    modified until the load ends. The quit action, Ctrl+Q, and closing a window asked to save every modified document,
+    so quitting or closing the window while a large file still loaded asked whether to save changes the file did not
+    have, and Text Editor kept running until the question was answered. Save failed there, as Text Editor saves no
+    document while it loads. Removing a modified page, as closing its tab or its window does, keeps a draft for it in
+    the session, so that the recent documents return its changes, and so a file which was still loading was listed
+    there with unsaved changes, while no draft was saved for it, which _editor_document_save_draft_async skips while a
+    document loads. editor_application_actions_quit in src/editor-application-actions.c and
+    editor_window_close_request in src/editor-window.c now skip documents whose buffer is still loading, as
+    _editor_window_request_close_pages in src/editor-window.c already does when tabs close, and
+    editor_session_remove_page in src/editor-session.c keeps no draft for such a document. A document which is still
+    loading is left out of the session saved at quitting, as before, so it does not return at the next start. The
+    patch applies to Text Editor's main branch as it does to 50.1, and is not yet proposed upstream. It is tested by
+    the scenarios quit-during-load, close-window-during-load and close-tab-during-load of
+    tests/gnome-text-editor/run-text-editor-autosave.sh. Drop it once Text Editor treats documents which are still
+    loading as having no changes.
 
 Check by hand after an upgrade, in a new login, so that the patched mutter runs, and with no Text Editor of the
 previous version still running in the background:
@@ -231,4 +235,5 @@ previous version still running in the background:
   window with an empty document should open. Open two windows again, quit with Ctrl+Q, and start Text Editor: both
   windows should return.
   open a file of a few hundred megabytes and press Ctrl+Q while it still loads: Text Editor should quit without
-  asking to save changes.
+  asking to save changes. Open it again and close the window while it loads: the window should close without asking,
+  and the file should not be listed with unsaved changes among the recent documents of the next start.

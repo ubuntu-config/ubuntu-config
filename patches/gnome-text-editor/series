@@ -9,4 +9,4 @@ launch-opens-new-window.patch
 restored-documents-hold-no-logout.patch
 last-tab-closes-window.patch
 last-window-leaves-session.patch
-quit-skips-loading-documents.patch
+loading-documents-have-no-changes.patch

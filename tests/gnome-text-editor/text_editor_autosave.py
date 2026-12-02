@@ -11,6 +11,7 @@ to OUT_DIR/SCENARIO/text-editor.log. The exit status is 0 when every check passe
 """
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -46,6 +47,7 @@ XK_DOWN = 0xff54
 XK_RIGHT = 0xff53
 XK_PAGE_UP = 0xff55
 XK_RETURN = 0xff0d
+XK_F4 = 0xffc1
 XK_F8 = 0xffc5
 XK_F10 = 0xffc7
 XK_SHIFT_L = 0xffe1
@@ -59,8 +61,8 @@ XK_W = 0x0077
 # about 600 MB of memory.
 SLOW_DRAFT_MEGABYTES = 96
 
-# The size of the file quit-during-load opens. Text Editor loads a few megabytes a second, so loading it lasts for
-# several seconds also on a fast machine.
+# The size of the file the scenarios of LOAD_SCENARIOS open. Text Editor loads a few megabytes a second, so loading
+# it lasts for several seconds also on a fast machine.
 LOAD_MEGABYTES = 32
 
 failures = []
@@ -663,16 +665,29 @@ def read_position(pid, path):
     return None
 
 
-def run_quit_during_load_scenario(text_editor, out):
-    """Checks that the quit action quits while a large file still loads, without asking to save changes.
+# Each scenario which ends Text Editor while a large file still loads, by its name, how it ends it, as a description
+# and as the keys pressed in its window, or None for the quit action.
+LOAD_SCENARIOS = [
+    ("quit-during-load", "the quit action", None),
+    ("close-window-during-load", "Alt+F4, which closes the window", (XK_ALT_L, XK_F4)),
+    ("close-tab-during-load", "Ctrl+W, which closes the tab and with it the window", (XK_CONTROL_L, XK_W)),
+]
+
+
+def run_load_scenario(text_editor, out, name, description, chord):
+    """Checks that Text Editor ends while a large file still loads, without asking to save changes, and keeps no draft
+    for the file.
 
     GtkSourceView's file loader inserts the text of the file into the buffer, which counts as modified until the load
-    ends, so without quit-skips-loading-documents.patch the quit action asks whether to save the changes of the file,
-    and Text Editor keeps running until the question is answered. The quit is sent while Text Editor has read part of
-    the file, but not all of it. Text Editor writes a file to its recent files only once it loaded the file, so a
-    recent file shows that the load ended before the quit, which then checked nothing.
+    ends, so without loading-documents-have-no-changes.patch the quit action and closing the window ask whether to save
+    the changes of the file, and Text Editor keeps running until the question is answered, while closing the tab keeps a
+    draft for the file in the session, which lists the file among the recent documents with unsaved changes. The quit
+    action is sent, or the keys pressed, once the window has the keyboard focus, which its Wayland events show, and
+    while Text Editor has read part of the file, but not all of it. Closing the
+    only window quits Text Editor, see last-window-leaves-session.patch, which saves the session without the window.
+    Text Editor writes a file to its recent files only once it loaded the file, so a recent file shows that the load
+    ended before Text Editor ended, and the scenario then checked nothing.
     """
-    name = "quit-during-load"
     base = os.path.join(out, name)
     env = scenario_env(base)
     path = os.path.join(base, "large.txt")
@@ -681,12 +696,32 @@ def run_quit_during_load_scenario(text_editor, out):
         f.write(line * (LOAD_MEGABYTES * 10000))
     uri = GLib.filename_to_uri(path, None)
 
-    with open(os.path.join(base, "text-editor.log"), "w") as log:
-        proc = subprocess.Popen([text_editor, path], stdout=log, stderr=subprocess.STDOUT, env=env)
-        if not wait_for_name() or not wait_for(lambda: window_count() == 1, 30):
-            check(False, "%s: Text Editor registered on the session bus with a window" % name)
+    # A keyboard of mutter's remote desktop API, which mutter adds to its seat with the first key pressed, before the
+    # window opens, so that mutter gives the window the keyboard focus when it maps it.
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    desktop = Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, "org.gnome.Mutter.RemoteDesktop",
+                                     "/org/gnome/Mutter/RemoteDesktop", "org.gnome.Mutter.RemoteDesktop", None)
+    session_path = desktop.call_sync("CreateSession", None, Gio.DBusCallFlags.NONE, -1, None).unpack()[0]
+    keyboard = Gio.DBusProxy.new_sync(bus, Gio.DBusProxyFlags.NONE, None, "org.gnome.Mutter.RemoteDesktop",
+                                      session_path, "org.gnome.Mutter.RemoteDesktop.Session", None)
+    keyboard.call_sync("Start", None, Gio.DBusCallFlags.NONE, -1, None)
+    for pressed in (True, False):
+        keyboard.call_sync("NotifyKeyboardKeysym", GLib.Variant("(ub)", (XK_SHIFT_L, pressed)), Gio.DBusCallFlags.NONE,
+                           -1, None)
+
+    # Text Editor's Wayland requests and events show when its window receives the keyboard focus, after which keys
+    # pressed reach the window.
+    log_path = os.path.join(base, "text-editor.log")
+    with open(log_path, "w") as log:
+        proc = subprocess.Popen([text_editor, path], stdout=log, stderr=subprocess.STDOUT,
+                                env=dict(env, WAYLAND_DEBUG="1"))
+        focused = wait_for(lambda: re.search(r"wl_keyboard#\d+\.enter\(", open(log_path, errors="replace").read()), 30)
+        if not wait_for_name() or not wait_for(lambda: window_count() == 1, 30) or not focused:
+            check(False, "%s: Text Editor registered on the session bus with a window which has the keyboard "
+                  "focus" % name)
             proc.kill()
             proc.wait()
+            keyboard.call_sync("Stop", None, Gio.DBusCallFlags.NONE, -1, None)
             return
         size = os.path.getsize(path)
         positions = []
@@ -695,13 +730,38 @@ def run_quit_during_load_scenario(text_editor, out):
             positions.append(read_position(proc.pid, path))
             return positions[-1] is not None and 0 < positions[-1] < size
 
-        check(wait_for(reading, 30), "%s: Text Editor was reading the file when it was quit (at %s of %d bytes)" % (
+        check(wait_for(reading, 30), "%s: Text Editor was reading the file when it was ended (at %s of %d bytes)" % (
             name, positions[-1] if positions else None, size))
-        quit_text_editor(proc)
-    check(proc.returncode == 0, "%s: Text Editor quit while the file loaded, with status %s" % (name, proc.returncode))
+        if chord is None:
+            quit_text_editor(proc)
+        else:
+            for keysym, pressed in [(k, True) for k in chord] + [(k, False) for k in reversed(chord)]:
+                keyboard.call_sync("NotifyKeyboardKeysym", GLib.Variant("(ub)", (keysym, pressed)),
+                                   Gio.DBusCallFlags.NONE, -1, None)
+            try:
+                proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    keyboard.call_sync("Stop", None, Gio.DBusCallFlags.NONE, -1, None)
+    check(proc.returncode == 0, "%s: %s ended Text Editor while the file loaded, with status %s" % (
+        name, description, proc.returncode))
+    state = state_path(env)
+    drafts = load_drafts(state) if os.path.exists(state) else []
+    check(uri not in [draft.get("uri") for draft in drafts], "%s: the session kept no draft for the file (%s)" % (
+        name, drafts))
     recents = os.path.join(env["XDG_DATA_HOME"], APP_ID, "recently-used.xbel")
     loaded = os.path.exists(recents) and uri in open(recents, errors="replace").read()
-    check(not loaded, "%s: the file was still loading when Text Editor quit" % name)
+    check(not loaded, "%s: the file was still loading when Text Editor ended" % name)
+
+
+def load_drafts(path):
+    """The list of drafts of Text Editor's session state at path, each as a dictionary with its draft-id, and its title
+    and uri when it has them."""
+    with open(path, "rb") as f:
+        data = f.read()
+    state = GLib.Variant.new_from_bytes(GLib.VariantType("a{sv}"), GLib.Bytes.new(data), False).unpack()
+    return state.get("drafts", [])
 
 
 def main():
@@ -715,7 +775,8 @@ def main():
     run_restored_windows_scenario(text_editor, out)
     run_last_tab_scenario(text_editor, out)
     run_standard_input_scenario(text_editor, out)
-    run_quit_during_load_scenario(text_editor, out)
+    for name, description, chord in LOAD_SCENARIOS:
+        run_load_scenario(text_editor, out, name, description, chord)
     print("RESULT: %s" % ("OK" if not failures else "%d check(s) failed" % len(failures)))
     return 0 if not failures else 1
 

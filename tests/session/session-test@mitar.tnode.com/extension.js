@@ -720,8 +720,8 @@ class SessionTest {
      *
      * @param {boolean} start - true to start, false to end
      * @returns {Promise<object[]|null>} at the end, the menu bar after each paint which changed it, until one more
-     *     paint which records the menu bar of the moment, as {menuKey, titles}, with the key of the menu shown, see
-     *     globalMenu(), and the titles of its top-level menus
+     *     paint which records the menu bar of the moment, as {menuKey, titles, focus}, with the key of the menu shown,
+     *     see globalMenu(), the titles of its top-level menus, and the ID of the window which has the focus
      */
     async recordGlobalMenuTitles(start) {
         if (!start && this._titlesRecording) {
@@ -749,6 +749,7 @@ class SessionTest {
             const state = {
                 menuKey: menuBar?._modelKey ?? null,
                 titles: (globalMenuButtons() ?? []).slice(1).map(button => button.label.text),
+                focus: global.display.focus_window?.get_id() ?? null,
             };
             const key = JSON.stringify(state);
             if (key !== recording.last) {

@@ -802,9 +802,9 @@ export class MenuBar extends Signals.EventEmitter {
 
     // Keeps the model of a window's menu until the window is gone, so that when the window has the focus again, the
     // menu bar shows its menu at once, without reading the whole menu from the application anew. The model of the menu
-    // the window named before is kept as well, as Electron names the menu of a new window on the window which has the
-    // focus for a moment, while it opens the new window, and names that window's own menu again later, which can be
-    // after the window lost the focus.
+    // the window had before is kept as well: while Electron registered the menu of a new window which mutter does not
+    // show yet, RegistrarClient.lookup() gives the windows of the process the new registration, and a window which
+    // loses the focus meanwhile has its own menu again only when it has the focus again.
     _hold(window, description) {
         const held = this._held.get(window);
         const keys = held?.keys ?? [];

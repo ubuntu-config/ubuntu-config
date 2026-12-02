@@ -169,11 +169,12 @@ export class DbusMenuModel extends Signals.EventEmitter {
 
     /**
      * Whether the menu bar shows the menu. The menu bar keeps the model of the menu of each window which had the focus,
-     * until the window is gone, so that the menu is there at once when the window has the focus again. Electron sets
-     * the menus of all its windows again whenever one of them gains the focus, and reading each of them, with three
-     * calls for each of its menus, would keep the application busy, so a model which is not shown sends no calls. It
-     * notes that the application announced a new layout, and reads it once it is shown again, until then showing the
-     * last layout it read.
+     * until the window is gone, so that the menu is there at once when the window has the focus again. An application
+     * can set its menus again often, as Visual Studio Code does whenever one of its windows gains the focus, see
+     * _activate(), and a model which read each new layout, with three calls for each menu which comes without its
+     * items, would keep the application busy for windows which do not have the focus. So a model which is not shown
+     * starts no calls. It notes that the application announced a new layout, and reads it once it is shown again,
+     * until then showing the last layout it read.
      *
      * @type {boolean}
      */

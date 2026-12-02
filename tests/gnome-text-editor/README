@@ -146,12 +146,16 @@ Text Editor auto-save: run-text-editor-autosave.sh and text_editor_autosave.py
     into a page which replaces it. The window has no pages between removing the draft and adding that page, and has to
     stay open with the page.
 
-    quit-during-load tests patches/gnome-text-editor/quit-skips-loading-documents.patch. It starts Text Editor with a
-    file of 32 MB and sends the quit action while GtkSourceView's file loader has read part of the file, but not all
-    of it, which the test sees in the read position of the file descriptor in /proc. The buffer counts as modified
-    while the file loads. Text Editor has to quit, without asking to save changes, which it does without the patch.
-    The file must not be among Text Editor's recent files afterwards, which it adds only once it loaded a file, as
-    otherwise the load ended before the quit and the scenario checked nothing.
+    quit-during-load, close-window-during-load and close-tab-during-load test
+    patches/gnome-text-editor/loading-documents-have-no-changes.patch. Each starts Text Editor with a file of 32 MB
+    and ends it once its window has the keyboard focus, which Text Editor's Wayland events show, while GtkSourceView's
+    file loader has read part of the file, but not all of it, which the test sees in the read position of the file
+    descriptor in /proc: with the quit action, with Alt+F4, which closes the window, and with Ctrl+W, which closes the
+    tab and, with last-tab-closes-window.patch, the window, which quits Text Editor. The buffer counts as modified
+    while the file loads. Text Editor has to end, without asking to save changes, which the quit action and Alt+F4 do
+    without the patch, and the session it saves must have no draft for the file, which closing the tab keeps without
+    the patch. The file must not be among Text Editor's recent files afterwards, which it adds only once it loaded a
+    file, as otherwise the load ended before Text Editor ended and the scenario checked nothing.
 
     ROOT is a directory Text Editor was installed into, for example with meson install --destdir, or its package was
     extracted into, with libgtk-4-1 extracted there too when it is to run with that GTK:

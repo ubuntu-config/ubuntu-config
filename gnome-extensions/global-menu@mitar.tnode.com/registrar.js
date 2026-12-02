@@ -9,6 +9,10 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 // menus would disappear and come back.
 const ENDED_GRACE_MS = 1000;
 
+// How long a registration counts as new. Electron registers the menu of a new window about half a second before mutter
+// shows the window.
+const NEW_REGISTRATION_MS = 3000;
+
 const NAME = 'local.GlobalMenuRegistrar';
 const PATH = '/local/GlobalMenuRegistrar';
 const INTERFACE = 'local.GlobalMenuRegistrar';
@@ -67,14 +71,18 @@ export class RegistrarClient extends Signals.EventEmitter {
                         this._set([]);
                     return;
                 }
-                this._set(list.map(([sender, pid, windowId, path]) => ({sender, pid, windowId, path})));
+                this._set(list.map(([sender, pid, windowId, path]) => ({sender, pid, windowId, path, ended: false})));
             });
     }
 
     // Uses the registrations global-menu-registrar lists, in its order, which has the most recent registration last. A
-    // registration which ended is kept for ENDED_GRACE_MS before it, and dropped then, unless it was made again.
+    // registration which ended is kept for ENDED_GRACE_MS before it, marked as ended, and dropped then, unless it was
+    // made again. Each registration keeps the time it was first seen, in milliseconds of the monotonic clock.
     _set(listed) {
         const keyOf = registration => `${registration.sender} ${registration.windowId}`;
+        const seen = new Map(this._registrations.map(registration => [keyOf(registration), registration.since]));
+        const now = GLib.get_monotonic_time() / 1000;
+        listed = listed.map(registration => ({...registration, since: seen.get(keyOf(registration)) ?? now}));
         const listedKeys = new Set(listed.map(keyOf));
         for (const key of listedKeys) {
             if (this._ending.has(key)) {
@@ -82,7 +90,8 @@ export class RegistrarClient extends Signals.EventEmitter {
                 this._ending.delete(key);
             }
         }
-        const ended = this._registrations.filter(registration => !listedKeys.has(keyOf(registration)));
+        const ended = this._registrations.filter(registration => !listedKeys.has(keyOf(registration)))
+            .map(registration => ({...registration, ended: true}));
         for (const registration of ended) {
             const key = keyOf(registration);
             if (this._ending.has(key))
@@ -118,8 +127,7 @@ export class RegistrarClient extends Signals.EventEmitter {
         const matches = pid > 0 ? this._registrations.filter(r => r.pid === pid) : [];
         // Electron numbers its windows in the order it creates them, counting from 1, and mutter's window IDs grow in
         // the order mutter creates the windows, so with as many normal windows of the process as registrations, the
-        // windows match the registrations in these orders. Otherwise, as when Electron registered a window which it did
-        // not show, the most recent registration is used.
+        // windows match the registrations in these orders. Otherwise the most recent registration is used.
         // TODO: Drop this matching once the applications ship an Electron which announces menus on Wayland.
         //       Electron pull request 54629 announces the menu of each window with org_kde_kwin_appmenu on Wayland, as
         //       Chromium does, and source.js finds such a menu by the window's KDE appmenu properties before it asks
@@ -129,8 +137,15 @@ export class RegistrarClient extends Signals.EventEmitter {
                 w.get_client_type() === Meta.WindowClientType.WAYLAND)
             .sort((a, b) => Number(a.get_id() - b.get_id()));
         const index = windows.indexOf(window);
-        if (matches.length > 1 && windows.length === matches.length && index >= 0)
-            return [...matches].sort((a, b) => a.windowId - b.windowId)[index];
+        // More registrations than windows come from a window which Electron registered and mutter does not show yet,
+        // and from a window which is gone, whose registration ended, so these are left out then.
+        let candidates = matches;
+        if (matches.length > windows.length) {
+            const now = GLib.get_monotonic_time() / 1000;
+            candidates = matches.filter(r => !r.ended && now - r.since >= NEW_REGISTRATION_MS);
+        }
+        if (candidates.length > 0 && windows.length === candidates.length && index >= 0)
+            return [...candidates].sort((a, b) => a.windowId - b.windowId)[index];
         return matches[matches.length - 1] ?? null;
     }
 }
