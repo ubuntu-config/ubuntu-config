@@ -14,7 +14,7 @@ Forwarded: https://phabricator.services.mozilla.com/D348198
 Last-Update: 2026-12-02
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -15,6 +15,8 @@
+@@ -17,6 +17,8 @@
  #include "gfxPlatform.h"
  #include "mozilla/BasicEvents.h"
  #include "mozilla/EventDispatcher.h"
@@ -23,7 +23,7 @@ Last-Update: 2026-12-02
  #include "mozilla/SVGImageContext.h"
  #include "mozilla/StaticPrefs_widget.h"
  #include "mozilla/UniquePtr.h"
-@@ -522,6 +524,9 @@
+@@ -524,6 +526,9 @@
  
  #ifdef MOZ_ENABLE_DBUS
  
@@ -33,7 +33,7 @@ Last-Update: 2026-12-02
  class MenubarModelDBus final : public MenuModel {
   public:
    explicit MenubarModelDBus(dom::Element* aElement) : MenuModel(aElement) {
-@@ -534,11 +539,23 @@
+@@ -536,11 +541,23 @@
      // icon, so recomputing for every change would walk the menu bar several
      // times for each item.
      mRecomputeFromRunnable = true;
@@ -57,7 +57,7 @@ Last-Update: 2026-12-02
    void RecomputeModel() override;
  
    // Brings the children of aParent in line with the children of aElement.
-@@ -830,9 +847,24 @@
+@@ -832,9 +849,24 @@
  // scale larger icons down to the size they show.
  static constexpr int32_t kDBusMenuIconSize = 32;
  
@@ -84,7 +84,7 @@ Last-Update: 2026-12-02
  class DBusMenuItemIcon final : public IconLoader::Listener {
   public:
    explicit DBusMenuItemIcon(DbusmenuMenuitem* aItem) : mItem(aItem) {}
-@@ -849,10 +881,12 @@
+@@ -851,10 +883,12 @@
      if (icon) {
        icon.mURI->GetSpec(spec);
      }
@@ -98,8 +98,8 @@ Last-Update: 2026-12-02
      if (mLoader) {
        mLoader->Destroy();
        mLoader = nullptr;
-@@ -895,7 +929,10 @@
-   // Returns aImage at kDBusMenuIconSize. A vector image is drawn with the
+@@ -898,7 +932,10 @@
+   // its own size, see FitIntoIconSize(). A vector image is drawn with the
    // context paint of the menu item's style, as the menus in the window draw it,
    // so that an icon which uses context-fill or context-stroke has the colors of
 -  // the menu item and not its fallback colors.
@@ -110,7 +110,7 @@ Last-Update: 2026-12-02
    already_AddRefed<GdkPixbuf> ToPixbuf(imgIContainer* aImage) {
      const nsIntSize size(kDBusMenuIconSize, kDBusMenuIconSize);
      RefPtr<nsPresContext> presContext = mPresContext.get();
-@@ -910,9 +947,15 @@
+@@ -916,9 +953,15 @@
        return nullptr;
      }
      gfxContext context(drawTarget);
@@ -127,7 +127,7 @@ Last-Update: 2026-12-02
      if (aImage->Draw(
              &context, size, image::ImageRegion::Create(size),
              imgIContainer::FRAME_CURRENT, gfx::SamplingFilter::POINT,
-@@ -934,6 +977,8 @@
+@@ -961,6 +1004,8 @@
    WeakPtr<nsPresContext> mPresContext;
    // The URL of the icon loaded last, empty for an item without an icon.
    nsCString mSpec;

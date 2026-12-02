@@ -199,19 +199,19 @@ global-menu-icon-color-scheme.patch
     underscores of the labels. global-menu-icons.patch exports the icons of the menu items, such as the icons of the
     pages in the History and Bookmarks menus, which Firefox left out (a TODO in its code): each item loads its icon with
     IconLoader, as Firefox's own macOS menu bar does (nsMenuItemIconX), and exports it as a PNG of 32x32 pixels, twice
-    the size at which menus show icons, so that they stay sharp on screens with a scale of up to 2, a vector icon with
-    the colors of its menu item (SVG context paint), as in the menus in the window. A menu item adds its icon only when
-    it is first shown, after it was exported, so the patch looks at an item's icon again when its image element is added
-    or changes, as Firefox's macOS menu bar does (nsMenuItemX). The menu bar's model is recomputed once for all the
-    changes of a task, so that the first open of a Bookmarks menu with many bookmarks, whose items Places adds one by
-    one, does not walk the whole menu bar several times for each item. Submenus, such as bookmark folders, have no icon
-    in the top bar. The top bar shows the icons as Firefox draws them, and its menus are dark while windows are light
-    (see configure-gnome-desktop.sh), so the icon of a page without a favicon, in the text color of Firefox's light
-    menus, is dark on dark with global-menu-icons.patch alone. global-menu-icon-color-scheme.patch adds the preference
-    widget.gtk.global-menu.icon-color-scheme, the color scheme of the desktop's menus, which firefox/policies.json sets
-    to dark: Firefox then draws a vector icon in the dark color scheme, and in the text color of its own dark menus
-    where the icon has the text color of its menu item. An SVG favicon with a variant for the dark color scheme shows
-    that variant. Container icons keep their colors.
+    the size at which menus show icons, so that they stay sharp on screens with a scale of up to 2, a raster icon which
+    is smaller at its own size, and a vector icon with the colors of its menu item (SVG context paint), as in the menus
+    in the window. A menu item adds its icon only when it is first shown, after it was exported, so the patch looks at
+    an item's icon again when its image element is added or changes, as Firefox's macOS menu bar does (nsMenuItemX). The
+    menu bar's model is recomputed once for all the changes of a task, so that the first open of a Bookmarks menu with
+    many bookmarks, whose items Places adds one by one, does not walk the whole menu bar several times for each item.
+    Submenus, such as bookmark folders, have no icon in the top bar. The top bar shows the icons as Firefox draws them,
+    and its menus are dark while windows are light (see configure-gnome-desktop.sh), so the icon of a page without a
+    favicon, in the text color of Firefox's light menus, is dark on dark with global-menu-icons.patch alone.
+    global-menu-icon-color-scheme.patch adds the preference widget.gtk.global-menu.icon-color-scheme, the color scheme
+    of the desktop's menus, which firefox/policies.json sets to dark: Firefox then draws a vector icon in the dark color
+    scheme, and in the text color of its own dark menus where the icon has the text color of its menu item. An SVG
+    favicon with a variant for the dark color scheme shows that variant. Container icons keep their colors.
 
     The first four patches are from Firefox 162. Firefox 161 removes and creates again all exported items whenever an
     item is added or removed, or its label, disabled or hidden state changes, and the four patches update the items in

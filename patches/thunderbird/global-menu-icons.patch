@@ -6,16 +6,17 @@ Description: Export the icons of menu items with the menus which Thunderbird exp
  as its list-style-image, and the desktop draws the mark of an item which is exported with a toggle type itself, so the
  list-style-image of an item with the type checkbox or radio is not exported as its icon. It loads the icon with
  IconLoader, as on macOS, and sets it as the item's icon-data once it is loaded, as a PNG of 32x32 pixels, twice the
- size at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A vector icon is drawn
- with the context paint of the style of the item's .menu-icon image, which draws the icon in the menus in the window
- and has the context properties, like fill: currentColor, which the item itself does not have. The model is dirtied
- when the image attribute of an item changes, and when a <menupopup> creates its shadow tree, which it does when it is
- first shown: only then are its items in the flattened tree and have a style, which their CSS icons need, and the
- desktop's opened event shows the popup for this. Every recomputation walks the whole menu bar and looks up the icon
- of every item, so the menu bar's model is recomputed from a runnable, which handles all the changes of a task with
- one recomputation, while the models of native context menus are recomputed right away as before. Each exported item
- keeps its element alive, since the model is recomputed only after a removed element has left the DOM. An item loads
- its icon again only when the icon's URL changes.
+ size at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A raster icon which is
+ larger is scaled down with its aspect ratio, and a smaller one keeps its size. A vector icon is drawn with the context
+ paint of the style of the item's .menu-icon image, which draws the icon in the menus in the window and has the context
+ properties, like fill: currentColor, which the item itself does not have. The model is dirtied when the image
+ attribute of an item changes, and when a <menupopup> creates its shadow tree, which it does when it is first shown:
+ only then are its items in the flattened tree and have a style, which their CSS icons need, and the desktop's opened
+ event shows the popup for this. Every recomputation walks the whole menu bar and looks up the icon of every item, so
+ the menu bar's model is recomputed from a runnable, which handles all the changes of a task with one recomputation,
+ while the models of native context menus are recomputed right away as before. Each exported item keeps its element
+ alive, since the model is recomputed only after a removed element has left the DOM. An item loads its icon again only
+ when the icon's URL changes.
  .
  This is global-menu-icons.patch of patches/firefox/, proposed for Firefox as D346464, ported to Gecko 140, which has
  neither NativeMenu::GetIcon() nor the <img> children of menu items for their icons (Mozilla bug 1979338, Firefox
@@ -45,7 +46,16 @@ Last-Update: 2026-12-02
  #include "mozilla/BasicEvents.h"
  #include "mozilla/dom/Document.h"
  #include "mozilla/dom/DocumentInlines.h"
-@@ -200,16 +211,39 @@
+@@ -28,6 +39,8 @@
+ #include <dlfcn.h>
+ #include <gtk/gtk.h>
+ 
++#include <algorithm>
++
+ #ifdef MOZ_WAYLAND
+ #  include "nsWaylandDisplay.h"
+ #endif  // MOZ_WAYLAND
+@@ -200,16 +213,39 @@
    virtual void RecomputeModel() = 0;
    virtual ~MenuModel() { mElement->RemoveMutationObserver(this); }
  
@@ -87,7 +97,7 @@ Last-Update: 2026-12-02
  };
  
  class MenuModelGMenu final : public MenuModel {
-@@ -234,6 +268,15 @@
+@@ -234,6 +270,15 @@
  };
  
  NS_IMPL_ISUPPORTS(MenuModel, nsIMutationObserver)
@@ -103,7 +113,7 @@ Last-Update: 2026-12-02
  
  void MenuModel::ContentWillBeRemoved(nsIContent* aChild,
                                       const BatchRemovalState* aState) {
-@@ -247,13 +290,13 @@
+@@ -247,13 +292,13 @@
  }
  
  void MenuModel::ContentInserted(nsIContent* aChild) {
@@ -119,7 +129,7 @@ Last-Update: 2026-12-02
      DirtyModel();
    }
  }
-@@ -264,7 +307,8 @@
+@@ -264,7 +309,8 @@
    if (NodeIsRelevant(*aElement) &&
        (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
         aAttribute == nsGkAtoms::accesskey ||
@@ -129,7 +139,7 @@ Last-Update: 2026-12-02
      DirtyModel();
    }
  }
-@@ -467,6 +511,12 @@
+@@ -467,6 +513,12 @@
      mRoot = dont_AddRef(dbusmenu_menuitem_new());
      dbusmenu_menuitem_set_root(mRoot.get(), true);
      mShowing = true;
@@ -142,7 +152,7 @@ Last-Update: 2026-12-02
    }
  
    DbusmenuMenuitem* Root() const { return mRoot.get(); }
-@@ -643,10 +693,28 @@
+@@ -643,10 +695,28 @@
                          reinterpret_cast<gpointer>(cast_<uintptr_t>(aValue))); \
      }
  
@@ -172,7 +182,7 @@ Last-Update: 2026-12-02
  
  static void ForgetElements(DbusmenuMenuitem* aItem) {
    SetElement(aItem, nullptr);
-@@ -743,6 +811,217 @@
+@@ -743,6 +813,242 @@
    return aChildren.InsertElementAt(aPosition, std::move(item))->get();
  }
  
@@ -315,7 +325,8 @@ Last-Update: 2026-12-02
 +  }
 +
 + private:
-+  // Returns aImage at kDBusMenuIconSize. A vector image is drawn with the
++  // Returns aImage at kDBusMenuIconSize, or a raster image which is smaller at
++  // its own size, see FitIntoIconSize(). A vector image is drawn with the
 +  // context paint of the menu item's style, as the menus in the window draw it,
 +  // so that an icon which uses context-fill or context-stroke has the colors of
 +  // the menu item and not its fallback colors.
@@ -324,7 +335,10 @@ Last-Update: 2026-12-02
 +    RefPtr<nsPresContext> presContext = mPresContext.get();
 +    if (aImage->GetType() != imgIContainer::TYPE_VECTOR || !presContext ||
 +        !mStyle) {
-+      return nsImageToPixbuf::ImageToPixbuf(aImage, Some(size));
++      // GetFrameAtSize() returns the frame of a raster image at another size
++      // when the image has none at the requested size.
++      return FitIntoIconSize(
++          nsImageToPixbuf::ImageToPixbuf(aImage, Some(size)));
 +    }
 +    RefPtr<gfx::DrawTarget> drawTarget =
 +        gfxPlatform::GetPlatform()->CreateOffscreenContentDrawTarget(
@@ -347,6 +361,27 @@ Last-Update: 2026-12-02
 +    RefPtr<gfx::SourceSurface> surface = drawTarget->Snapshot();
 +    return nsImageToPixbuf::SourceSurfaceToPixbuf(surface, size.width,
 +                                                  size.height);
++  }
++
++  // Returns aPixbuf scaled down to fit into kDBusMenuIconSize, with its aspect
++  // ratio, or aPixbuf itself when it fits already. A smaller image keeps its
++  // size, since scaling it up adds no detail, and the host scales it to the
++  // size at which it shows it anyway.
++  static already_AddRefed<GdkPixbuf> FitIntoIconSize(
++      RefPtr<GdkPixbuf> aPixbuf) {
++    if (!aPixbuf) {
++      return nullptr;
++    }
++    const int width = gdk_pixbuf_get_width(aPixbuf);
++    const int height = gdk_pixbuf_get_height(aPixbuf);
++    const int largest = std::max(width, height);
++    if (largest <= kDBusMenuIconSize) {
++      return aPixbuf.forget();
++    }
++    return dont_AddRef(gdk_pixbuf_scale_simple(
++        aPixbuf, std::max(1, width * kDBusMenuIconSize / largest),
++        std::max(1, height * kDBusMenuIconSize / largest),
++        GDK_INTERP_BILINEAR));
 +  }
 +
 +  DbusmenuMenuitem* const mItem;
@@ -390,7 +425,7 @@ Last-Update: 2026-12-02
  // Returns the value of a localized boolean preference of the menus, which the
  // menus in the window read for the access keys of their labels as well
  // (MozTextLabel in toolkit/content/widgets/text.js), and true when it has none.
-@@ -863,7 +1142,9 @@
+@@ -863,7 +1169,9 @@
        UpdateAccel(item, element);
        UpdateRadioOrCheck(item, element);
        UpdateEnabled(item, element);

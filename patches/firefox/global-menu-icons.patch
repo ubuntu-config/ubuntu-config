@@ -3,8 +3,9 @@ Description: Export the icons of menu items with the menus which Firefox exports
  menu bar (widget.gtk.global-menu.enabled) exported them without icons, as a TODO in the code noted. Each exported
  item now loads the icon which NativeMenu::GetIcon() finds for it with IconLoader, as Firefox's own macOS menu bar
  does (nsMenuItemIconX), and sets it as the item's icon-data once it is loaded, as a PNG of 32x32 pixels, twice the
- size at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A vector icon is drawn
- with the context paint of the item's style, as on macOS. A menu item adds its icon, an <img> child, only when it is
+ size at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A raster icon which is
+ larger is scaled down with its aspect ratio, and a smaller one keeps its size. A vector icon is drawn with the
+ context paint of the item's style, as on macOS. A menu item adds its icon, an <img> child, only when it is
  first shown, after the item was exported. NativeMenu::GetIconOwner() recognizes such an image, and the model is
  dirtied when one is added or removed or its src or srcset changes, so that the icons of the items are looked at
  again when the model is recomputed. An item loads its icon again only when the icon's URL changes.
@@ -21,8 +22,12 @@ Forwarded: https://phabricator.services.mozilla.com/D346464
 Last-Update: 2026-12-02
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -9,20 +9,28 @@
+@@ -7,22 +7,32 @@
+ #include <dlfcn.h>
+ #include <gtk/gtk.h>
  
++#include <algorithm>
++
  #include "AsyncDBus.h"
  #include "DBusMenu.h"
 +#include "ImageRegion.h"
@@ -50,7 +55,7 @@ Last-Update: 2026-12-02
  #include "nsLayoutUtils.h"
  #include "nsPresContext.h"
  #include "nsStubMutationObserver.h"
-@@ -200,16 +208,39 @@
+@@ -200,16 +210,39 @@
    virtual void RecomputeModel() = 0;
    virtual ~MenuModel() { mElement->RemoveMutationObserver(this); }
  
@@ -91,7 +96,7 @@ Last-Update: 2026-12-02
  };
  
  class MenuModelGMenu final : public MenuModel {
-@@ -235,9 +266,15 @@
+@@ -235,9 +268,15 @@
  
  NS_IMPL_ISUPPORTS(MenuModel, nsIMutationObserver)
  
@@ -108,7 +113,7 @@ Last-Update: 2026-12-02
      // Keep the child alive until the model is recomputed, so that no item
      // outlives the element it was created for.
      nsContentUtils::AddScriptRunner(NS_NewRunnableFunction(
-@@ -247,13 +284,13 @@
+@@ -247,13 +286,13 @@
  }
  
  void MenuModel::ContentInserted(nsIContent* aChild, const ContentInsertInfo&) {
@@ -124,7 +129,7 @@ Last-Update: 2026-12-02
      DirtyModel();
    }
  }
-@@ -266,6 +303,10 @@
+@@ -266,6 +305,10 @@
         aAttribute == nsGkAtoms::accesskey ||
         aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
      DirtyModel();
@@ -135,7 +140,7 @@ Last-Update: 2026-12-02
    }
  }
  
-@@ -487,6 +528,12 @@
+@@ -487,6 +530,12 @@
      mRoot = dont_AddRef(dbusmenu_menuitem_new());
      dbusmenu_menuitem_set_root(mRoot.get(), true);
      mShowing = true;
@@ -148,7 +153,7 @@ Last-Update: 2026-12-02
    }
  
    DbusmenuMenuitem* Root() const { return mRoot.get(); }
-@@ -660,11 +707,29 @@
+@@ -660,11 +709,29 @@
                          reinterpret_cast<gpointer>(cast_<uintptr_t>(aValue))); \
      }
  
@@ -179,7 +184,7 @@ Last-Update: 2026-12-02
  static void ForgetElements(DbusmenuMenuitem* aItem) {
    SetElement(aItem, nullptr);
    for (GList* l = dbusmenu_menuitem_get_children(aItem); l; l = l->next) {
-@@ -760,6 +825,145 @@
+@@ -760,6 +827,170 @@
    return aChildren.InsertElementAt(aPosition, std::move(item))->get();
  }
  
@@ -250,7 +255,8 @@ Last-Update: 2026-12-02
 +  }
 +
 + private:
-+  // Returns aImage at kDBusMenuIconSize. A vector image is drawn with the
++  // Returns aImage at kDBusMenuIconSize, or a raster image which is smaller at
++  // its own size, see FitIntoIconSize(). A vector image is drawn with the
 +  // context paint of the menu item's style, as the menus in the window draw it,
 +  // so that an icon which uses context-fill or context-stroke has the colors of
 +  // the menu item and not its fallback colors.
@@ -259,7 +265,10 @@ Last-Update: 2026-12-02
 +    RefPtr<nsPresContext> presContext = mPresContext.get();
 +    if (aImage->GetType() != imgIContainer::TYPE_VECTOR || !presContext ||
 +        !mStyle) {
-+      return nsImageToPixbuf::ImageToPixbuf(aImage, Some(size));
++      // GetFrameAtSize() returns the frame of a raster image at another size
++      // when the image has none at the requested size.
++      return FitIntoIconSize(
++          nsImageToPixbuf::ImageToPixbuf(aImage, Some(size)));
 +    }
 +    RefPtr<gfx::DrawTarget> drawTarget =
 +        gfxPlatform::GetPlatform()->CreateOffscreenContentDrawTarget(
@@ -282,6 +291,27 @@ Last-Update: 2026-12-02
 +    RefPtr<gfx::SourceSurface> surface = drawTarget->Snapshot();
 +    return nsImageToPixbuf::SourceSurfaceToPixbuf(surface, size.width,
 +                                                  size.height);
++  }
++
++  // Returns aPixbuf scaled down to fit into kDBusMenuIconSize, with its aspect
++  // ratio, or aPixbuf itself when it fits already. A smaller image keeps its
++  // size, since scaling it up adds no detail, and the host scales it to the
++  // size at which it shows it anyway.
++  static already_AddRefed<GdkPixbuf> FitIntoIconSize(
++      RefPtr<GdkPixbuf> aPixbuf) {
++    if (!aPixbuf) {
++      return nullptr;
++    }
++    const int width = gdk_pixbuf_get_width(aPixbuf);
++    const int height = gdk_pixbuf_get_height(aPixbuf);
++    const int largest = std::max(width, height);
++    if (largest <= kDBusMenuIconSize) {
++      return aPixbuf.forget();
++    }
++    return dont_AddRef(gdk_pixbuf_scale_simple(
++        aPixbuf, std::max(1, width * kDBusMenuIconSize / largest),
++        std::max(1, height * kDBusMenuIconSize / largest),
++        GDK_INTERP_BILINEAR));
 +  }
 +
 +  DbusmenuMenuitem* const mItem;
@@ -325,7 +355,7 @@ Last-Update: 2026-12-02
  // Appends aText to aResult, doubling its underscores, which the dbusmenu
  // protocol uses to mark the mnemonic of a label.
  static void AppendEscapedForDBus(const nsAString& aText, nsAString& aResult) {
-@@ -869,7 +1073,9 @@
+@@ -869,7 +1100,9 @@
        UpdateAccel(item, element);
        UpdateRadioOrCheck(item, element);
        UpdateEnabled(item, element);
