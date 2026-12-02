@@ -123,11 +123,14 @@ Text Editor auto-save: run-text-editor-autosave.sh and text_editor_autosave.py
     state saved when Text Editor quits has it, which shows that the keys had an effect. Super+Up does not maximize
     in the headless mutter.
 
-    windows-restored-by-gtk runs Text Editor twice with the same XDG homes. The first run opens a file and quits, and
-    with restore-window-placement.patch and the GTK of patches/gtk4/ in ROOT, GTK saves its window state. The second
-    run starts without files, GTK restores the window before Text Editor enables auto-save, and Text Editor has to
-    autosave after the start and after opening a second file. When GTK saved no window state, as with Ubuntu's GTK or
-    a Text Editor without the patch, the scenario prints a line starting with "skip:" and checks nothing.
+    windows-restored-by-gtk runs Text Editor twice with the same XDG homes. The first run opens a file, waits for the
+    session autosaved with it and quits, and with restore-window-placement.patch and the GTK of patches/gtk4/ in ROOT,
+    GTK saves its window state. Text Editor leaves a page out of its session state while the file of the page still
+    loads, so a first run which quit during the load would save the window without pages, and the second run would
+    restore no page into it. The second run starts without files, GTK restores the window before Text Editor enables
+    auto-save, and Text Editor has to autosave after the start and after opening a second file. When GTK saved no
+    window state, as with Ubuntu's GTK or a Text Editor without the patch, the scenario prints a line starting with
+    "skip:" after the first run and does not start the second one.
 
     last-tab-closes-window and standard-input-keeps-window test
     patches/gnome-text-editor/last-tab-closes-window.patch. last-tab-closes-window starts Text Editor with a file and

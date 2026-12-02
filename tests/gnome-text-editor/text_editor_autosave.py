@@ -25,6 +25,9 @@ SLACK = 5
 # GLib fires timeouts of whole seconds up to a quarter of a second early, to group them with other timeouts.
 EARLY = 0.5
 
+# The time the first run of windows-restored-by-gtk has to load its file and autosave the session with it.
+RUN_1_TIMEOUT = 30
+
 # Each scenario has the auto-save-delay written to the keyfile before Text Editor starts, None for none, and the
 # delay set while the save after opening the first file is pending, None to leave it.
 SCENARIOS = [
@@ -460,9 +463,10 @@ def run_restored_windows_scenario(text_editor, out):
 
     With patches/gnome-text-editor/restore-window-placement.patch and the save/restore API of patches/gtk4/, GTK
     restores the windows of the last run before Text Editor enables auto-save, and Text Editor creates a window for
-    each of them, which changes the session while auto-save is still disabled. The first run opens a file and quits,
-    so that GTK saves its window state, and the second run restores it. Without GTK's window state there is nothing to
-    restore, as with Ubuntu's GTK or a Text Editor without the patch, and the scenario is skipped.
+    each of them, which changes the session while auto-save is still disabled. The first run opens a file, waits for
+    the session autosaved with it and quits, so that GTK saves its window state, and the second run restores it.
+    Without GTK's window state there is nothing to restore, as with Ubuntu's GTK or a Text Editor without the patch,
+    and the scenario ends after the first run.
     """
     name = "windows-restored-by-gtk"
     base = os.path.join(out, name)
@@ -472,14 +476,24 @@ def run_restored_windows_scenario(text_editor, out):
     second, second_uri = make_file(base, "second.txt")
 
     with open(os.path.join(base, "text-editor-run1.log"), "w") as log:
+        started_ns = time.time_ns()
         proc = subprocess.Popen([text_editor, first], stdout=log, stderr=subprocess.STDOUT, env=env)
         if not wait_for_name():
             check(False, "%s: run 1: Text Editor registered on the session bus" % name)
             proc.kill()
             proc.wait()
             return
-        time.sleep(2)
+        # Text Editor leaves a page out of the session state while its file still loads, so quitting earlier would
+        # save the window without the file, and run 2 would restore no page into it. The timeout is generous, because
+        # this wait only makes sure that run 1 loaded the file, and does not check how soon.
+        after = wait_for_save(env, started_ns, RUN_1_TIMEOUT, first_uri)
+        check(after is not None, "%s: run 1: the session was autosaved with the first file (%s)" % (
+            name, describe(after, RUN_1_TIMEOUT)))
         quit_text_editor(proc)
+    if after is None:
+        return
+    saved = saved_uris(state_path(env)) if os.path.exists(state_path(env)) else []
+    check(first_uri in saved, "%s: run 1: quitting saved the session with the first file" % name)
     gtk_state = os.path.join(env["XDG_STATE_HOME"], "%s@fallback.state" % APP_ID)
     if not os.path.exists(gtk_state):
         print("skip: %s: GTK saved no window state, so it restores no window" % name)
