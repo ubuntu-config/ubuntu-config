@@ -5,12 +5,14 @@ Text Editor session restore: run-text-editor-session.sh, text_editor_session.py 
     Checks that Text Editor, with GTK's save/restore API, names its windows to mutter and has them restored under the
     same names at the next start, and that a launch opens a new window beside them, also one which arrives while Text
     Editor loads its session. Starts a headless mutter with one virtual monitor in a D-Bus session of its own and runs
-    Text Editor seven times in it, with GSettings in memory, so that its defaults apply. The first run opens two files,
-    each in a window of its own, and quits through the app.quit action. The second run starts without files and with
-    an activation token in XDG_ACTIVATION_TOKEN and DESKTOP_STARTUP_ID, as a launcher passes it, which restores the
-    session and opens a new window with a draft beside the restored ones. The new window has to receive the token and
-    the keyboard focus, for which the test adds a keyboard through mutter's remote desktop API, and no restored window
-    may be activated.
+    Text Editor seven times in it, with GSettings in memory, so that its defaults apply. The first run opens two
+    files, each in a window of its own, and quits through the app.quit action. The second run starts without files and
+    with an activation token in XDG_ACTIVATION_TOKEN and DESKTOP_STARTUP_ID, as a launcher passes it, which restores
+    the session and opens a new window with a draft beside the restored ones. The new window has to receive the token
+    and the keyboard focus, for which the test adds a keyboard through mutter's remote desktop API, and no restored
+    window may be activated. Text Editor leaves a page out of its session state while the file of the page still
+    loads, so each of the first three runs quits only once Text Editor autosaved its session with the files of that
+    run.
 
     The third run starts without files too, but session.gvariant is a named pipe, which the test keeps open for
     reading and writing, so that Text Editor's load of the session waits in a read until the test writes the session

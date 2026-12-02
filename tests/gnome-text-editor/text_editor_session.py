@@ -3,8 +3,8 @@
 Usage: text_editor_session.py TEXT_EDITOR OUT_DIR SCENARIO
 
 TEXT_EDITOR is the gnome-text-editor binary to run, with the GTK it is to use already on LD_LIBRARY_PATH. The
-first run opens two files, each in a window of its own, and quits. The second run starts without files, which
-restores the last session. The third run does the same while two more launches arrive before Text Editor loaded
+first run opens two files, each in a window of its own, waits for the session autosaved with both, and quits. The
+second run starts without files, which restores the last session. The third run does the same while two more launches arrive before Text Editor loaded
 its session. The fourth run starts with --ignore-session, so that Text Editor has to discard the windows GTK
 restores. The fifth run opens both files again and closes both windows, after which nothing is restored. The sixth
 run opens both files again, types into each, and ends with SIGTERM, and the seventh run restores both windows with
@@ -227,6 +227,13 @@ def editor_windows():
             for w in state.get("windows", []) if w.get("pages")]
 
 
+def saved_since(started_ns, predicate):
+    """Whether Text Editor wrote its session state later than started_ns, with windows for which predicate, called with
+    editor_windows(), returns true. Text Editor leaves a page out of its session state while the file of the page still
+    loads, so a page listed there was loaded, and the session saved at quitting lists it too."""
+    return os.stat(session_path()).st_mtime_ns > started_ns and predicate(editor_windows())
+
+
 def draft_texts():
     """The drafts of the pages of Text Editor's session state, as {URI of the page: text of its draft}."""
     state = load_variant(session_path(), "a{sv}")
@@ -266,12 +273,14 @@ def main():
 
     # Run 1: the first file opens in the first window, the second one in a window of its own.
     log1 = os.path.join(out, "run1.log")
+    started_ns = time.time_ns()
     proc1 = proc = start(text_editor, [files[0]], log1)
     check(wait_for(log1, "restore_toplevel", 1), "run 1: the first window was named to the compositor")
     with open(os.path.join(out, "run1-new-window.log"), "w") as log:
         subprocess.run([text_editor, "--new-window", files[1]], stdout=log, stderr=subprocess.STDOUT, check=True)
     check(wait_for(log1, "restore_toplevel", 2), "run 1: the second window was named to the compositor")
-    time.sleep(2)
+    check(wait_until(lambda: saved_since(started_ns, lambda windows: sorted(u for _, w in windows for u in w) == uris)),
+          "run 1: the session was autosaved with both files")
     quit_text_editor(proc)
     run1 = scan(log1)
     summary(1, run1)
@@ -300,12 +309,16 @@ def main():
     # restored window is activated. Without a keyboard, mutter gives no window the focus.
     keyboard = add_keyboard()
     log2 = os.path.join(out, "run2.log")
+    started_ns = time.time_ns()
     proc2 = proc = start(text_editor, [], log2, TOKEN)
     check(wait_for(log2, "restored_toplevel", 2), "run 2: the compositor restored both windows")
     check(wait_for(log2, "restore_toplevel", 3), "run 2: a new window was named to the compositor beside them")
     time.sleep(2)
     check(focused(log2) == "new", "run 2: the new window has the keyboard focus (%s)" % focused(log2))
     keyboard.call_sync("Stop", None, Gio.DBusCallFlags.NONE, -1, None)
+    # The session of run 1 lists the same windows, so only a session saved during this run shows the files loaded.
+    check(wait_until(lambda: saved_since(started_ns, lambda windows: sorted(windows) == sorted(editor1))),
+          "run 2: the session was autosaved with each window of run 1 and its file")
     quit_text_editor(proc)
     run2 = scan(log2)
     summary(2, run2)
@@ -342,6 +355,7 @@ def main():
     fifo = os.fstat(pipe)
     keyboard = add_keyboard()
     log3 = os.path.join(out, "run3.log")
+    started_ns = time.time_ns()
     proc3 = proc = start(text_editor, [], log3)
     deadline = time.time() + 30
     while open_count(proc.pid, fifo) == 0 and time.time() < deadline:
@@ -365,6 +379,10 @@ def main():
     time.sleep(2)
     check(focused(log3) == "new", "run 3: a new window has the keyboard focus (%s)" % focused(log3))
     keyboard.call_sync("Stop", None, Gio.DBusCallFlags.NONE, -1, None)
+    all_uris = sorted(uris + [GLib.filename_to_uri(third, None)])
+    check(wait_until(lambda: saved_since(started_ns, lambda windows: all(w in windows for w in editor1) and
+                                         sorted(u for _, pages in windows for u in pages) == all_uris)),
+          "run 3: the session was autosaved with each window of run 1 and its file, and with the third file")
     quit_text_editor(proc)
     run3 = scan(log3)
     summary(3, run3)
@@ -385,7 +403,7 @@ def main():
     window_ids = [i for i, _ in editor3]
     check(len(set(window_ids)) == len(window_ids) and all(w in editor3 for w in editor1),
           "run 3: each window of run 1 was saved once, with its file")
-    check(sorted(u for _, pages in editor3 for u in pages) == sorted(uris + [GLib.filename_to_uri(third, None)]),
+    check(sorted(u for _, pages in editor3 for u in pages) == all_uris,
           "run 3: Text Editor saved each file once")
 
     # Run 4: --ignore-session makes the session restore open one new window instead of restoring the windows, so the
