@@ -6,11 +6,13 @@
 #
 # Runs as root in a privileged container prepared with prepare-container.sh, and refuses to run anywhere else, as it
 # creates cgroups at the root of the cgroup hierarchy it sees, and users. OUT_DIR is removed first, then receives a
-# directory for each TEST with the files the test wrote and the journal written meanwhile.
+# directory for each TEST with the files the test wrote and the journal written meanwhile. SESSION_TESTS can name another
+# script which runs its TEST as session_tests.py does, like docs/screenshots/shots.py, in place of session_tests.py.
 
 set -euo pipefail
 
 HERE=$(dirname "$(readlink -f "$0")")
+SESSION_TESTS=${SESSION_TESTS:-$HERE/session_tests.py}
 OUT=$(readlink -m "$1")
 shift
 
@@ -113,7 +115,7 @@ for test in "$@"; do
   since=$(date +%s)
   echo "== $test"
   case "$state" in
-    running|degraded) "${as_user[@]}" python3 -I "$HERE/session_tests.py" "$test" "$dir" || status=1 ;;
+    running|degraded) "${as_user[@]}" python3 -I "$SESSION_TESTS" "$test" "$dir" || status=1 ;;
     *) echo "FAIL $test: the user's service manager did not start, it is $state" ; status=1 ;;
   esac
   journalctl --since="@$((since - 1))" -o short-precise > "$dir/journal.txt" 2>&1 || true

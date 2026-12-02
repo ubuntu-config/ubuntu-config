@@ -212,11 +212,16 @@ with Fn key in the left bottom corner position, you can switch additionally thos
 ### Application menus in the top bar
 
 The top bar shows the menus of the focused window right of the workspace indicator, as macOS does, and the windows do
-not show their own menu bars. The bold name of the window's application comes first. Its menu has the items Ubuntu Dock
-shows for the application, such as New Window and the actions of its desktop file, then Minimize, Maximize or Restore
-and Close for the window, then Quit, or Quit with the number of windows when the application has several, counted on
-every workspace, as Quit quits them all. An application without menus has only this one. While the desktop has the
-focus, the top bar shows no menus. Quit runs the quit action of an application which exports one, as GTK applications
+not show their own menu bars. The bold name of the window's application comes first.
+
+![The top of the screen with Firefox focused: the workspace indicator, the name Firefox in bold and Firefox's menus
+from File to Help on the left of the top bar, and the status icons and the clock on the right](docs/top-bar-menus.png)
+
+The menu of the application's name has the items Ubuntu Dock shows for the application, such as New Window and the
+actions of its desktop file, then Minimize, Maximize or Restore and Close for the window, then Quit, or Quit with the
+number of windows when the application has several, counted on every workspace, as Quit quits them all. An
+application without menus has only this one. While the desktop has the focus, the top bar shows no menus. Quit runs
+the quit action of an application which exports one, as GTK applications
 do, and in most GTK applications this is the action of Ctrl+Q. Ptyxis, Firefox and Thunderbird export one with
 `patches/ptyxis/`, `patches/firefox/` and `patches/thunderbird/`, and quit with every window kept for their next start.
 Quit closes the windows of any other application one by one: Chromium then restores only
@@ -526,6 +531,8 @@ GPU and the NPU, the fan speed, the temperatures and the power. While the menu i
 bar also when nothing holds the processor back any more, and then shows NONE; it hides once the menu closes. It is
 always the first of the indicators on the right of the top bar, so the icons of applications, which the AppIndicators
 extension shows there, follow it whichever started first.
+
+<img src="docs/processor-throttling.png" width="527" alt="The indicator, first on the right of the top bar, names the sustained power limit (SPL) while the cores are busy. Its open menu lists the share of each limit, the usage and the frequencies, the fan's speed and target, and the temperatures and the power.">
 
 The interfaces the usual tools read for this are Intel's and AMD publishes no equivalent, so the indicator
 reads the APU's own metrics table at `/sys/class/drm/card*/device/gpu_metrics` instead. That table counts the

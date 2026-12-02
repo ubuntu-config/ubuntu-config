@@ -390,3 +390,7 @@ further run in a directory whose name ends with the run's number.
 
 The container differs from a desktop: the session renders in software without a GPU, input comes from a virtual
 keyboard and not from a person, and a lock screen without GDM unlocks without asking for the password.
+
+The screenshots of the README in docs/ are captured in the same container, by docs/screenshots/make-screenshots.sh. Its
+docs/screenshots/shots.py imports session_tests.py and runs each screenshot as one of its tests, which
+run-session-tests.sh runs in place of session_tests.py when SESSION_TESTS names it.
