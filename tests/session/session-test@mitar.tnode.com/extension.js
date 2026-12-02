@@ -744,16 +744,26 @@ class SessionTest {
         this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     }
 
-    async _click(actor) {
-        await this._ensurePointer();
-        // A submenu opens with an animation, which moves the items below it, so the pointer goes to an item only
-        // once its place stayed the same for a moment.
+    /**
+     * Waits until an actor is shown at a place on the stage which stayed the same for a moment, or for at most 3
+     * seconds when it keeps moving, and returns that place.
+     *
+     * @param {Clutter.Actor} actor - the actor
+     * @returns {Promise<number[]>} the actor's position and size on the stage, as [x, y, width, height]
+     * @throws {Error} when the actor is not shown, or has no place on the stage after 3 seconds
+     */
+    async _placeOf(actor) {
+        // A submenu opens with an animation, which moves the items below it, so a place counts only once it stayed the
+        // same for a moment. Clutter allocates an actor at the next layout, and until then the allocation of a new
+        // actor, as of a button or an item the global menu added a moment ago, is infinite, so its position and size
+        // are NaN. A loaded machine can delay the next layout by more than the moment.
         let place = null;
         for (let i = 0; i < 30; i++) {
-            const current = JSON.stringify([actor.get_transformed_position(), actor.get_transformed_size()]);
-            if (current === place && actor.mapped)
+            const current = [...actor.get_transformed_position(), ...actor.get_transformed_size()];
+            const finite = current.every(Number.isFinite);
+            if (finite && actor.mapped && place?.every((value, index) => value === current[index]))
                 break;
-            place = current;
+            place = finite ? current : null;
             // eslint-disable-next-line no-await-in-loop
             await sleep(100);
         }
@@ -761,8 +771,15 @@ class SessionTest {
         // fall on something else.
         if (!actor.mapped)
             throw new Error(`${actor.label?.text ?? 'The item'} is not shown anymore`);
-        const [x, y] = actor.get_transformed_position();
-        const [width, height] = actor.get_transformed_size();
+        const bounds = [...actor.get_transformed_position(), ...actor.get_transformed_size()];
+        if (!bounds.every(Number.isFinite))
+            throw new Error(`${actor.label?.text ?? 'The item'} has no place on the stage`);
+        return bounds;
+    }
+
+    async _click(actor) {
+        await this._ensurePointer();
+        const [x, y, width, height] = await this._placeOf(actor);
         this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
         await sleep(200);
         this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
@@ -805,9 +822,11 @@ class SessionTest {
             await sleep(100);
             item = findItem(open.menu, label);
         }
+        if (!open)
+            throw new Error(`No global menu is open, so it has no item ${label}`);
         if (!item) {
-            throw new Error(`No item ${label} in the open global menu, ` +
-                `which has ${JSON.stringify(open ? describeItems(open.menu) : null)}`);
+            throw new Error(`No item ${label} in the open global menu, which has ` +
+                `${JSON.stringify(describeItems(open.menu))}`);
         }
         await this._click(item);
     }
@@ -825,8 +844,7 @@ class SessionTest {
         if (!button)
             throw new Error(`No button ${target} in the top bar`);
         await this._ensurePointer();
-        const [x, y] = button.get_transformed_position();
-        const [width, height] = button.get_transformed_size();
+        const [x, y, width, height] = await this._placeOf(button);
         this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
         await sleep(200);
     }
