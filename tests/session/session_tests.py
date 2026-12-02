@@ -3343,7 +3343,13 @@ def electron_or_browser(session, checks, name, command, title, titles, mnemonic,
         else:
             click_path(session, action)
             description = f"clicking {', '.join(action)} {description}"
-        checks.check(f"{name}: {description}", wait_for(lambda: check(window), 30), str(session.windows()))
+        passed = bool(wait_for(lambda: check(window), 30))
+        detail = str(session.windows())
+        # The last focus changes and raises show which window took the focus, and whether GNOME Shell or the
+        # application asked for it.
+        if not passed:
+            detail += f", window events: {session.call('windowEvents')}, menu: {menu_state(session)}"
+        checks.check(f"{name}: {description}", passed, detail)
     result = {"menu": menu_state(session), "windows": session.windows()}
     session.logout()
     return result

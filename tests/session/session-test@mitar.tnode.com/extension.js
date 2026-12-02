@@ -168,11 +168,64 @@ function findItem(menu, label) {
     return null;
 }
 
+// How many focus changes and raises of windows windowEvents() reports, the last ones.
+const WINDOW_EVENTS = 40;
+
+/**
+ * Returns the JavaScript function whose call emitted the signal being handled, for a signal handler which calls this
+ * itself.
+ *
+ * @returns {string|null} the function, as function@file:line:column, or null when mutter emitted the signal on its
+ *   own, as it does for a window an application activates
+ */
+function signalCaller() {
+    // The frames are this function, the handler and then the caller, and a signal which mutter emits on its own enters
+    // JavaScript through init.js.
+    const frames = new Error().stack.split('\n').slice(2).filter(frame => frame && !frame.includes('/ui/init.js:'));
+    return frames[0] ?? null;
+}
+
 /**
  * The methods the session tests call through Eval, as globalThis.sessionTest.<method>(...). Every method returns a
  * value which JSON can represent.
  */
 class SessionTest {
+    constructor() {
+        this._windowEvents = [];
+        global.display.connectObject(
+            'notify::focus-window', () => this._recordWindowEvent('focus', global.display.focus_window, signalCaller()),
+            'window-created', (_display, window) => this._watchWindow(window),
+            this);
+        global.display.list_all_windows().forEach(window => this._watchWindow(window));
+    }
+
+    destroy() {
+        global.display.disconnectObject(this);
+        global.display.list_all_windows().forEach(window => window.disconnectObject(this));
+    }
+
+    _watchWindow(window) {
+        window.connectObject('raised', () => this._recordWindowEvent('raised', window, signalCaller()), this);
+    }
+
+    _recordWindowEvent(event, window, caller) {
+        const time = new Date().toISOString().slice(11, 23);
+        this._windowEvents.push({time, event, window: window?.get_id() ?? null, caller});
+        this._windowEvents.splice(0, this._windowEvents.length - WINDOW_EVENTS);
+    }
+
+    /**
+     * Returns the last focus changes and raises of windows since GNOME Shell enabled the extension, for the details of
+     * a failed check, which show which window took the focus and whether GNOME Shell or an application asked for it.
+     *
+     * @returns {object[]} the changes, oldest first, each as {time, event, window, caller}: the time of day in UTC, the
+     *   event "focus" or "raised", the ID of the window which received the focus, or null for none, or which was
+     *   raised, and the JavaScript function whose call caused the change, see signalCaller()
+     */
+    windowEvents() {
+        return this._windowEvents;
+    }
+
     /**
      * @returns {boolean} whether GNOME Shell has finished starting up
      */
@@ -880,6 +933,7 @@ export default class SessionTestExtension extends Extension {
     }
 
     disable() {
+        globalThis.sessionTest.destroy();
         delete globalThis.sessionTest;
         global.context.unsafe_mode = false;
     }
