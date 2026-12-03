@@ -3488,6 +3488,12 @@ def global_menu_vscode(session, checks, out_dir):
         states = [state for state in shown if state["focus"] in menu_keys]
         return bool(states) and all(state["menuKey"] == menu_keys[state["focus"]] for state in states)
 
+    def print_other_menus(window):
+        for state in shown:
+            if state["focus"] in menu_keys and state["menuKey"] != menu_keys[state["focus"]]:
+                print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
+                      f"{state['menuKey']} instead of {menu_keys[state['focus']]}", flush=True)
+
     return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
                                titles, "f",
                                [(new_window(lambda window: click_path(session, ["File", "New Window"])),
@@ -3507,7 +3513,7 @@ def global_menu_vscode(session, checks, out_dir):
                                 (end_recording, "the top bar showed the menu of the first window with all its titles "
                                  "from the first paint on, as the global menu kept the menu of the window",
                                  titles_at_once),
-                                (lambda window: None, "the top bar showed the menu of the window which had the focus "
+                                (print_other_menus, "the top bar showed the menu of the window which had the focus "
                                  "while the windows opened, also while Electron registered a window which mutter did "
                                  "not show yet", own_menus),
                                 (["View", "Appearance", "Full Screen"], "makes the first window fullscreen",

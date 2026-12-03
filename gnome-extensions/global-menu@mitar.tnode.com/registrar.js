@@ -9,10 +9,6 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 // menus would disappear and come back.
 const ENDED_GRACE_MS = 1000;
 
-// How long a registration counts as new. Electron registers the menu of a new window about half a second before mutter
-// shows the window.
-const NEW_REGISTRATION_MS = 3000;
-
 const NAME = 'local.GlobalMenuRegistrar';
 const PATH = '/local/GlobalMenuRegistrar';
 const INTERFACE = 'local.GlobalMenuRegistrar';
@@ -42,6 +38,19 @@ export class RegistrarClient extends Signals.EventEmitter {
     constructor() {
         super();
         this._registrations = [];
+        // When mutter first showed each window, in milliseconds of the monotonic clock. The windows there are already,
+        // and the registrations listed first, see _set(), count from now.
+        this._startTime = GLib.get_monotonic_time() / 1000;
+        this._listed = false;
+        this._shownTimes = new WeakMap();
+        for (const window of global.display.list_all_windows())
+            this._shownTimes.set(window, this._startTime);
+        global.display.connectObject('window-created', (_display, window) => {
+            window.connectObject('shown', () => {
+                if (!this._shownTimes.has(window))
+                    this._shownTimes.set(window, GLib.get_monotonic_time() / 1000);
+            }, this);
+        }, this);
         // The timeout which drops each registration which ended, by its sender and window ID.
         this._ending = new Map();
         this._cancellable = new Gio.Cancellable();
@@ -52,6 +61,9 @@ export class RegistrarClient extends Signals.EventEmitter {
     }
 
     destroy() {
+        global.display.disconnectObject(this);
+        for (const window of global.display.list_all_windows())
+            window.disconnectObject(this);
         for (const timeoutId of this._ending.values())
             GLib.source_remove(timeoutId);
         this._ending.clear();
@@ -81,7 +93,8 @@ export class RegistrarClient extends Signals.EventEmitter {
     _set(listed) {
         const keyOf = registration => `${registration.sender} ${registration.windowId}`;
         const seen = new Map(this._registrations.map(registration => [keyOf(registration), registration.since]));
-        const now = GLib.get_monotonic_time() / 1000;
+        const now = this._listed ? GLib.get_monotonic_time() / 1000 : this._startTime;
+        this._listed = true;
         listed = listed.map(registration => ({...registration, since: seen.get(keyOf(registration)) ?? now}));
         const listedKeys = new Set(listed.map(keyOf));
         for (const key of listedKeys) {
@@ -138,11 +151,12 @@ export class RegistrarClient extends Signals.EventEmitter {
             .sort((a, b) => Number(a.get_id() - b.get_id()));
         const index = windows.indexOf(window);
         // More registrations than windows come from a window which Electron registered and mutter does not show yet,
-        // and from a window which is gone, whose registration ended, so these are left out then.
+        // whose registration appeared after mutter showed the last window it shows, as Electron registers a window
+        // before mutter shows it, and from a window which is gone, whose registration ended. These are left out then.
         let candidates = matches;
         if (matches.length > windows.length) {
-            const now = GLib.get_monotonic_time() / 1000;
-            candidates = matches.filter(r => !r.ended && now - r.since >= NEW_REGISTRATION_MS);
+            const lastShown = Math.max(0, ...windows.map(w => this._shownTimes.get(w) ?? 0));
+            candidates = matches.filter(r => !r.ended && r.since <= lastShown);
         }
         if (candidates.length > 0 && windows.length === candidates.length && index >= 0)
             return [...candidates].sort((a, b) => a.windowId - b.windowId)[index];
