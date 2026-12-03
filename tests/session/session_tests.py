@@ -3523,6 +3523,65 @@ def global_menu_vscode(session, checks, out_dir):
 
 
 @test
+def global_menu_vscode_editor_window(session, checks, out_dir):
+    """An editor window of Visual Studio Code, which Ctrl+K O opens for the active editor and View: New Empty Editor
+    Window opens empty, is an auxiliary window without a menu of its own, and the top bar shows the menu of the main
+    window for it. Whenever one of its windows gains the
+    focus, Visual Studio Code sets its menu again on all its windows with Menu.setApplicationMenu() and removes it from
+    the editor window right after. Electron registers a menu for the editor window and ends the registration 2 to 3 ms
+    later, and no menu exists under its object path. The top bar shows the titles of Visual Studio Code at every paint
+    while the focus moves between the two windows, as the global menu drops such a registration without giving it to a
+    window, see SETTLE_MS in its registrar.js."""
+    config = pathlib.Path.home() / ".config/Code/User"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "settings.json").write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
+                                          '"security.workspace.trust.enabled": false}\n')
+    # View: New Empty Editor Window has no key of its own.
+    (config / "keybindings.json").write_text('[{"key": "ctrl+alt+shift+e", "command": '
+                                             '"workbench.action.newEmptyEditorWindow"}]\n')
+    titles = ["File", "Edit", "Selection", "View", "Go", "Run", "Terminal", "Help"]
+    # The editor window, and the top bar after each paint while the focus moved between the two windows.
+    editor = {}
+    shown = []
+
+    def editor_window_open(window):
+        others = [w for w in session.windows(window["app"]) if w["id"] != window["id"]]
+        if len(others) != 1 or not others[0]["focused"] or menu_state(session)["titles"][1:] != titles:
+            return False
+        editor.update(others[0])
+        return True
+
+    def move_focus(window):
+        session.call("recordGlobalMenuTitles", True)
+        for _ in range(3):
+            for target in (window, editor):
+                session.call("activateWindow", target["id"])
+                wait_for(lambda: focused(session)(target), 5)
+                time.sleep(2)
+        shown[:] = session.call("recordGlobalMenuTitles", False)
+
+    def titles_at_every_paint(window):
+        states = [state for state in shown if state["focus"] in (window["id"], editor.get("id"))]
+        return bool(states) and all(state["titles"] == titles for state in states)
+
+    def print_paints_without_titles(window):
+        for state in shown:
+            if state["focus"] in (window["id"], editor.get("id")) and state["titles"] != titles:
+                print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
+                      f"{state['menuKey']} with the titles {state['titles']}", flush=True)
+
+    return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
+                               titles, "f",
+                               [(lambda window: session.press("e", "Control_L", "Alt_L", "Shift_L"),
+                                 "View: New Empty Editor Window opens an editor window, which has the focus, and the "
+                                 "top bar shows the menu of Visual Studio Code for it", editor_window_open),
+                                (move_focus, "the focus moves three times to the main window and back to the editor "
+                                 "window", lambda window: bool(shown)),
+                                (print_paints_without_titles, "the top bar showed the titles of Visual Studio Code at "
+                                 "every paint while one of its windows had the focus", titles_at_every_paint)])
+
+
+@test
 def global_menu_chromium(session, checks, out_dir):
     """Chromium names its menu with org_kde_kwin_appmenu, and New Window in its File menu opens a window."""
     return electron_or_browser(session, checks, "Chromium", "chromium --ozone-platform=wayland about:blank", "Chromium",

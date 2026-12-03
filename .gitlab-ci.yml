@@ -437,7 +437,9 @@ test_global_menu:
         SESSION_TEST_APPS: qt
       - TEST: global-menu-input-method
         SESSION_TEST_APPS: gtk ibus
-      - TEST: global-menu-vscode
+      - TEST:
+          - global-menu-vscode
+          - global-menu-vscode-editor-window
         SESSION_TEST_APPS: vscode
       - TEST: global-menu-libreoffice
         SESSION_TEST_APPS: libreoffice

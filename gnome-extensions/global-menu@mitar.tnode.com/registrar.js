@@ -9,6 +9,16 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 // menus would disappear and come back.
 const ENDED_GRACE_MS = 1000;
 
+// How long a registration has to exist before a window shown earlier uses it, and before the windows look for their
+// menus again. Whenever one of its windows gains the focus, Visual Studio Code sets its menu on all its windows and
+// removes it from its editor windows right after, as they have no menu of their own, and Electron registers a menu for
+// each editor window and ends the registration 2 to 3 ms later, under an object path where it has no menu. Given to the
+// editor window, that menu would be shown for ENDED_GRACE_MS, a whole second without titles. A registration which ends
+// before SETTLE_MS is dropped at once. A new window still uses its registration at once, as Electron registers the menu
+// of a window before mutter shows it. Only a window shown before its application sets its menu, like the window Claude
+// Desktop shows when it starts, shows the menu SETTLE_MS later.
+const SETTLE_MS = 100;
+
 const NAME = 'local.GlobalMenuRegistrar';
 const PATH = '/local/GlobalMenuRegistrar';
 const INTERFACE = 'local.GlobalMenuRegistrar';
@@ -53,6 +63,8 @@ export class RegistrarClient extends Signals.EventEmitter {
         }, this);
         // The timeout which drops each registration which ended, by its sender and window ID.
         this._ending = new Map();
+        // The timeout after which the windows look for their menus again, see SETTLE_MS.
+        this._settleTimeoutId = 0;
         this._cancellable = new Gio.Cancellable();
         this._signalId = Gio.DBus.session.signal_subscribe(NAME, INTERFACE, 'RegistrationsChanged', PATH, null,
             Gio.DBusSignalFlags.NONE, () => this._refresh());
@@ -67,6 +79,9 @@ export class RegistrarClient extends Signals.EventEmitter {
         for (const timeoutId of this._ending.values())
             GLib.source_remove(timeoutId);
         this._ending.clear();
+        if (this._settleTimeoutId)
+            GLib.source_remove(this._settleTimeoutId);
+        this._settleTimeoutId = 0;
         this._cancellable.cancel();
         Gio.DBus.session.signal_unsubscribe(this._signalId);
         Gio.bus_unwatch_name(this._watchId);
@@ -93,9 +108,10 @@ export class RegistrarClient extends Signals.EventEmitter {
     _set(listed) {
         const keyOf = registration => `${registration.sender} ${registration.windowId}`;
         const seen = new Map(this._registrations.map(registration => [keyOf(registration), registration.since]));
-        const now = this._listed ? GLib.get_monotonic_time() / 1000 : this._startTime;
+        const now = GLib.get_monotonic_time() / 1000;
+        const since = this._listed ? now : this._startTime;
         this._listed = true;
-        listed = listed.map(registration => ({...registration, since: seen.get(keyOf(registration)) ?? now}));
+        listed = listed.map(registration => ({...registration, since: seen.get(keyOf(registration)) ?? since}));
         const listedKeys = new Set(listed.map(keyOf));
         for (const key of listedKeys) {
             if (this._ending.has(key)) {
@@ -103,7 +119,9 @@ export class RegistrarClient extends Signals.EventEmitter {
                 this._ending.delete(key);
             }
         }
-        const ended = this._registrations.filter(registration => !listedKeys.has(keyOf(registration)))
+        // A registration which ends before SETTLE_MS is dropped at once.
+        const ended = this._registrations
+            .filter(registration => !listedKeys.has(keyOf(registration)) && this._settled(registration, now))
             .map(registration => ({...registration, ended: true}));
         for (const registration of ended) {
             const key = keyOf(registration);
@@ -116,11 +134,29 @@ export class RegistrarClient extends Signals.EventEmitter {
                 return GLib.SOURCE_REMOVE;
             }));
         }
+        // The windows look for their menus again once the new registrations existed for SETTLE_MS.
+        const settling = listed.filter(registration => !this._settled(registration, now));
+        if (settling.length) {
+            if (this._settleTimeoutId)
+                GLib.source_remove(this._settleTimeoutId);
+            const left = Math.max(...settling.map(registration => registration.since + SETTLE_MS - now));
+            this._settleTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(left), () => {
+                this._settleTimeoutId = 0;
+                this.emit('changed');
+                return GLib.SOURCE_REMOVE;
+            });
+        }
         const registrations = [...ended, ...listed];
-        const changed = JSON.stringify(registrations) !== JSON.stringify(this._registrations);
+        const settledKey = list => JSON.stringify(list.filter(registration => this._settled(registration, now)));
+        const changed = settledKey(registrations) !== settledKey(this._registrations);
         this._registrations = registrations;
         if (changed)
             this.emit('changed');
+    }
+
+    // Whether a registration existed for SETTLE_MS, was listed first, or ended.
+    _settled(registration, now) {
+        return registration.ended || registration.since <= this._startTime || now - registration.since >= SETTLE_MS;
     }
 
     /**
@@ -137,7 +173,12 @@ export class RegistrarClient extends Signals.EventEmitter {
             return this._registrations.findLast(r => r.windowId === xid) ?? null;
         }
         const pid = window.get_pid();
-        const matches = pid > 0 ? this._registrations.filter(r => r.pid === pid) : [];
+        const now = GLib.get_monotonic_time() / 1000;
+        // A registration which appeared after mutter showed the window is used only once it existed for SETTLE_MS.
+        const shown = this._shownTimes.get(window) ?? Infinity;
+        const matches = pid > 0
+            ? this._registrations.filter(r => r.pid === pid && (r.since <= shown || this._settled(r, now)))
+            : [];
         // Electron numbers its windows in the order it creates them, counting from 1, and mutter's window IDs grow in
         // the order mutter creates the windows, so with as many normal windows of the process as registrations, the
         // windows match the registrations in these orders. Otherwise the most recent registration is used.
