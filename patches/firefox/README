@@ -224,9 +224,10 @@ global-menu-icon-color-scheme.patch
     title has underscores with its whole title and its icon, a page without a favicon with the default page icon in
     light colors, and a page bookmarked with Ctrl+D has its icon the first time its folder opens.
     global-menu-mnemonics.patch is in Firefox 163, merged for Mozilla bug 2098058 from D346463 on
-    phabricator.services.mozilla.com, and global-menu-icons.patch is proposed as D346464 for bug 2098059.
-    global-menu-icon-color-scheme.patch is proposed as D348198 for bug 2100454. Drop the first four once the PPA's
-    Firefox is 162 or newer, and global-menu-mnemonics.patch once it is 163 or newer.
+    phabricator.services.mozilla.com, and global-menu-icons.patch is in Firefox 164, merged for bug 2098059 from
+    D346464. global-menu-icon-color-scheme.patch is proposed as D348198 for bug 2100454. Drop the first four once the
+    PPA's Firefox is 162 or newer, global-menu-mnemonics.patch once it is 163 or newer, and global-menu-icons.patch once
+    it is 164 or newer.
 
 quit-action.patch
     Exports the action "quit" on the session bus, in an action group which every toplevel window and dialog announces

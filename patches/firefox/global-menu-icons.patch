@@ -19,7 +19,8 @@ Description: Export the icons of menu items with the menus which Firefox exports
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2098059
 Forwarded: https://phabricator.services.mozilla.com/D346464
-Last-Update: 2026-12-02
+Applied-Upstream: 164, https://github.com/mozilla-firefox/firefox/commit/9e395477f7e4d095d666e2329dd7da52dd78f625
+Last-Update: 2026-12-04
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
 @@ -7,22 +7,32 @@
