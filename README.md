@@ -69,8 +69,7 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     - [Windows return to their places](#windows-return-to-their-places): Firefox, Chromium, Text Editor, the terminal,
       Signal and Slack return to their workspaces, monitors, positions and sizes.
     - [Switching workspaces stays on the chosen workspace](#switching-workspaces-stays-on-the-chosen-workspace):
-      the desktop icons extension does not move to a window which demands attention, and Firefox's restored windows
-      demand none.
+      the desktop icons extension does not move to a window which demands attention.
     - [Documents and terminal tabs return also after a crash](#documents-and-terminal-tabs-return-also-after-a-crash):
       Text Editor and the terminal save their state a few seconds after every change.
   - [Firefox runs with its whole sandbox](#firefox-runs-with-its-whole-sandbox): WebAssembly sandboxed libraries,
@@ -753,11 +752,9 @@ applications through GLib, such as xdg-desktop-portal for links opened in other 
 which exits right after launching, put them into a scope of their own too. An application starts about 25 ms later for
 it. GNOME Shell's commands, run with Alt+F2, and gnome-settings-daemon's fallback Orca are launched the same way.
 
-Firefox runs an executable chosen as the handler of a link or a file type, for example with "Use other..." in its
-Applications settings, without GLib, so the handler stays in Firefox's cgroup and ends together with Firefox when
-systemd-oomd kills Firefox's scope or systemd stops it. Firefox is patched to launch such a handler through GLib,
-which starts it in a scope of its own and, on Wayland, passes it an activation token
-(`patches/firefox/local-handler-through-gio.patch`).
+Firefox launches an executable chosen as the handler of a link or a file type, for example with "Use other..." in its
+Applications settings, through GLib too, so the handler runs in a scope of its own and does not end together with
+Firefox when systemd-oomd kills Firefox's scope or systemd stops it.
 
 GLib's developers are preparing GLib to create these scopes itself, in
 [merge request 5350](https://gitlab.gnome.org/GNOME/glib/-/merge_requests/5350) and a follow-up announced there, and the
@@ -854,17 +851,9 @@ return to where they were when they last closed, or open unplaced (`patches/mutt
 reported as [mutter issue 5181](https://gitlab.gnome.org/GNOME/mutter/-/work_items/5181) and proposed upstream as
 [mutter merge request 5455](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5455)).
 
-Firefox restores its windows to the workspace, monitor, position and size they had when it quit. Besides mutter,
-three things stand in the way on Ubuntu 26.04, each patched until the fix ships:
-
-- GTK 3 lacks the signal Firefox needs to name a window before it is shown (`patches/gtk+3.0/`, a backport from
-  GTK's 3.24 branch).
-- Firefox turns the protocol off on GNOME, because of a bug of its own which makes it crash when a session is
-  restored from the History menu, and a second one which leaves windows hidden on the first start
-  (`patches/firefox/`).
-- Firefox treats a saved name which begins with eight decimal digits, as about one in 43 do, as a workspace number
-  saved on X11 and gives that window a new name, so it opens on the current workspace
-  (`patches/firefox/wayland-session-restore-uuid-ids.patch`).
+Firefox restores its windows to the workspace, monitor, position and size they had when it quit. Besides mutter, it
+needs a signal of GTK 3 to name a window before it is shown, which GTK 3.24.52 of Ubuntu 26.04 lacks, so GTK 3 is
+patched with a backport from GTK's 3.24 branch (`patches/gtk+3.0/`).
 
 When Chromium restores its last session, its windows return to the workspace, monitor, position and size they had.
 `configure-gnome-desktop.sh` makes restoring the last session at start, "Continue where you left off" in Chromium's
@@ -902,14 +891,10 @@ of other workspaces which demand attention. It is patched with Ubuntu's own fix,
 26.04 yet (`patches/gnome-shell-ubuntu-extensions/`,
 [Launchpad bug 2169475](https://bugs.launchpad.net/ubuntu/+source/gnome-shell-ubuntu-extensions/+bug/2169475)).
 
-Firefox also asked mutter to activate every window it restores at startup, without an event of the user behind the
-request, so mutter marked these windows as demanding attention: GNOME Shell showed a notification for each, and listed
-them first when switching windows. Firefox is patched to ask for no activation of a restored window while it restores
-its session (`patches/firefox/wayland-session-restore-no-activation.patch`). The restored window which Firefox shows
-first also received the activation token of the launch, which made mutter mark it as demanding attention in the
-session tests, and the same patch gives the token to the window Firefox opens for the launch. Chromium still asks to
-activate the windows it restores, so mutter marks them as demanding attention
-([Chromium issue 582928432](https://issues.chromium.org/issues/582928432)).
+Chromium asks mutter to activate every window it restores at startup, without an event of the user behind the
+request, so mutter marks these windows as demanding attention
+([Chromium issue 582928432](https://issues.chromium.org/issues/582928432)). Firefox asks for no activation of the
+windows it restores.
 
 #### Documents and terminal tabs return also after a crash
 

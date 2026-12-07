@@ -35,9 +35,8 @@ xdg-session-management.patch
     names its windows then has mutter restore their workspace, monitor, position, size and state.
 
     It is for Firefox, which binds only xdg_session_manager_v1 since version 154. Firefox restores
-    its windows with it only together with the patches in patches/firefox/, which fix Mozilla bug
-    2064100 and enable the protocol on GNOME again, and the one in patches/gtk+3.0/, which adds the
-    xdg-toplevel-realized signal Firefox needs. Without them, MOZ_LOG=WidgetWayland:4 shows which
+    its windows with it only together with the patch in patches/gtk+3.0/, which adds the
+    xdg-toplevel-realized signal Firefox needs. Without it, MOZ_LOG=WidgetWayland:4 shows which
     check in IsSessionRestoreSupported (Firefox's widget/gtk/nsAppShell.cpp) disabled it.
 
     Firefox sends get_session at every start, even where it does not register its windows. Mutter

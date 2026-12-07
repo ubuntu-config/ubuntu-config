@@ -12,8 +12,7 @@ SCENARIO is one of:
                    their own, beside a new window with the start page, which has to receive the token and the
                    focus
   startup-no-ids   like startup-restore, but the first run has session management disabled, so it saves its
-                   windows without IDs, as every profile used on GNOME before the patches did; which window
-                   receives the focus is printed but not checked
+                   windows without IDs; which window receives the focus is printed but not checked
   startup-url      like startup-restore, but the second run is started with a URL, as when a link is opened from
                    another application, and external links open in a new window; the URL has to open in the new
                    window
@@ -509,9 +508,9 @@ def main():
             # too, and are shown right after the new window, so mutter gives the focus to the restored window it shows
             # last. Firefox also activates each of them, as it activates every window it adds to the session under a
             # new ID, so that the window opens on the current workspace. Only a session saved without session
-            # management, as before the patches, has windows without IDs, so this happens once for a profile, at its
-            # first start with the patched Firefox. That does not justify a patch which waits for the restored windows
-            # before showing the new one, as the patches of Ptyxis and Text Editor do.
+            # management has windows without IDs, so this happens once for a profile, at its first start with session
+            # management. That does not justify a patch which waits for the restored windows before showing the new
+            # one, as the patches of Ptyxis and Text Editor do.
             print("run 2: keyboard focus on the window with the token or another one: %s (not checked)" % focus,
                   flush=True)
             print("run 2: pages of the focused window %s (not checked)" % focused_window_pages(m), flush=True)

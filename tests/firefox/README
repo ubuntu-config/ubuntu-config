@@ -8,9 +8,9 @@ so they run next to your own Firefox without touching it. Pass the Firefox to te
 Session restore: run-session.sh and driver.py
     Starts a headless mutter with one virtual monitor in a D-Bus session of its own and runs Firefox three
     times against it: the first run opens three windows and quits, the second starts again and restores that
-    session, and the third restores the session the second one saved. It covers the fixes of the session
-    patches and mutter's side of the protocol, but not whether windows return to their workspaces, which needs
-    a desktop.
+    session, and the third restores the session the second one saved. It covers Firefox's session restore,
+    session-restore-launch-window.patch and mutter's side of the protocol, but not whether windows return to
+    their workspaces, which needs a desktop.
 
     Only the mutter package has mutter's binary. Instead of installing it, extract it with its library from the
     APT repository of this repository, downloaded with apt-get download, or from any build to test:
@@ -21,21 +21,20 @@ Session restore: run-session.sh and driver.py
       ./run-session.sh /tmp/mutter-root - /usr/lib/firefox/firefox ubuntu:GNOME /tmp/session-test menu-restore
 
     The second argument is "-" for the installed GTK, or a directory libgtk-3-0t64 was extracted into. The
-    fourth is XDG_CURRENT_DESKTOP: Firefox sees ubuntu:GNOME on this desktop, and an unpatched Firefox disables
-    session restore for it, while any value without GNOME, like test, passes that check. The last argument is
-    the scenario, described at the top of driver.py:
+    fourth is XDG_CURRENT_DESKTOP, which is ubuntu:GNOME on this desktop. The last argument is the scenario,
+    described at the top of driver.py:
 
-      menu-restore     the second run starts without restoring and restores from the History menu; Firefox
-                       159 crashes with "Name of toplevel is already in use" when the check is passed
+      menu-restore     the second run starts without restoring and restores from the History menu, which must
+                       not crash Firefox with "Name of toplevel is already in use" (Mozilla bug 2064100)
       startup-restore  the second run restores at startup and opens a new window with the start page beside
                        the restored ones
-      startup-no-ids   like startup-restore, from a profile saved without IDs; Firefox 159 shows none of
-                       its windows when the check is passed
+      startup-no-ids   like startup-restore, from a profile saved without IDs, whose windows all have to be
+                       shown (Mozilla bug 2064100)
       startup-url      like startup-restore, and the second run starts with a URL on the command line while
-                       external links open in new windows, so the new window shows the URL; Firefox 159 opens it
-                       as a tab of the first restored window
+                       external links open in new windows, so the new window shows the URL; without
+                       session-restore-launch-window.patch Firefox opens it as a tab of the first restored window
       startup-url-tab  like startup-url, with external links opening in tabs, as by default; the URL opens as a
-                       tab of the first restored window, with and without the patches
+                       tab of the first restored window, with and without the patch
       startup-restore-crash, startup-url-crash
                        like startup-restore and startup-url, but the first run is killed instead of quitting, so
                        the second one recovers from a crash, with crash recovery enabled as by default; the results
@@ -50,26 +49,25 @@ Session restore: run-session.sh and driver.py
     every startup scenario has 4 restored windows and 5 in all, startup-url-tab with the window its second run opens
     after the restore. Before the third run, the test gives the last window of the saved session the ID
     {12345678-1234-4123-8123-123456789abc}, whose first group consists of decimal digits, as about one in 43 random IDs
-    does, and Firefox has to restore that window under it ("restore"), which without
-    wayland-session-restore-uuid-ids.patch it adds under a new ID instead. The compositor does not know that ID, so it
-    restores every other window the second run saved. The second run of every startup scenario reports the pages of the
-    tabs of each window and which windows the activation token is passed with: the new window, which the compositor adds
-    under a new ID ("add"), never a restored one ("restore"), and none in startup-url-tab. There the test then opens a
-    window, which has to pass a token of its own: Firefox drops a launch token which no window used when the session
-    restore finishes, as mutter ignores such a token once the startup sequence of the launch timed out, 15 seconds after
-    the launch. startup-restore and startup-url also check that the new window has the keyboard focus in mutter, for
-    which the test adds a keyboard through mutter's remote desktop API before the second run, and that Firefox reports
-    it as its active window. startup-no-ids prints both without checking them: its restored windows have no IDs, so they
-    wait for the end of the session restore like the new window and are shown right after it, and mutter gives the focus
-    to the last one it shows. This happens only at the first start of a profile saved before the patches. In
-    menu-restore the token is passed with the window Firefox starts with. Each run exits with status 0, except the first
-    run of startup-restore-crash and startup-url-crash, which has to have left only the recovery file of the session
-    store, sessionstore-backups/recovery.jsonlz4, when it is killed. The script then prints "RESULT: OK" and exits with
-    0. A value which differs is marked with FAIL, and the script exits with 1. With ubuntu:GNOME, an unpatched Firefox
-    restores its windows without session management, so the checks of windows restored by the compositor and of the
-    window given the ID above fail, and without session-restore-launch-window.patch and
-    wayland-session-restore-no-activation.patch also those of the new window and the token. The session requests are in
-    the WAYLAND_DEBUG output of each run in the output directory:
+    does, and Firefox has to restore that window under it ("restore", Mozilla bug 2090009). The compositor does not know
+    that ID, so it restores every other window the second run saved. The second run of every startup scenario reports
+    the pages of the tabs of each window and which windows the activation token is passed with: the new window, which
+    the compositor adds under a new ID ("add"), never a restored one ("restore"), and none in startup-url-tab. There the
+    test then opens a window, which has to pass a token of its own: Firefox drops a launch token which no window used
+    when the session restore finishes, as mutter ignores such a token once the startup sequence of the launch timed out,
+    15 seconds after the launch. startup-restore and startup-url also check that the new window has the keyboard focus
+    in mutter, for which the test adds a keyboard through mutter's remote desktop API before the second run, and that
+    Firefox reports it as its active window. startup-no-ids prints both without checking them: its restored windows have
+    no IDs, so they wait for the end of the session restore like the new window and are shown right after it, and mutter
+    gives the focus to the last one it shows. This happens only at the first start of a profile saved without session
+    management. In menu-restore the token is passed with the window Firefox starts with. Each run exits with status 0,
+    except the first run of startup-restore-crash and startup-url-crash, which has to have left only the recovery file
+    of the session store, sessionstore-backups/recovery.jsonlz4, when it is killed. The script then prints "RESULT: OK"
+    and exits with 0. A value which differs is marked with FAIL, and the script exits with 1. With the GTK of Ubuntu
+    26.04, which lacks the patch of patches/gtk+3.0/, Firefox restores its windows without session management, so the
+    checks of windows restored by the compositor and of the window given the ID above fail, and without
+    session-restore-launch-window.patch also those of the new window and the token. The session requests are in the
+    WAYLAND_DEBUG output of each run in the output directory:
 
       grep -h -o -E '(add|restore)_toplevel\([^)]*"[^"]*"|toplevel_session_v1#[0-9]+\.restored\(\)|activate\("[^"]*", wl_surface#[0-9]+\)' /tmp/session-test/run*.log
 
@@ -109,7 +107,7 @@ Handlers chosen as executables: test_local_handler.py
     URI scheme ("uri"), with a file as the application chosen for a MIME type ("chosen"), and with a file as the
     default application a mailcap file names ("mailcap"). The URI and the file names contain characters which
     shells, URIs and desktop entries treat specially. Each launch has to pass the URI or the path unchanged and has
-    to run the script through gio-launch-desktop, as local-handler-through-gio.patch does.
+    to run the script through gio-launch-desktop.
 
       python3 -I test_local_handler.py /usr/lib/firefox/firefox /tmp/local-handler-test
 
@@ -136,7 +134,7 @@ Handlers chosen as executables: test_local_handler.py
 
     The script exits with 0 then, and with 1 when a launch is missing, changed its argument or did not run through
     gio-launch-desktop, with --scope when it ran outside a scope of its own, or when Firefox did not exit with
-    status 0. Without the patch each launch runs directly, in the cgroup of Firefox.
+    status 0.
 
 Container tabs in the window of their page: test_container_tab_window.py
     Runs Firefox headless with Firefox Multi-Account Containers, built by firefox-addons/build-addon.py from

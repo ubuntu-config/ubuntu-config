@@ -32,66 +32,14 @@ Building
     firefox-mozsymbols, and the language packs. All of them are published to the APT repository of this repository,
     which keeps every build.
 
-wayland-session-restore-new-ids.patch
-wayland-session-restore-show-waiting-windows.patch
-wayland-session-restore-on-gnome.patch
-    Make Firefox restore its windows to their workspaces under GNOME on Wayland. Firefox implements the
-    xdg-session-management protocol, but disables it on GNOME (Mozilla bug 2070815) because of Mozilla bug
-    2064100: when a previous session is restored from the History menu or a closed window is reopened, Firefox
-    adds the shown window to the session under its ID from the previous session, which mutter rejects with a
-    name_in_use protocol error, as the protocol requires, and Firefox crashes. The first patch keeps such windows
-    under a new ID, the third enables the protocol on GNOME again.
-
-    The second fixes a bug which enabling it exposed: a window restored at startup without a saved ID was never
-    shown, because only MoveToWorkspace() shows a window waiting for session restore and the session store calls it
-    only for a window with a saved ID. Every profile used while the protocol was disabled saves its windows without
-    IDs, so the first start after enabling it showed no window at all, apart from one which requested focus.
-
-    They need mutter with the final protocol (xdg-session-management.patch in patches/mutter/) and GTK with the
-    xdg-toplevel-realized signal (patches/gtk+3.0/). The first start after switching shows every window but
-    does not place it yet, since the profile has no IDs saved. From the next start on, windows return to their
-    workspaces.
-
-    Firefox's tests do not run in the package build. tests/firefox/run-session.sh checks the patches by hand, with a
-    headless mutter and Firefox driven through Marionette (see tests/firefox/README): with them, restoring from the
-    menu no longer crashes, a profile without IDs shows all its windows, and the next start restores each window under
-    the ID it was added under. All three are in Firefox 162, merged for bug 2064100 from D339348, D339349 and D340272
-    on phabricator.services.mozilla.com. The third undoes bug 2070815, which disabled the protocol on GNOME in Firefox
-    160 and 161. Drop them once the PPA's Firefox is 162 or newer.
-
-wayland-session-restore-uuid-ids.patch
-    Restores every window under its saved ID. Before restoring a window, Firefox replaces an ID saved on X11, the
-    workspace number, by a new one (Mozilla bug 2059617), and recognized such an ID by ToInteger() succeeding.
-    ToInteger() also succeeds on a UUID whose first group consists of decimal digits, as about one in 43 do, so
-    such a window was added to the session anew at every start and opened on the current workspace. The patch keeps
-    an ID which parses as a UUID. The same code is in Firefox's main branch. Reported as Mozilla bug 2090009, and in
-    Firefox 162, merged from D340286 on phabricator.services.mozilla.com. Drop the patch once the PPA's Firefox is
-    162 or newer.
-
-wayland-session-restore-no-activation.patch
-    Keeps the windows restored from the session from demanding attention, and gives the activation token of the
-    launch to the window opened for the launch. GTK 3 activates the first window it shows with the token of the
-    launch, which during session restore is a restored window, so the token was gone for the window opened for the
-    launch. On Wayland, Firefox also asks the compositor to activate every other window it shows, and session restore
-    focuses each window it restores, to stack the windows as they were. While session restore runs at startup, no
-    event of the user is behind these requests, so mutter cannot activate the windows and marks them as demanding
-    attention instead. GNOME Shell then shows a notification for each of these windows, also in Do Not Disturb,
-    keeps it in its notification list until the window is focused, and lists these windows first when switching
-    windows. Desktop Icons NG moved to the workspace of one of them at the next workspace switch (see
-    patches/gnome-shell-ubuntu-extensions/).
-
-    The patch hands the token to Firefox's own widget code instead of GTK. A window created while session restore
-    runs is marked until session restore finishes, and a window shown before then, which is a restored one, neither
-    uses the token nor asks for activation. The window opened for the launch is shown when session restore finishes
-    (wayland-session-restore-show-waiting-windows.patch) and uses the token then, and a token which no window used,
-    because every window was restored, is dropped. Links opened from Ptyxis carry a token too, which Ptyxis passes to
-    the portal through libportal with patches/libportal/.
-
-    The requests are in nsWindowWaylandToplevelGtk::NativeShow in widget/gtk/nsWindowWaylandGtk.cpp and
-    nsWindow::SetFocus in widget/gtk/nsWindow.cpp. The session test in tests/session/ checks that no restored window
-    demands attention, and tests/firefox/run-session.sh checks the token with every scenario, see
-    tests/firefox/README. In Firefox 162, merged for Mozilla bug 2090734 from D340739 on
-    phabricator.services.mozilla.com. Drop the patch once the PPA's Firefox is 162 or newer.
+Session restore
+    Firefox restores its windows to their workspaces, monitors, positions and sizes on Wayland with the
+    xdg-session-management protocol. It needs mutter with the final protocol (xdg-session-management.patch in
+    patches/mutter/) and GTK with the xdg-toplevel-realized signal (patches/gtk+3.0/), and does not use the protocol
+    without them. Firefox saves the ID of each window in its profile, so the first start of a profile saved without the
+    protocol shows every window but does not place it yet. From the next start on, windows return to their places.
+    tests/firefox/run-session.sh checks session restore by hand and in GitLab CI, with a headless mutter and Firefox
+    driven through Marionette, see tests/firefox/README.
 
 session-restore-launch-window.patch
     Make a start of Firefox behave like a launch while it runs: the saved windows return to their places, and the
@@ -106,9 +54,9 @@ session-restore-launch-window.patch
     URL this follows where external links open: in a new window when browser.link.open_newwindow.override.external is 2,
     otherwise the URL still becomes a tab of the first saved window (Mozilla bug 1565050). Without a URL it holds for
     every start by the user, also a recovery after a crash, but not for a restart by Firefox itself, such as after an
-    update, which restores the windows as they were. The window opened for the launch is shown when session restore
-    finishes (wayland-session-restore-show-waiting-windows.patch), after the restored ones, so GNOME places it on the
-    current workspace, and wayland-session-restore-no-activation.patch gives it the activation token of the launch.
+    update, which restores the windows as they were. Firefox shows the window opened for the launch when session
+    restore finishes, after the restored ones, so GNOME places it on the current workspace, and gives it the activation
+    token of the launch.
 
     tests/firefox/run-session.sh checks it with every scenario, see tests/firefox/README, and the session test
     firefox-launch-window checks that the window opened for the launch shows the start page and returns at the next
@@ -158,35 +106,6 @@ quit-at-session-end.patch
     patches once the PPA's Firefox is 163 or newer. Until then, after a version bump, check that XREMain::XRE_mainRun
     in toolkit/xre/nsAppRunner.cpp still runs after XPCOM is initialized.
 
-local-handler-through-gio.patch
-    Launches an executable chosen as a handler through GIO, as Firefox launches applications from desktop entries,
-    so that patches/glib2.0/scope-before-exec.patch starts it in a systemd scope of its own. Firefox runs such an
-    executable with nsIProcess, which leaves it in Firefox's own cgroup, so it ends together with Firefox when
-    systemd-oomd kills Firefox's scope or systemd stops it. Such executables come from "Use other..." in the
-    Applications settings, the "Choose" button of the dialog asking which application opens a link, handlers which
-    handlers.json stores as a path, enterprise policies, and the default application a mailcap file names for a
-    MIME type. The download dialog's "Other..." button lists applications from desktop entries, which Firefox
-    already launches through GIO.
-
-    nsIGIOService::CreateAppFromExecutable(), which the patch adds, describes the executable as a desktop entry,
-    nsLocalHandlerApp::LaunchWithURI() launches it with a URI and the new nsMIMEInfoBase::LaunchAppWithFile() with
-    a file, and both fall back to nsIProcess when GLib refuses the executable: a file which is not executable, so
-    that nsIProcess reports the error, and a path with %, as GLib checks the Exec key before it turns %% back into
-    % (reported as GLib issue 4111). The handler receives the URI or the path of the file unchanged, and on Wayland
-    also an activation token, as applications from desktop entries do. Without the GLib patch, the handler still
-    runs in Firefox's cgroup.
-
-    tests/firefox/test_local_handler.py launches a handler each of these ways and checks that it runs through
-    gio-launch-desktop with its argument unchanged, and with --scope, on this desktop with the GLib patch installed,
-    that it runs in a scope of its own. The version for Mozilla also has an xpcshell test for the arguments,
-    uriloader/exthandler/tests/unit/test_launch_local_handler.js. In Firefox 162, merged for
-    Mozilla bug 2090791 from D340772 on phabricator.services.mozilla.com. Drop the patch once the
-    PPA's Firefox is 162 or newer.
-
-global-menu-incremental-model.patch
-global-menu-reuse-items.patch
-global-menu-no-placeholder-items.patch
-global-menu-disabled-items.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch
 global-menu-icon-color-scheme.patch
@@ -213,21 +132,17 @@ global-menu-icon-color-scheme.patch
     scheme, and in the text color of its own dark menus where the icon has the text color of its menu item. An SVG
     favicon with a variant for the dark color scheme shows that variant. Container icons keep their colors.
 
-    The first four patches are from Firefox 162. Firefox 161 removes and creates again all exported items whenever an
-    item is added or removed, or its label, disabled or hidden state changes, and the four patches update the items in
-    place instead, for Mozilla bug 2029836 (KDE Plasma's global menu disappeared when nested menus opened) and bug
-    2013119 (Firefox lagged with the global menu on Wayland). The last three patches are written for Firefox 162 and
-    later, and apply to 161 only after them. An item with an icon then loads its icon once, and again only when the
-    icon changes, not at every change of the menus.
+    Firefox updates the exported items in place when the menus change, so an item with an icon loads its icon once,
+    and again only when the icon changes.
 
-    The session test global-menu-firefox checks the last three: Alt+F opens File, the History menu lists a page whose
+    The session test global-menu-firefox checks the patches: Alt+F opens File, the History menu lists a page whose
     title has underscores with its whole title and its icon, a page without a favicon with the default page icon in
     light colors, and a page bookmarked with Ctrl+D has its icon the first time its folder opens.
     global-menu-mnemonics.patch is in Firefox 163, merged for Mozilla bug 2098058 from D346463 on
     phabricator.services.mozilla.com, and global-menu-icons.patch is in Firefox 164, merged for bug 2098059 from
-    D346464. global-menu-icon-color-scheme.patch is proposed as D348198 for bug 2100454. Drop the first four once the
-    PPA's Firefox is 162 or newer, global-menu-mnemonics.patch once it is 163 or newer, and global-menu-icons.patch once
-    it is 164 or newer.
+    D346464. global-menu-icon-color-scheme.patch is proposed as D348198 for bug 2100454. Drop
+    global-menu-mnemonics.patch once the PPA's Firefox is 163 or newer, and global-menu-icons.patch once it is 164 or
+    newer.
 
 quit-action.patch
     Exports the action "quit" on the session bus, in an action group which every toplevel window and dialog announces

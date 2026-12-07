@@ -6,8 +6,8 @@ wayland-export-xdg-toplevel.patch
     its xdg_toplevel is created, before it is committed, and gdk_wayland_window_get_xdg_toplevel()
     returns it. Firefox needs both for Wayland session restore, to name a window to the compositor
     before the window is first shown, and turns session restore off when the signal is missing
-    (IsSessionRestoreSupported in its widget/gtk/nsAppShell.cpp). It works together with the patches
-    in patches/firefox/ and patches/mutter/.
+    (IsSessionRestoreSupported in its widget/gtk/nsAppShell.cpp). It works together with the patch
+    in patches/mutter/.
 
     The commit adds no test, and none is added here. GTK's test suite runs during the build, which
     shows the patch breaks nothing existing, and Firefox registering its windows shows that the signal

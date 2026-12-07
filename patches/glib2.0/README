@@ -119,12 +119,12 @@ executable-shell-quoting.patch
     rejects, which g_app_info_create_from_commandline() accepts, still gives its first word up to a
     space.
 
-    Firefox quotes the executable of a local handler in the command line it creates the handler
-    from, see patches/firefox/local-handler-through-gio.patch, and scope-before-exec.patch names the
-    scope of an application without a desktop ID after its executable, after the base name of an
-    executable which starts with /. Without this patch, the executable of a handler started with a
-    quote, so its scope was named after the whole quoted path, escaped, instead of
-    app-gnome-handler-PID.scope.
+    Firefox quotes the executable of a local handler in the command line it creates the handler from
+    (nsGIOService::CreateAppFromExecutable() in toolkit/system/gnome/nsGIOService.cpp), and
+    scope-before-exec.patch names the scope of an application without a desktop ID after its
+    executable, after the base name of an executable which starts with /. Without this patch, the
+    executable of a handler started with a quote, so its scope was named after the whole quoted
+    path, escaped, instead of app-gnome-handler-PID.scope.
 
     The fix is binary_from_exec in gio/gdesktopappinfo.c. The patch adds the test
     /appinfo/executable-quoted to gio/tests/appinfo.c, which fails without the fix. Not proposed

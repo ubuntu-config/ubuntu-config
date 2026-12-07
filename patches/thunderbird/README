@@ -39,7 +39,7 @@ global-menu-disabled-items.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch
 global-menu-icon-color-scheme.patch
-    The global menu patches of patches/firefox/, ported to Gecko 140. The first four, from Firefox 162, update the
+    The global menu patches of Firefox, ported to Gecko 140. The first four, from Firefox 162, update the
     exported items in place instead of creating all of them again at every change, for Mozilla bug 2029836 (KDE Plasma's
     global menu disappeared when nested menus opened) and bug 2013119 (lag with the global menu on Wayland), and the
     last three build on them. global-menu-mnemonics.patch underlines the access keys of the menus in the top bar, so

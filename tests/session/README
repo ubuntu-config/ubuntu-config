@@ -45,8 +45,7 @@ The tests:
                   cleanly, with its session saved, before GNOME Shell shuts down, also after xdg-desktop-portal
                   restarted, which needs the patches of patches/xdg-desktop-portal-gtk/ and quit-at-session-end.patch
                   of patches/firefox/. Otherwise the next start recovers from a crash, and the window opened for the
-                  launch after logging in replaces the first restored one. No restored window may demand attention,
-                  which needs wayland-session-restore-no-activation.patch of patches/firefox/.
+                  launch after logging in replaces the first restored one. No restored window may demand attention.
   firefox-launch-window
                   After a start which restores the previous session, the window Firefox opens for the launch shows the
                   start page, which session-restore-launch-window.patch of patches/firefox/ loads into it, and not an

@@ -670,7 +670,7 @@ test_firefox_container_tab_window:
     - su tester -c "python3 -I tests/firefox/test_container_tab_window.py /usr/lib/firefox/firefox out/firefox-container-tab-window"
 
 # Firefox runs with the GTK 3 from the build, extracted into /tmp/gtk-root, and with XDG_CURRENT_DESKTOP as on this
-# desktop, ubuntu:GNOME, for which an unpatched Firefox disables session restore.
+# desktop, ubuntu:GNOME.
 test_firefox_session:
   extends: .test
 
