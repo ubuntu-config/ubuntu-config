@@ -35,6 +35,23 @@
 # does not have the command, and framework_tool then lists no such module.
 ^ec-console: [+()]*\[[0-9.]+ HC 0x3e1e err 1\]$
 
+# When the charge port changes, the embedded controller writes the VBUS FET register of each USB-C port (0x1032 or
+# 0x2032 of a PD controller) and waits for the controller's reply, while its PD task, which has a higher priority, reads
+# and clears that reply first. The write is then logged as failed (fail:5, sometimes after a 100 ms timeout on the
+# interrupt), although it reached the controller, and AC is switched on as quickly as without these failures. Reported
+# upstream as https://github.com/FrameworkComputer/EmbeddedController/issues/103. Other PD controller writes which fail
+# log a "failed" line of their own, which stays in the report.
+^ec-console: [+()]*\[[0-9.]+ cypd_cfet_vbus_control:[0-9] fail:5\]$
+^ec-console: [+()]*\[[0-9.]+ cypd_(wait_for_ack|write_reg8_wait_ack) timeout on interrupt\]$
+^ec-console: [+()]*\[[0-9.]+ cypd_write_reg8_wait_ack C:[01] Unexpected response 0x[0-9a-f]+ to reg 0x[12]032\]$
+
+# When a charger is unplugged while the battery sustainer holds charging idle, the embedded controller drops the charge
+# port at once, but its charge task leaves the idle state only when it handles the loss of AC, up to 0.7 seconds later.
+# In between, its LED code finds an idle state without a charge port and logs this at every LED update, 7 to 21 lines
+# per unplug and up to 140 in suspend. Reported upstream as
+# https://github.com/FrameworkComputer/EmbeddedController/issues/109.
+^ec-console: [+()]*E: Illegal condition, port:-1, pwr:5$
+
 # The embedded controller, which answers the kernel's USB-C questions (UCSI), rejects reading the power offers of a
 # charger or dock as an incompatible partner (-95) when the kernel asks right after it is plugged in or the laptop
 # resumes, while later reads list them. It also answers the question for the alternate modes of a cable plug with
