@@ -9,19 +9,29 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 // menus would disappear and come back.
 const ENDED_GRACE_MS = 1000;
 
-// How long a registration has to exist before a window shown earlier uses it, and before the windows look for their
-// menus again. Whenever one of its windows gains the focus, Visual Studio Code sets its menu on all its windows and
-// removes it from its editor windows right after, as they have no menu of their own, and Electron registers a menu for
-// each editor window and ends the registration 2 to 3 ms later, under an object path where it has no menu. Given to the
-// editor window, that menu would be shown for ENDED_GRACE_MS, a whole second without titles. A registration which ends
-// before SETTLE_MS is dropped at once. A new window still uses its registration at once, as Electron registers the menu
-// of a window before mutter shows it. Only a window shown before its application sets its menu, like the window Claude
-// Desktop shows when it starts, shows the menu SETTLE_MS later.
-const SETTLE_MS = 100;
+// A registration is used only once the application answered a call for the menu under its object path. Whenever one of
+// its windows gains the focus, and often while one has it, Visual Studio Code sets its menu on all its windows and
+// removes it from its editor windows right after, as they have no menu of their own. Electron then registers a menu for
+// each editor window under an object path where no menu stays exported, and ends the registration a few milliseconds
+// later, on a busy computer also 100 ms later or more. With such a registration, the top bar would show no titles for
+// the editor window. The probe asks for the root item of the menu with GetLayout, which the application answers from
+// its main thread, so only a menu which stays exported counts. Introspection, which GDBus answers without the main
+// thread, can find the menu of an editor window exported for a moment. Electron registers the menu of a window before
+// it exports the menu, so an object path without a menu is asked again after PROBE_RETRY_MS, with the wait doubled for
+// each further try, at most PROBE_TRIES times in all, while the registration lasts.
+const PROBE_RETRY_MS = 10;
+const PROBE_TRIES = 10;
 
 const NAME = 'local.GlobalMenuRegistrar';
 const PATH = '/local/GlobalMenuRegistrar';
 const INTERFACE = 'local.GlobalMenuRegistrar';
+const MENU_INTERFACE = 'com.canonical.dbusmenu';
+
+// The key of a registration, its sender and window ID, by which global-menu-registrar keeps registrations.
+const keyOf = registration => `${registration.sender} ${registration.windowId}`;
+
+// A text of the registrations which the windows can use, which differs whenever they differ.
+const usableKey = registrations => JSON.stringify(registrations.filter(registration => registration.verified));
 
 /**
  * Asks global-menu-registrar to give up com.canonical.AppMenu.Registrar for the rest of the session, so that
@@ -42,7 +52,7 @@ export function deactivateRegistrar() {
  * Follows the menus applications registered with global-menu-registrar, which Electron and the applications under
  * XWayland register there.
  *
- * Signals: "changed" when the registrations change.
+ * Signals: "changed" when the registrations which the windows can use change.
  */
 export class RegistrarClient extends Signals.EventEmitter {
     constructor() {
@@ -63,8 +73,8 @@ export class RegistrarClient extends Signals.EventEmitter {
         }, this);
         // The timeout which drops each registration which ended, by its sender and window ID.
         this._ending = new Map();
-        // The timeout after which the windows look for their menus again, see SETTLE_MS.
-        this._settleTimeoutId = 0;
+        // The probe of each registration whose menu did not answer yet, see _probe(), by its sender and window ID.
+        this._probes = new Map();
         this._cancellable = new Gio.Cancellable();
         this._signalId = Gio.DBus.session.signal_subscribe(NAME, INTERFACE, 'RegistrationsChanged', PATH, null,
             Gio.DBusSignalFlags.NONE, () => this._refresh());
@@ -79,9 +89,8 @@ export class RegistrarClient extends Signals.EventEmitter {
         for (const timeoutId of this._ending.values())
             GLib.source_remove(timeoutId);
         this._ending.clear();
-        if (this._settleTimeoutId)
-            GLib.source_remove(this._settleTimeoutId);
-        this._settleTimeoutId = 0;
+        for (const key of [...this._probes.keys()])
+            this._stopProbe(key);
         this._cancellable.cancel();
         Gio.DBus.session.signal_unsubscribe(this._signalId);
         Gio.bus_unwatch_name(this._watchId);
@@ -102,16 +111,22 @@ export class RegistrarClient extends Signals.EventEmitter {
             });
     }
 
-    // Uses the registrations global-menu-registrar lists, in its order, which has the most recent registration last. A
-    // registration which ended is kept for ENDED_GRACE_MS before it, marked as ended, and dropped then, unless it was
-    // made again. Each registration keeps the time it was first seen, in milliseconds of the monotonic clock.
+    // Uses the registrations global-menu-registrar lists, in its order, which has the most recent registration last.
+    // Each registration keeps the time it was first seen, in milliseconds of the monotonic clock, and whether the
+    // application answered for its menu, see _probe(). A registration made again continues the one before, also one
+    // which ended and is still kept, and its menu counts as answered when the object path is the same.
     _set(listed) {
-        const keyOf = registration => `${registration.sender} ${registration.windowId}`;
-        const seen = new Map(this._registrations.map(registration => [keyOf(registration), registration.since]));
-        const now = GLib.get_monotonic_time() / 1000;
-        const since = this._listed ? now : this._startTime;
+        const before = new Map(this._registrations.map(registration => [keyOf(registration), registration]));
+        const since = this._listed ? GLib.get_monotonic_time() / 1000 : this._startTime;
         this._listed = true;
-        listed = listed.map(registration => ({...registration, since: seen.get(keyOf(registration)) ?? since}));
+        listed = listed.map(registration => {
+            const previous = before.get(keyOf(registration));
+            return {
+                ...registration,
+                since: previous?.since ?? since,
+                verified: previous?.path === registration.path && previous.verified,
+            };
+        });
         const listedKeys = new Set(listed.map(keyOf));
         for (const key of listedKeys) {
             if (this._ending.has(key)) {
@@ -119,9 +134,10 @@ export class RegistrarClient extends Signals.EventEmitter {
                 this._ending.delete(key);
             }
         }
-        // A registration which ends before SETTLE_MS is dropped at once.
+        // A registration which ended is kept for ENDED_GRACE_MS, marked as ended, and dropped then, unless it was made
+        // again. One whose menu never answered is dropped at once, as no window used it.
         const ended = this._registrations
-            .filter(registration => !listedKeys.has(keyOf(registration)) && this._settled(registration, now))
+            .filter(registration => !listedKeys.has(keyOf(registration)) && registration.verified)
             .map(registration => ({...registration, ended: true}));
         for (const registration of ended) {
             const key = keyOf(registration);
@@ -134,51 +150,86 @@ export class RegistrarClient extends Signals.EventEmitter {
                 return GLib.SOURCE_REMOVE;
             }));
         }
-        // The windows look for their menus again once the new registrations existed for SETTLE_MS.
-        const settling = listed.filter(registration => !this._settled(registration, now));
-        if (settling.length) {
-            if (this._settleTimeoutId)
-                GLib.source_remove(this._settleTimeoutId);
-            const left = Math.max(...settling.map(registration => registration.since + SETTLE_MS - now));
-            this._settleTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(left), () => {
-                this._settleTimeoutId = 0;
-                this.emit('changed');
-                return GLib.SOURCE_REMOVE;
-            });
+        for (const [key, probe] of [...this._probes]) {
+            if (!listed.some(registration => keyOf(registration) === key && registration.path === probe.path))
+                this._stopProbe(key);
+        }
+        for (const registration of listed) {
+            if (!registration.verified && !this._probes.has(keyOf(registration)))
+                this._probe(registration, 0);
         }
         const registrations = [...ended, ...listed];
-        const settledKey = list => JSON.stringify(list.filter(registration => this._settled(registration, now)));
-        const changed = settledKey(registrations) !== settledKey(this._registrations);
+        const changed = usableKey(registrations) !== usableKey(this._registrations);
         this._registrations = registrations;
         if (changed)
             this.emit('changed');
     }
 
-    // Whether a registration existed for SETTLE_MS, was listed first, or ended.
-    _settled(registration, now) {
-        return registration.ended || registration.since <= this._startTime || now - registration.since >= SETTLE_MS;
+    // Asks the application for the root item of a registration's menu, and makes the registration usable once the
+    // application answered, see PROBE_RETRY_MS.
+    _probe(registration, tries) {
+        const key = keyOf(registration);
+        const {sender, path} = registration;
+        const probe = {path, timeoutId: 0};
+        this._probes.set(key, probe);
+        Gio.DBus.session.call(sender, path, MENU_INTERFACE, 'GetLayout', new GLib.Variant('(iias)', [0, 0, []]), null,
+            Gio.DBusCallFlags.NO_AUTO_START, -1, this._cancellable, (bus, result) => {
+                let exported = false;
+                try {
+                    bus.call_finish(result);
+                    exported = true;
+                } catch (error) {
+                    if (error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        return;
+                }
+                // A probe stopped meanwhile was for a registration which ended or moved to another object path.
+                if (this._probes.get(key) !== probe)
+                    return;
+                if (!exported) {
+                    // After the last try, the probe stays in _probes, so that the registration is not probed again
+                    // while it lasts.
+                    if (tries + 1 >= PROBE_TRIES)
+                        return;
+                    probe.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROBE_RETRY_MS * 2 ** tries, () => {
+                        probe.timeoutId = 0;
+                        this._probe(registration, tries + 1);
+                        return GLib.SOURCE_REMOVE;
+                    });
+                    return;
+                }
+                this._probes.delete(key);
+                const current = this._registrations.find(other =>
+                    keyOf(other) === key && other.path === path && !other.ended);
+                if (current) {
+                    current.verified = true;
+                    this.emit('changed');
+                }
+            });
+    }
+
+    _stopProbe(key) {
+        const probe = this._probes.get(key);
+        if (probe.timeoutId)
+            GLib.source_remove(probe.timeoutId);
+        this._probes.delete(key);
     }
 
     /**
      * Returns the menu registered for a window. A window under XWayland is found by its X11 window ID. Electron on
      * Wayland registers its windows with numbers of its own instead, so a Wayland window is found among the
-     * registrations of the process which owns it.
+     * registrations of the process which owns it. Only a registration whose menu answered is used, see PROBE_RETRY_MS.
      *
      * @param {Meta.Window} window - the window
      * @returns {{sender: string, path: string}|null} the D-Bus name and object path of the menu, or null without one
      */
     lookup(window) {
+        const usable = this._registrations.filter(r => r.verified);
         if (window.get_client_type() === Meta.WindowClientType.X11) {
             const xid = window.get_xwindow?.() ?? parseInt(window.get_description(), 16);
-            return this._registrations.findLast(r => r.windowId === xid) ?? null;
+            return usable.findLast(r => r.windowId === xid) ?? null;
         }
         const pid = window.get_pid();
-        const now = GLib.get_monotonic_time() / 1000;
-        // A registration which appeared after mutter showed the window is used only once it existed for SETTLE_MS.
-        const shown = this._shownTimes.get(window) ?? Infinity;
-        const matches = pid > 0
-            ? this._registrations.filter(r => r.pid === pid && (r.since <= shown || this._settled(r, now)))
-            : [];
+        const matches = pid > 0 ? usable.filter(r => r.pid === pid) : [];
         // Electron numbers its windows in the order it creates them, counting from 1, and mutter's window IDs grow in
         // the order mutter creates the windows, so with as many normal windows of the process as registrations, the
         // windows match the registrations in these orders. Otherwise the most recent registration is used.

@@ -300,9 +300,11 @@ and V-Shell has closed the dialog it opens meanwhile:
                   An editor window of Visual Studio Code, which View: New Empty Editor Window opens empty and Ctrl+K O
                   opens for the active editor, has no menu of its own, and the top bar shows the menu of the main window
                   for it. Whenever one of its windows gains the focus, Visual Studio Code sets its menu again, and
-                  Electron registers a menu for the editor window and ends the registration 2 to 3 ms later, under an
-                  object path where it has no menu. While the focus moves three times between the main window and the
-                  editor window, the top bar shows the titles of Visual Studio Code in every frame GNOME Shell paints.
+                  Electron registers a menu for the editor window and ends the registration a few milliseconds later,
+                  on a busy computer also 100 ms later or more, under an object path where it has no menu. From the
+                  opening of the editor window on, and while the focus moves three times between the main window and
+                  the editor window, the top bar shows the titles of Visual Studio Code in every frame GNOME Shell
+                  paints.
   global-menu-thunderbird
                   Thunderbird, rebuilt with patches/thunderbird/, with a profile which has Local Folders: the top bar
                   names it Thunderbird, without a description, and shows its menus and their keys, as for the test

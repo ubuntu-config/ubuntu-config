@@ -3652,12 +3652,13 @@ def global_menu_vscode(session, checks, out_dir):
 def global_menu_vscode_editor_window(session, checks, out_dir):
     """An editor window of Visual Studio Code, which Ctrl+K O opens for the active editor and View: New Empty Editor
     Window opens empty, is an auxiliary window without a menu of its own, and the top bar shows the menu of the main
-    window for it. Whenever one of its windows gains the
-    focus, Visual Studio Code sets its menu again on all its windows with Menu.setApplicationMenu() and removes it from
-    the editor window right after. Electron registers a menu for the editor window and ends the registration 2 to 3 ms
-    later, and no menu exists under its object path. The top bar shows the titles of Visual Studio Code at every paint
-    while the focus moves between the two windows, as the global menu drops such a registration without giving it to a
-    window, see SETTLE_MS in its registrar.js."""
+    window for it. Whenever one of its windows gains the focus, and often while one has it, Visual Studio Code sets its
+    menu again on all its windows with Menu.setApplicationMenu() and removes it from the editor window right after.
+    Electron registers a menu for the editor window and ends the registration a few milliseconds later, on a busy
+    computer also 100 ms later or more, and no menu exists under its object path. The top bar shows the titles of Visual
+    Studio Code at every paint from the opening of the editor window on and while the focus moves between the two
+    windows, as the global menu uses a registration only once the application answered a call for the menu under its
+    object path, see PROBE_RETRY_MS in its registrar.js."""
     config = pathlib.Path.home() / ".config/Code/User"
     config.mkdir(parents=True, exist_ok=True)
     (config / "settings.json").write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
@@ -3666,9 +3667,13 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
     (config / "keybindings.json").write_text('[{"key": "ctrl+alt+shift+e", "command": '
                                              '"workbench.action.newEmptyEditorWindow"}]\n')
     titles = ["File", "Edit", "Selection", "View", "Go", "Run", "Terminal", "Help"]
-    # The editor window, and the top bar after each paint while the focus moved between the two windows.
+    # The editor window, and the top bar after each paint from the opening of the editor window to the last focus move.
     editor = {}
     shown = []
+
+    def open_editor_window(window):
+        session.call("recordGlobalMenuTitles", True)
+        session.press("e", "Control_L", "Alt_L", "Shift_L")
 
     def editor_window_open(window):
         others = [w for w in session.windows(window["app"]) if w["id"] != window["id"]]
@@ -3678,7 +3683,6 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
         return True
 
     def move_focus(window):
-        session.call("recordGlobalMenuTitles", True)
         for _ in range(3):
             for target in (window, editor):
                 session.call("activateWindow", target["id"])
@@ -3694,17 +3698,18 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
         for state in shown:
             if state["focus"] in (window["id"], editor.get("id")) and state["titles"] != titles:
                 print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
-                      f"{state['menuKey']} with the titles {state['titles']}", flush=True)
+                      f"{state['menuKey']} with the titles {state['titles']} at {state['time']:.1f} ms", flush=True)
 
     return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
                                titles, "f",
-                               [(lambda window: session.press("e", "Control_L", "Alt_L", "Shift_L"),
+                               [(open_editor_window,
                                  "View: New Empty Editor Window opens an editor window, which has the focus, and the "
                                  "top bar shows the menu of Visual Studio Code for it", editor_window_open),
                                 (move_focus, "the focus moves three times to the main window and back to the editor "
                                  "window", lambda window: bool(shown)),
                                 (print_paints_without_titles, "the top bar showed the titles of Visual Studio Code at "
-                                 "every paint while one of its windows had the focus", titles_at_every_paint)])
+                                 "every paint from the opening of the editor window on, while one of its windows had "
+                                 "the focus", titles_at_every_paint)])
 
 
 @test

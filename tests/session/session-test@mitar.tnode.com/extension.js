@@ -720,8 +720,9 @@ class SessionTest {
      *
      * @param {boolean} start - true to start, false to end
      * @returns {Promise<object[]|null>} at the end, the menu bar after each paint which changed it, until one more
-     *     paint which records the menu bar of the moment, as {menuKey, titles, focus}, with the key of the menu shown,
-     *     see globalMenu(), the titles of its top-level menus, and the ID of the window which has the focus
+     *     paint which records the menu bar of the moment, as {menuKey, titles, focus, time}, with the key of the menu
+     *     shown, see globalMenu(), the titles of its top-level menus, the ID of the window which has the focus, and the
+     *     time of the paint in milliseconds of the monotonic clock
      */
     async recordGlobalMenuTitles(start) {
         if (!start && this._titlesRecording) {
@@ -754,7 +755,7 @@ class SessionTest {
             const key = JSON.stringify(state);
             if (key !== recording.last) {
                 recording.last = key;
-                recording.states.push(state);
+                recording.states.push({...state, time: GLib.get_monotonic_time() / 1000});
             }
         });
         this._titlesRecording = recording;
