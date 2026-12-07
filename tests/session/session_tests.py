@@ -1399,6 +1399,42 @@ def firefox_launch_window(session, checks, out_dir):
     return {"before": before, "pages": pages, "after": after}
 
 
+@test
+def firefox_local_handler(session, checks, out_dir):
+    """Firefox launches an executable chosen as a handler through GIO, so that GLib starts it in a systemd scope of its
+    own, app-gnome-handler-PID.scope, with patches/glib2.0/, and the handler does not end together with Firefox: with a
+    URI, as the application of a URI scheme, with a file, as the application chosen for a MIME type, and with a file, as
+    the default application a mailcap file names. tests/firefox/test_local_handler.py runs Firefox headless in a unit
+    of the user's service manager and has it launch the handler."""
+    # GLib names the scope after the Exec key up to its first space, so the directory of the handler needs no quoting.
+    work = pathlib.Path.home() / "local-handler"
+    session.login()
+    try:
+        session.run_in_session("sh", "-c", f"exec python3 -I {REPO_DIR / 'tests/firefox/test_local_handler.py'} "
+                               f"/usr/lib/firefox/firefox {work} --scope > {out_dir / 'local-handler.log'} 2>&1")
+    except subprocess.CalledProcessError:
+        # A failed check makes the script exit with 1, and its result.json tells which.
+        pass
+    try:
+        result = json.loads((work / "result.json").read_text())
+    except (OSError, ValueError) as error:
+        checks.check("test_local_handler.py wrote its results", False, f"{error}, see local-handler.log")
+        session.logout()
+        return {}
+    checks.check("Firefox ran the script which launches the handler", result["script"] == "launched", str(result["script"]))
+    for name, how in (("uri", "with a URI, as the application of a URI scheme"),
+                      ("chosen", "with a file, as the application chosen for a MIME type"),
+                      ("mailcap", "with a file, as the default application a mailcap file names")):
+        launch = result["launches"][name]
+        checks.check(f"Firefox launches the handler {how}, with its argument unchanged", launch["launched"], str(launch))
+        checks.check(f"the handler launched {how} runs through gio-launch-desktop", launch["through_gio"], str(launch))
+        checks.check(f"the handler launched {how} runs in a scope of its own", launch["in_scope"], str(launch["cgroup"]))
+    checks.check("Firefox launches the handler no other way", not result["unexpected"], str(result["unexpected"]))
+    checks.check("Firefox exits with status 0", result["exit_status"] == 0, str(result["exit_status"]))
+    session.logout()
+    return result
+
+
 CHROMIUM = "chromium.desktop"
 
 
@@ -2218,10 +2254,10 @@ def menu_titles(session, sender, path):
     return [properties.get("label") for _child_id, properties, _children in children]
 
 
-def menu_item_icon(session, label):
-    """Returns the icon-data of the item with the given label in the menu which the global menu shows, read from the
-    application over com.canonical.dbusmenu, or None. A dbusmenu label marks its mnemonic with an underscore and doubles
-    the other underscores, so labels are compared without underscores."""
+def exported_menu(session, properties=()):
+    """Returns the menu which the global menu shows, read from the application over com.canonical.dbusmenu, as the bus
+    name and object path of the menu and its root item, (id, properties, children), with the given properties of each
+    item or with all of them when none are given, or None."""
     menu = session.eval(f"""(() => {{
         const model = Main.extensionManager.lookup('{GLOBAL_MENU}')?.stateObj?._menuBar?._model;
         return model?._busName ? [model._busName, model._path] : null;
@@ -2230,9 +2266,88 @@ def menu_item_icon(session, label):
         return None
     try:
         reply = session.bus.call_sync(menu[0], menu[1], "com.canonical.dbusmenu", "GetLayout",
-                                      GLib.Variant("(iias)", (0, -1, ["label", "icon-data"])),
+                                      GLib.Variant("(iias)", (0, -1, list(properties))),
                                       GLib.VariantType("(u(ia{sv}av))"), Gio.DBusCallFlags.NONE, 5000, None)
     except GLib.Error:
+        return None
+    return menu[0], menu[1], reply.unpack()[1]
+
+
+def exported_items(root):
+    """Returns the visible items of an exported menu, see exported_menu(), as (path, id, properties), with path the
+    labels of the menus which lead to the item and of the item itself. A dbusmenu label marks its mnemonic with an
+    underscore and doubles the other underscores, so the labels of the path are without underscores."""
+    items = []
+
+    def walk(node, path):
+        for child in node[2]:
+            item_id, properties, _children = child
+            if not properties.get("visible", True):
+                continue
+            item_path = (*path, properties.get("label", "").replace("_", ""))
+            items.append((item_path, item_id, properties))
+            walk(child, item_path)
+    walk(root, ())
+    return items
+
+
+def exported_snapshot(session):
+    """Returns the menu which the global menu shows, see exported_menu(), as a dict with the bus name and object path of
+    the menu, "menu", and its visible items, "items", see exported_items(), or None."""
+    menu = exported_menu(session)
+    return {"menu": menu[:2], "items": exported_items(menu[2])} if menu else None
+
+
+def snapshot_properties(snapshot):
+    """Returns the properties of the items of a snapshot of exported_snapshot() by their paths."""
+    return {path: properties for path, _id, properties in (snapshot or {}).get("items", [])}
+
+
+def placeholder_items(snapshot):
+    """Returns the paths of the items of a snapshot of exported_snapshot() which have no property at all, as the
+    placeholder item has which Gecko puts into an empty submenu without the fix of Mozilla bug 2013119. Every other item
+    has a label or a type."""
+    return [path for path, _id, properties in (snapshot or {}).get("items", []) if not properties]
+
+
+def disabled_submenus(snapshot, paths):
+    """Returns whether a snapshot of exported_snapshot() has a disabled submenu at each of the paths."""
+    items = snapshot_properties(snapshot)
+    return all(items.get(path, {}).get("enabled") is False and items[path].get("children-display") == "submenu"
+               for path in paths)
+
+
+def submenus_without_placeholders(snapshot, paths):
+    """Returns whether a snapshot of exported_snapshot() has a submenu at each of the paths and no placeholder item."""
+    items = snapshot_properties(snapshot)
+    return bool(items) and not placeholder_items(snapshot) and all(
+        items.get(path, {}).get("children-display") == "submenu" for path in paths)
+
+
+def changed_ids(start, end, menus):
+    """Compares the IDs of the labeled items of the given top-level menus in two snapshots of exported_snapshot(), and
+    returns how many items both have and the paths of those whose ID differs, or None when the snapshots are not of the
+    same menu."""
+    if not start or not end or start["menu"] != end["menu"]:
+        return None
+    before, after = ({path: item_id for path, item_id, _properties in snapshot["items"] if path[0] in menus and all(path)}
+                     for snapshot in (start, end))
+    common = [path for path in before if path in after]
+    return len(common), [" > ".join(path) for path in common if before[path] != after[path]]
+
+
+def kept_ids(start, end, menus, minimum=30):
+    """Returns whether at least minimum labeled items of the given top-level menus are in both snapshots of
+    exported_snapshot(), each with the same ID, see changed_ids()."""
+    compared = changed_ids(start, end, menus)
+    return bool(compared) and compared[0] >= minimum and not compared[1]
+
+
+def menu_item_icon(session, label):
+    """Returns the icon-data of the item with the given label in the menu which the global menu shows, read from the
+    application over com.canonical.dbusmenu, or None. Labels are compared without underscores, see exported_items()."""
+    menu = exported_menu(session, ["label", "icon-data"])
+    if not menu:
         return None
 
     def find(node):
@@ -2240,7 +2355,7 @@ def menu_item_icon(session, label):
         if properties.get("label", "").replace("_", "") == label.replace("_", "") and properties.get("icon-data"):
             return bytes(properties["icon-data"])
         return next(filter(None, map(find, children)), None)
-    return find(reply.unpack()[1])
+    return find(menu[2])
 
 
 def processes_of(name):
@@ -2361,6 +2476,17 @@ def submenu_open(items, label):
             if item["open"] and submenu_open(item["items"], label):
                 return True
     return False
+
+
+def open_submenu_items(items, label):
+    """Returns the items of the open submenu with the given label among items as globalMenu() describes them, also inside
+    open submenus, or None when no such submenu is open."""
+    for item in items or []:
+        if isinstance(item, dict) and item["open"]:
+            found = item["items"] if item["label"] == label else open_submenu_items(item["items"], label)
+            if found is not None:
+                return found
+    return None
 
 
 # The label of the overflow button of the global menu, which has the menus which do not fit into the top bar.
@@ -3675,7 +3801,14 @@ def global_menu_firefox(session, checks, out_dir):
     Firefox exports the entry first without its icon then, see DbusMenuModel._submenuOpenStateChanged(). In a new
     window, a click opens the History menu with no item selected, although Firefox enables Recently Closed Tabs only as
     the menu opens, and GNOME Shell gives the keyboard focus to an item which becomes sensitive, see
-    MenuBar._refill()."""
+    MenuBar._refill().
+
+    Firefox exports a disabled item as disabled, such as the submenus Recently Closed Tabs and Recently Closed Windows
+    of History in a new profile and the item (Empty) of an empty bookmark folder, which the top bar shows in Other
+    Bookmarks. It exports a submenu which it has not filled yet, such as a bookmark folder before it first opens,
+    without items, and no item without a label other than separators. Firefox updates the exported items in place when
+    its menus change, so the items of File, Edit, View, Tools and Help keep their IDs while History and Bookmarks list
+    their entries and their submenus open, and a menu which the top bar shows keeps its items."""
     pages = pathlib.Path.home() / "pages"
     pages.mkdir(parents=True, exist_ok=True)
     write_png(pages / "icon.png")
@@ -3684,6 +3817,22 @@ def global_menu_firefox(session, checks, out_dir):
         (pages / f"{name}.html").write_text(f'<!DOCTYPE html><title>{name}</title>{icon}<p>{name}</p>\n')
     server = serve(pages)
     history = {}
+    # The menu which Firefox exports, read at the start and after History and Bookmarks listed their entries.
+    exported = {}
+    closed = [("History", "Recently Closed Tabs"), ("History", "Recently Closed Windows")]
+    folders = [("Bookmarks", "Bookmarks Toolbar"), ("Bookmarks", "Other Bookmarks")]
+    # The entries of History and Bookmarks are elements which Firefox creates anew whenever the menu opens.
+    static = ("File", "Edit", "View", "Tools", "Help")
+
+    def read_exported(name):
+        return lambda window: exported.update({name: exported_snapshot(session)})
+
+    def open_other_bookmarks(window):
+        # A new profile has no bookmarks in Other Bookmarks.
+        click_path(session, ["Bookmarks", "Other Bookmarks"])
+        state = wait_menu(session, lambda s: open_submenu_items(s["items"], "Other Bookmarks"), 10)
+        history["other_bookmarks"] = open_submenu_items(state["items"], "Other Bookmarks")
+        close_menus(session)
 
     def visit(window):
         for name in (EARLIER_PAGE, ICON_PAGE):
@@ -3802,6 +3951,14 @@ def global_menu_firefox(session, checks, out_dir):
         return electron_or_browser(session, checks, "Firefox", "firefox about:blank", "Firefox", None, "f",
                                    [(lambda window: None, "the top bar names the application Firefox, without a description",
                                      lambda window: menu_state(session)["titles"][0] == "Firefox"),
+                                    (read_exported("start"), "exports Recently Closed Tabs and Recently Closed Windows of "
+                                     "History, empty in a new profile, as disabled submenus",
+                                     lambda window: disabled_submenus(exported.get("start"), closed)),
+                                    (lambda window: None, "exports the bookmark folders, which it fills only when they open, "
+                                     "as submenus without a placeholder item, and no item without a label other than "
+                                     "separators", lambda window: submenus_without_placeholders(exported.get("start"), folders)),
+                                    (open_other_bookmarks, "Bookmarks, Other Bookmarks, an empty folder, shows the disabled "
+                                     "item (Empty)", lambda window: history.get("other_bookmarks") == ["(Empty) (disabled)"]),
                                     (visit, f"loads the page {ICON_PAGE}", lambda window: find(session.windows(), titled(ICON_PAGE))),
                                     (open_history, f"the History menu lists {ICON_PAGE} with its underscores and its icon",
                                      lambda window: bool(history.get("entry") and history["entry"]["icon"])),
@@ -3815,6 +3972,9 @@ def global_menu_firefox(session, checks, out_dir):
                                      lambda window: bool(history.get("closed")) and all(history["closed"])),
                                     (open_bookmark, f"the Bookmarks Toolbar menu lists the bookmark of {ICON_PAGE} with its icon "
                                      "the first time it opens", lambda window: bool(history.get("bookmark") and history["bookmark"]["icon"])),
+                                    (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs "
+                                     "while History and Bookmarks list their entries and their submenus open",
+                                     lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
                                     (["File", "New Window"], "opens a second window", more_windows(session)),
                                     (open_history_in_new_window, "in the new window, a click opens the History menu with "
                                      "no item selected", lambda window: nothing_selected_in_new_window())])
@@ -3833,6 +3993,18 @@ def global_menu_firefox(session, checks, out_dir):
             checks.check(f"the History menu showed its entries in the orders {history['reopened']}", False)
         if "bookmarks" in history and not (history["bookmark"] and history["bookmark"]["icon"]):
             checks.check(f"the Bookmarks menu had the items {history['bookmarks']}", False)
+        start = exported.get("start")
+        if start and not disabled_submenus(start, closed):
+            checks.check(f"Firefox exported the submenus of History as {[snapshot_properties(start).get(p) for p in closed]}",
+                         False)
+        if start and not submenus_without_placeholders(start, folders):
+            checks.check(f"Firefox exported the placeholder items {placeholder_items(start)} and the bookmark folders as "
+                         f"{[snapshot_properties(start).get(p) for p in folders]}", False)
+        if "other_bookmarks" in history and history["other_bookmarks"] != ["(Empty) (disabled)"]:
+            checks.check(f"Other Bookmarks showed the items {history['other_bookmarks']}", False)
+        if "end" in exported and not kept_ids(start, exported["end"], static):
+            checks.check(f"the items which both menus had and the items with a new ID were "
+                         f"{changed_ids(start, exported['end'], static)}", False)
 
 
 class Marionette:
@@ -3931,7 +4103,14 @@ def global_menu_thunderbird(session, checks, out_dir):
     Toolbars does not list the menu bar. A message opened from a file, in a window of its own, does not show the menu
     bar toolbar either. The top bar names the application Thunderbird, as its desktop file does with
     desktop-name.patch, and not Thunderbird Mail. Thunderbird exports a quit action (quit-action.patch), and Quit in the
-    menu of the application's name quits it with both windows. Marionette reads the state of the windows."""
+    menu of the application's name quits it with both windows. Marionette reads the state of the windows.
+
+    Thunderbird exports a disabled item as disabled (global-menu-disabled-items.patch), such as the submenus Attachments
+    of the Message menu and Postpone Task of Events and Tasks without a selected message or task, so the Message menu
+    shows its submenus. It exports a submenu which it has not filled yet, such as Move To and Copy To of the Message
+    menu, without a placeholder item (global-menu-no-placeholder-items.patch), and updates the exported items in place
+    when its menus change (global-menu-incremental-model.patch and global-menu-reuse-items.patch), so the items of File,
+    Edit, View, Tools and Help keep their IDs while Go, View and their submenus open."""
     profile = pathlib.Path.home() / "thunderbird-profile"
     profile.mkdir(parents=True, exist_ok=True)
     (profile / "user.js").write_text(THUNDERBIRD_PREFS)
@@ -3943,6 +4122,24 @@ def global_menu_thunderbird(session, checks, out_dir):
     thunderbird = f"thunderbird --profile {profile}"
     marionette = {}
     state = {}
+    # The menu which Thunderbird exports, read at the start and after Go, View and their submenus opened.
+    exported = {}
+    disabled = [("Message", "Attachments"), ("Events and Tasks", "Postpone Task")]
+    unfilled = [("Message", "Move To"), ("Message", "Copy To")]
+    message_submenus = ["Forward As", "Attachments", "Tag", "Mark", "Move To", "Copy To"]
+    static = ("File", "Edit", "View", "Tools", "Help")
+
+    def read_exported(name):
+        return lambda window: exported.update({name: exported_snapshot(session)})
+
+    def open_message(window):
+        click_path(session, ["Message"])
+
+        def submenus(found):
+            return [item["label"] for item in found["items"] or [] if isinstance(item, dict)]
+        found = wait_menu(session, lambda s: s["open"] == "Message" and set(message_submenus) <= set(submenus(s)), 5)
+        state["message_submenus"] = submenus(found)
+        close_menus(session)
 
     def menubar(uri="chrome://messenger/content/messenger.xhtml"):
         if "client" not in marionette:
@@ -4041,6 +4238,14 @@ def global_menu_thunderbird(session, checks, out_dir):
             "Thunderbird", ["File", "Edit", "View", "Go", "Message", "Events and Tasks", "Tools", "Help"], "f",
             [(lambda window: None, "the top bar names the application Thunderbird, without a description",
               lambda window: menu_state(session)["titles"][0] == "Thunderbird"),
+             (read_exported("start"), "exports Attachments of the Message menu and Postpone Task of Events and Tasks, "
+              "without a selected message or task, as disabled submenus",
+              lambda window: disabled_submenus(exported.get("start"), disabled)),
+             (lambda window: None, "exports Move To and Copy To of the Message menu, which it fills only when they open, "
+              "as submenus without a placeholder item",
+              lambda window: submenus_without_placeholders(exported.get("start"), unfilled)),
+             (open_message, f"the Message menu shows its submenus {', '.join(message_submenus)}, disabled without a "
+              "selected message", lambda window: set(message_submenus) <= set(state.get("message_submenus") or [])),
              (tap_alt_twice, "two taps of Alt do not show the menu bar in the window",
               lambda window: hidden(state.get("alt"))),
              (open_file, "a menu which the global menu opens does not show the menu bar toolbar",
@@ -4052,6 +4257,8 @@ def global_menu_thunderbird(session, checks, out_dir):
               "without an icon", lambda window: bool(state.get("checked")) and state.get("checked_icons") == []),
              (toolbars, "View > Toolbars does not list the menu bar",
               lambda window: bool(state.get("toolbars")) and "Menu Bar" not in state["toolbars"]),
+             (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs while Go, View and "
+              "their submenus open", lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
              (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
               lambda window: hidden(state.get("message"))),
              (lambda window: None, "GNOME Shell finds the quit action of Thunderbird (quit-action.patch)",
@@ -4072,6 +4279,17 @@ def global_menu_thunderbird(session, checks, out_dir):
                          "had an icon", False)
         if "toolbars" in state and "Menu Bar" in state["toolbars"]:
             checks.check(f"View > Toolbars listed {state['toolbars']}", False)
+        start = exported.get("start")
+        if start and not disabled_submenus(start, disabled):
+            checks.check(f"Thunderbird exported the submenus {[snapshot_properties(start).get(p) for p in disabled]}", False)
+        if start and not submenus_without_placeholders(start, unfilled):
+            checks.check(f"Thunderbird exported the placeholder items {placeholder_items(start)} and the submenus "
+                         f"{[snapshot_properties(start).get(p) for p in unfilled]}", False)
+        if "message_submenus" in state and not set(message_submenus) <= set(state["message_submenus"]):
+            checks.check(f"the Message menu showed the submenus {state['message_submenus']}", False)
+        if "end" in exported and not kept_ids(start, exported["end"], static):
+            checks.check(f"the items which both menus had and the items with a new ID were "
+                         f"{changed_ids(start, exported['end'], static)}", False)
 
 
 @test

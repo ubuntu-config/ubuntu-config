@@ -51,6 +51,13 @@ The tests:
                   start page, which session-restore-launch-window.patch of patches/firefox/ loads into it, and not an
                   empty page, which has no history. Quit in Firefox's File menu saves both windows, and the next start
                   restores them.
+  firefox-local-handler
+                  Firefox launches an executable chosen as a handler through GIO, with a URI as the application of a URI
+                  scheme, with a file as the application chosen for a MIME type, and with a file as the default
+                  application a mailcap file names. Each handler runs with its argument unchanged and in a systemd scope
+                  of its own, app-gnome-handler-PID.scope, which GLib creates with patches/glib2.0/, so that it does not
+                  end together with Firefox. tests/firefox/test_local_handler.py runs Firefox headless in a unit of the
+                  user's service manager and has it launch the handler.
   chromium        Chromium's helpers are in the scope its launch put it into, while the browser process moves into a
                   scope of its own. Logging out ends it without a crash and with the exit type SessionEnded, and its
                   windows return to their workspaces, positions and sizes.
@@ -284,7 +291,11 @@ and V-Shell has closed the dialog it opens meanwhile:
                   its entries anew, and the menu never shows them in another order meanwhile, which the test checks
                   after every frame GNOME Shell paints. The entry of a closed tab of the page in the submenu Recently
                   Closed Tabs keeps its icon in every frame while the submenu opens again, although Firefox lists the
-                  entries anew then and exports them first without their icons.
+                  entries anew then and exports them first without their icons. Firefox exports its disabled items, such
+                  as Recently Closed Windows in a new profile and the item (Empty) which the top bar shows in the empty
+                  folder Other Bookmarks, and no placeholder item in a submenu it has not filled yet. It updates the
+                  exported items in place, so the items of File, Edit, View, Tools and Help keep their IDs while History
+                  and Bookmarks list their entries and their submenus open.
   global-menu-vscode-editor-window
                   An editor window of Visual Studio Code, which View: New Empty Editor Window opens empty and Ctrl+K O
                   opens for the active editor, has no menu of its own, and the top bar shows the menu of the main window
@@ -301,7 +312,12 @@ and V-Shell has closed the dialog it opens meanwhile:
                   menu of the application's name, and after a menu which the top bar opens, in the main window and in a
                   message window opened from a file, and View > Toolbars does not list the menu bar. GNOME Shell finds
                   the quit action of quit-action.patch, and Quit in the menu of the application's name then quits
-                  Thunderbird with both windows. The test reads the state of the windows with Marionette.
+                  Thunderbird with both windows. Thunderbird exports its disabled items, such as the submenus
+                  Attachments of the Message menu and Postpone Task of Events and Tasks without a selected message or
+                  task, so the Message menu shows its submenus, and no placeholder item in a submenu it has not filled
+                  yet, such as Move To. It updates the exported items in place, so the items of File, Edit, View, Tools
+                  and Help keep their IDs while Go, View and their submenus open. The test reads the state of the
+                  windows with Marionette.
   global-menu-reenable
                   Disabling the extension makes global-menu-registrar give up its name and removes Signal's menu from
                   the top bar, and enabling it again brings the menu back, as Electron registers its windows again with
@@ -370,8 +386,8 @@ their debug symbols:
       cp /repo/sources.list.d/xtradeb-ubuntu-apps-resolute.sources /etc/apt/sources.list.d/ &&
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
-        firefox-launch-window chromium chromium-quit dock-quit-firefox dock-quit-isolated ptyxis-quit shutdown \
-        lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
+        firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
+        ptyxis-quit shutdown lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
         desktop-keyboard-monitors desktop-click-and-arrows desktop-selection desktop-preview-and-focus \
         restart-bus portal-after-logout \
         switcher-quick-release switcher-desktops modal-reentrant-pop'

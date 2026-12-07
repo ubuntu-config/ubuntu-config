@@ -365,6 +365,7 @@ test_session:
           - ptyxis
           - firefox
           - firefox-launch-window
+          - firefox-local-handler
           - chromium
           - chromium-quit
           - dock-quit-firefox
@@ -624,7 +625,7 @@ test_thunderbird_wasm:
     - su tester -c "python3 -I tests/firefox/test_wasm.py /usr/lib/thunderbird/thunderbird out/thunderbird-wasm"
 
 # Firefox runs headless, without mutter. No systemd runs in the container, so GLib creates no scope and the test
-# checks only that Firefox launches the handler through GIO.
+# checks only that Firefox launches the handler through GIO. The session test firefox-local-handler checks the scope.
 test_firefox_local_handler:
   extends: .test
 

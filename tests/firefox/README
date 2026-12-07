@@ -134,7 +134,9 @@ Handlers chosen as executables: test_local_handler.py
 
     The script exits with 0 then, and with 1 when a launch is missing, changed its argument or did not run through
     gio-launch-desktop, with --scope when it ran outside a scope of its own, or when Firefox did not exit with
-    status 0.
+    status 0. It also writes the results to result.json in the output directory. In GitLab CI, the job
+    test_firefox_local_handler runs it without --scope, in a container without systemd, and the session test
+    firefox-local-handler of tests/session/ runs it with --scope in a GNOME session.
 
 Container tabs in the window of their page: test_container_tab_window.py
     Runs Firefox headless with Firefox Multi-Account Containers, built by firefox-addons/build-addon.py from

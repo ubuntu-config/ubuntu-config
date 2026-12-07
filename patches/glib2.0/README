@@ -127,5 +127,6 @@ executable-shell-quoting.patch
     path, escaped, instead of app-gnome-handler-PID.scope.
 
     The fix is binary_from_exec in gio/gdesktopappinfo.c. The patch adds the test
-    /appinfo/executable-quoted to gio/tests/appinfo.c, which fails without the fix. Not proposed
-    upstream yet. Drop the patch once GLib fixes issue 2930.
+    /appinfo/executable-quoted to gio/tests/appinfo.c, which fails without the fix, and the session
+    test firefox-local-handler of tests/session/ checks the name of the scope of a handler which
+    Firefox launches. Not proposed upstream yet. Drop the patch once GLib fixes issue 2930.

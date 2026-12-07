@@ -14,8 +14,10 @@ which GLib with patches/glib2.0/scope-before-exec.patch creates when Firefox run
 instance. GLib names the scope after the base name of the executable, which Firefox quotes in the Exec key, so GLib
 needs patches/glib2.0/executable-shell-quoting.patch for the name to be "handler".
 
-Prints one line for each launch. When every check passed and Firefox exited with status 0, prints "RESULT: OK" and
-exits with 0, and otherwise exits with 1.
+Prints one line for each launch, and writes the results to OUT_DIR/result.json: the result of the script which
+launches the handler, for each way whether the handler ran with the argument unchanged, through gio-launch-desktop and
+in a scope of its own, with its cgroup, the arguments of other launches, and Firefox's exit status. When every check
+passed and Firefox exited with status 0, prints "RESULT: OK" and exits with 0, and otherwise exits with 1.
 """
 
 import json
@@ -116,6 +118,7 @@ def main():
     os.environ["MOZ_HEADLESS"] = "1"
     proc, m = driver.start(firefox, profile, os.path.join(out_dir, "firefox.log"))
     ok = True
+    result = None
     try:
         result = m.script(SCRIPT % {key: json.dumps(value) for key, value in {
             "handler": handler, "uri": URI, "chosen": chosen, "mailcap": mailcap, "mailcap_type": MAILCAP_TYPE,
@@ -127,15 +130,19 @@ def main():
         ok = False
 
     records = read_records(out_dir, 3, 30)
+    launches = {}
     for name, argument in (("uri", URI), ("chosen", chosen), ("mailcap", mailcap_file)):
         record = next((r for r in records if r["argument"] == argument), None)
         if record is None:
             print("  %-8s FAIL: no launch with argument %r" % (name, argument))
+            launches[name] = {"launched": False, "through_gio": False, "in_scope": False, "cgroup": None}
             ok = False
             continue
         through_gio = record["gio_pid"] == record["pid"]
         scope = os.path.basename(record["cgroup"])
         in_scope = scope == "app-gnome-handler-%s.scope" % record["pid"]
+        launches[name] = {"launched": True, "through_gio": through_gio, "in_scope": in_scope,
+                          "cgroup": record["cgroup"]}
         print("  %-8s argument passed unchanged, through gio-launch-desktop: %s, cgroup %s%s" % (
             name, through_gio, record["cgroup"], "" if in_scope or not want_scope else " FAIL"))
         ok = ok and through_gio and (in_scope or not want_scope)
@@ -147,6 +154,9 @@ def main():
     status = driver.quit(m, proc)
     print("  exit status %s" % status)
     ok = ok and status == 0
+    with open(os.path.join(out_dir, "result.json"), "w") as f:
+        json.dump({"script": result, "launches": launches, "unexpected": unexpected, "exit_status": status}, f,
+                  indent=2)
     print("RESULT: %s" % ("OK" if ok else "FAILED"))
     return 0 if ok else 1
 

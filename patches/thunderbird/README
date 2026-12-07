@@ -55,8 +55,12 @@ global-menu-icon-color-scheme.patch
     The session test global-menu-thunderbird checks them: the top bar underlines the access keys and Alt+F opens File,
     the folders of Go > Folder > Local Folders have their icons, drawn light for the dark menus of the top bar, plain
     items have none, and the checked items of View > Layout, like Classic View, have no icon next to the mark of the top
-    bar. Without the patches, the top bar underlines nothing and the folders have no icons. Drop the ported patches as
-    their Firefox counterparts are dropped, once the PPA's Thunderbird has the Gecko version which has them.
+    bar. It also checks that Thunderbird exports its disabled submenus, such as Attachments of the Message menu without
+    a selected message, exports no placeholder item in a submenu it has not filled yet, such as Move To, and keeps the
+    IDs of the items of File, Edit, View, Tools and Help while Go, View and their submenus open. Without the patches,
+    the top bar underlines nothing, the folders have no icons, the Message menu shows none of its submenus, and every
+    exported item has a new ID after each change of the menus. Drop the ported patches as their Firefox counterparts are
+    dropped, once the PPA's Thunderbird has the Gecko version which has them.
 
 collapse-menubar-toolbar-with-global-menu.patch
     Keeps the menu bar toolbar collapsed while the desktop shows the menus of the menu bar, as Firefox does
