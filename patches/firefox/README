@@ -65,46 +65,59 @@ session-restore-launch-window.patch
 
 sigterm-handler-after-app-shell.patch
 tab-crash-without-frame-loader.patch
+skip-session-init-after-quit.patch
 quit-at-session-end.patch
     Make Firefox quit cleanly when the desktop session ends, at logout, shutdown and reboot, so that it saves its
-    session and the next start is no recovery from a crash. Such a recovery restores the windows as they were,
-    without the new window session-restore-launch-window.patch opens for the launch, and loses the changes since
-    Firefox last saved its session.
+    session and the next start is no recovery from a crash. Such a recovery restores the windows as they were, without
+    the new window session-restore-launch-window.patch opens for the launch, and loses the changes since Firefox last
+    saved its session.
 
     Before the session ends, GNOME tells applications through the session monitor of the Inhibit portal that it ends,
-    and GTK 4 applications and Chromium quit then. With the last patch Firefox creates such a monitor at startup, and
-    again whenever xdg-desktop-portal restarts, as a monitor ends with the portal's process. It answers at once when
-    the session asks whether it may end, and quits when it ends. A monitor does not keep the session from ending:
-    patches/xdg-desktop-portal-gtk/ makes the session wait until Firefox has quit, so that GNOME Shell and the
+    and GTK 4 applications and Chromium quit then. With quit-at-session-end.patch Firefox creates such a monitor at
+    startup, and again whenever xdg-desktop-portal restarts, as a monitor ends with the portal's process. It answers at
+    once when the session asks whether it may end, and quits when it ends. A monitor does not keep the session from
+    ending: patches/xdg-desktop-portal-gtk/ makes the session wait until Firefox has quit, so that GNOME Shell and the
     processes of Firefox are still there while it quits. Firefox uses the portal only where no session manager offers
     XSMP through SESSION_MANAGER, as on GNOME, and XSMP otherwise, as on KDE Plasma, never both;
     MOZ_DBUS_SESSION_MANAGEMENT=1 selects the portal also there.
 
     Firefox 122 added a handler which quits Firefox cleanly on SIGTERM (Mozilla bug 1837907). Firefox tries to install
     it before XPCOM creates the app shell, which the handler requires, so the handler is never installed and SIGTERM
-    kills Firefox at once (Mozilla bug 2086801). The first patch installs the handler once the app shell exists,
-    and makes the handler quit with nsIAppStartup::Quit(eForceQuit) while the event loop runs, as the last patch
-    does when the session ends. The handler of Firefox 122 only ended the event loop, and Firefox then quit after
-    the loop and ran the chrome JavaScript of closing its windows outside of any task, which a debug assertion
-    forbids for the IndexedDB transactions it opens. Firefox then also quits cleanly when something else stops it:
-    systemd at the end of a session which did not tell Firefox through the portal, or in which
-    xdg-desktop-portal-gtk stopped waiting after 8 seconds, and systemctl or kill. The last patch quits Firefox with
-    nsIAppStartup::Quit(eForceQuit), as Firefox does when an X11 session manager ends the session through XSMP. The
-    first patch is in Firefox 163, merged for Mozilla bug 2086801 from D340638 and D346993 on
-    phabricator.services.mozilla.com. The last patch is in Firefox 163 too, merged for Mozilla bug 2090663 from
-    D340640.
+    kills Firefox at once (Mozilla bug 2086801). sigterm-handler-after-app-shell.patch installs the handler once the app
+    shell exists, and makes the handler quit with nsIAppStartup::Quit(eForceQuit) while the event loop runs, as
+    quit-at-session-end.patch does when the session ends. The handler of Firefox 122 only ended the event loop, and
+    Firefox then quit after the loop and ran the chrome JavaScript of closing its windows outside of any task, which a
+    debug assertion forbids for the IndexedDB transactions it opens. Firefox then also quits cleanly when something else
+    stops it: systemd at the end of a session which did not tell Firefox through the portal, or in which
+    xdg-desktop-portal-gtk stopped waiting after 8 seconds, and systemctl or kill. quit-at-session-end.patch quits
+    Firefox with nsIAppStartup::Quit(eForceQuit), as Firefox does when an X11 session manager ends the session through
+    XSMP. sigterm-handler-after-app-shell.patch is in Firefox 163, merged for Mozilla bug 2086801 from D340638 and
+    D346993 on phabricator.services.mozilla.com. quit-at-session-end.patch is in Firefox 163 too, merged for Mozilla bug
+    2090663 from D340640.
 
-    With the first patch, SIGTERM from systemd, which reaches all processes of Firefox at once, ends the content
-    processes while Firefox quits cleanly and closes its windows, and Firefox handles each of them as a crashed tab.
-    Sending a crashed tab whose window has closed to the tab crash page failed a release assertion in
-    nsFrameLoaderOwner::ChangeRemoteness() in 11 of 30 runs of a local test. The middle patch skips such tabs. It has
-    no test, as the crash depends on when the content processes end. In Firefox 163, merged for Mozilla bug 2094896
-    from D344125 on phabricator.services.mozilla.com.
+    With sigterm-handler-after-app-shell.patch, SIGTERM from systemd, which reaches all processes of Firefox at once,
+    ends the content processes while Firefox quits cleanly and closes its windows, and Firefox handles each of them as a
+    crashed tab. Sending a crashed tab whose window has closed to the tab crash page failed a release assertion in
+    nsFrameLoaderOwner::ChangeRemoteness() in 11 of 30 runs of a local test. tab-crash-without-frame-loader.patch skips
+    such tabs. It has no test, as the crash depends on when the content processes end. In Firefox 163, merged for
+    Mozilla bug 2094896 from D344125 on phabricator.services.mozilla.com.
 
-    The session test in tests/session/ checks that logging out leaves sessionstore.jsonlz4 in the profile, which
-    Firefox writes only when it quits cleanly, and that Firefox has quit before GNOME Shell shuts down. Drop all three
-    patches once the PPA's Firefox is 163 or newer. Until then, after a version bump, check that XREMain::XRE_mainRun
-    in toolkit/xre/nsAppRunner.cpp still runs after XPCOM is initialized.
+    With sigterm-handler-after-app-shell.patch, SIGTERM which arrives about a second after Firefox started can quit it
+    before its session store has initialized, while the initialization of the session store is still pending and then
+    runs during the quit. The session store then never does the final write of its session file, and CrashMonitor waits
+    for it until the AsyncShutdown timeout crashes Firefox a minute later: in a local test with Firefox 161 and these
+    patches, 2 of 60 quits with SIGTERM 0.4 to 1.4 seconds after the start hung this way. Mozilla bug 1764420 reports
+    the same hang for a quit right after the start. skip-session-init-after-quit.patch skips the pending initialization
+    once the quit was granted, as Firefox already does when the window closed first. The session file of the previous
+    session then stays as it is, and the next start restores it as after a crash. It has no test, as the hang depends on
+    when SIGTERM arrives. Proposed for Mozilla bug 1764420 in D350525 on phabricator.services.mozilla.com.
+
+    The session test in tests/session/ checks that logging out leaves sessionstore.jsonlz4 in the profile, which Firefox
+    writes only when it quits cleanly, and that Firefox has quit before GNOME Shell shuts down. Drop
+    sigterm-handler-after-app-shell.patch, tab-crash-without-frame-loader.patch and quit-at-session-end.patch once the
+    PPA's Firefox is 163 or newer, and skip-session-init-after-quit.patch once it has the fix of Mozilla bug 1764420.
+    Until then, after a version bump, check that XREMain::XRE_mainRun in toolkit/xre/nsAppRunner.cpp still runs after
+    XPCOM is initialized.
 
 global-menu-mnemonics.patch
 global-menu-icons.patch

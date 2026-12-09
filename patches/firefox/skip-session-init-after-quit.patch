@@ -1,0 +1,50 @@
+Description: Do not initialize the session store after quit was granted.
+ When quit-application-granted arrives before the session store has initialized, RunState stays stopped, and the
+ pending initialization can still run during the quit. It sets RunState running, so at uninit RunState.setClosing()
+ does nothing, the final write of the session file does not happen, and CrashMonitor waits for it in
+ profile-before-change until the AsyncShutdown timeout crashes Firefox. With sigterm-handler-after-app-shell.patch
+ this happens when SIGTERM arrives about a second after Firefox started.
+ .
+ The pending initialization now returns once quit-application-granted was received, as it already does when its
+ window was closed. The session file of the previous session then stays as it is.
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=1764420
+Author: Mitar
+Forwarded: https://phabricator.services.mozilla.com/D350525
+Last-Update: 2026-12-09
+---
+diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/components/sessionstore/SessionStore.sys.mjs
+--- a/browser/components/sessionstore/SessionStore.sys.mjs
++++ b/browser/components/sessionstore/SessionStore.sys.mjs
+@@ -690,6 +690,9 @@ class _SessionStore {
+   // Whether init() has run
+   #initialized = false;
+ 
++  // Whether quit-application-granted has been received
++  #quitGranted = false;
++
+   // A promise resolved once all windows are restored.
+   #deferredAllWindowsRestored = Promise.withResolvers();
+ 
+@@ -2154,6 +2157,13 @@ class _SessionStore {
+           return;
+         }
+ 
++        if (this.#quitGranted) {
++          this.#log.debug(
++            "When _promiseReadyForInitialization resolved, quit had been granted"
++          );
++          return;
++        }
++
+         if (this.#sessionInitialized) {
+           this.#initializeWindow(aWindow);
+         } else {
+@@ -2620,6 +2630,8 @@ class _SessionStore {
+    *        loop for an async flush.
+    */
+   #onQuitApplicationGranted(syncShutdown = false) {
++    this.#quitGranted = true;
++
+     // Collect an initial snapshot of window data before we do the flush.
+     let index = 0;
+     for (let window of this.#orderedBrowserWindows) {

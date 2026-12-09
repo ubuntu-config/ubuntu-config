@@ -1,6 +1,7 @@
 session-restore-launch-window.patch
 sigterm-handler-after-app-shell.patch
 tab-crash-without-frame-loader.patch
+skip-session-init-after-quit.patch
 quit-at-session-end.patch
 global-menu-mnemonics.patch
 global-menu-icons.patch

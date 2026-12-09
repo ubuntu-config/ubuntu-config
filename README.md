@@ -775,7 +775,11 @@ loses the changes since it last saved its session. Firefox is patched to install
 session through the portal and quit cleanly when it ends (`patches/firefox/sigterm-handler-after-app-shell.patch` and
 `quit-at-session-end.patch`). With the handler, a SIGTERM which also ends the content processes of Firefox could crash
 it while it quits, which `tab-crash-without-frame-loader.patch` fixes
-([Mozilla bug 2094896](https://bugzilla.mozilla.org/show_bug.cgi?id=2094896)).
+([Mozilla bug 2094896](https://bugzilla.mozilla.org/show_bug.cgi?id=2094896)). A SIGTERM which arrives about a second
+after Firefox started could also make it hang for a minute and then crash: the initialization of its session store ran
+during the quit, so the session store never did the final write of its session file, which Firefox waits for.
+`skip-session-init-after-quit.patch` skips that initialization once the quit was granted
+([Mozilla bug 1764420](https://bugzilla.mozilla.org/show_bug.cgi?id=1764420)).
 
 Signal, Slack, Claude Desktop and other applications built on Electron crashed at every logout and shutdown with
 "GPU process isn't usable. Goodbye.", and Chromium itself does the same. Chromium moves its browser process into a
