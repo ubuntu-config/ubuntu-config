@@ -11,5 +11,6 @@ build-with-ndebug.patch (debian-series)
     of the first lines, and https://github.com/ahrefs/ocannl/issues/1031 found 47,700 per test run of its HIP backend.
     The patch appends -DNDEBUG to CPPFLAGS, which debhelper passes to CMake in CFLAGS and CXXFLAGS. The debian/rules of
     Debian's 10.2 in experimental and 6.4.3 in unstable, and of Ubuntu's 10.0 for stonking, do not define NDEBUG either.
-    Drop the patch once Ubuntu's rocr-runtime defines NDEBUG: the strings of libhsa-runtime64.so.1 then lack "time
-    stamps may be invalid".
+    Reported as https://bugs.launchpad.net/bugs/2191808 and proposed for the packaging, which Debian and Ubuntu keep in
+    one repository on salsa, as https://salsa.debian.org/rocm-team/rocr-runtime/-/merge_requests/23. Drop the patch once
+    Ubuntu's rocr-runtime defines NDEBUG: the strings of libhsa-runtime64.so.1 then lack "time stamps may be invalid".

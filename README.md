@@ -1096,10 +1096,13 @@ it.
 
 ### The ROCm runtime does not print debug messages
 
-Ubuntu builds the ROCm runtime (ROCr) without NDEBUG, which upstream's release builds define, so it keeps the code
-which upstream compiles only into debug builds. A program which times its work on the GPU, like hip-ep, therefore
-writes thousands of "Signal 0x... time stamps may be invalid." lines to its standard error. ROCr is built with NDEBUG
-(`patches/rocr-runtime/`).
+Ubuntu builds the ROCm runtime (ROCr) without NDEBUG, which upstream's release builds define, so it keeps the code which
+upstream compiles only into debug builds. A program which times its work on the GPU, like hip-ep, therefore writes
+thousands of "Signal 0x... time stamps may be invalid." lines to its standard error. ROCr is built with NDEBUG
+(`patches/rocr-runtime/`). The missing NDEBUG is reported in [Ubuntu bug
+2191808](https://bugs.launchpad.net/ubuntu/+source/rocr-runtime/+bug/2191808) and proposed for the packaging, which
+Debian and Ubuntu share, in [merge request 23](https://salsa.debian.org/rocm-team/rocr-runtime/-/merge_requests/23), and
+the patch can be dropped once Ubuntu's ROCr is built with it.
 
 ### Keys reach the window focused right after the login
 

@@ -14,8 +14,10 @@ build-for-gfx1150.patch (debian-series)
     The patch sets ROCM_TARGET_ARCH_FIXED, which rocm-target-arch prints in place of the release's list, to that list
     plus gfx1150, unless it is set already. It is at the top of debian/rules, which 7.1.1 and the 7.2.4 in
     resolute-proposed share. https://bugs.launchpad.net/bugs/2162810 reports the missing gfx1150 for rocBLAS and
-    proposes to add it to the list in pkg-rocm-tools. Drop the patch once the list has gfx1150 and Ubuntu's hipblaslt is
-    rebuilt with it: a build of libhipblaslt1 then ships hipblaslt/library/TensileLibrary_lazy_gfx1150.dat.
+    proposes to add it to the list in pkg-rocm-tools. Comment 4 there
+    (https://bugs.launchpad.net/ubuntu/+source/rocblas/+bug/2162810/comments/4) asks to rebuild hipblaslt with it as
+    well. Drop the patch once the list has gfx1150 and Ubuntu's hipblaslt is rebuilt with it: a build of libhipblaslt1
+    then ships hipblaslt/library/TensileLibrary_lazy_gfx1150.dat.
 
 nocheck-build-profile.patch (debian-series)
     The nocheck build profile leaves out googletest, libgtest-dev and libblas-dev, but debian/rules still configures the

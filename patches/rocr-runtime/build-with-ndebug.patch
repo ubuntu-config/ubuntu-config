@@ -6,7 +6,8 @@ Description: Build the runtime with NDEBUG, as upstream's Release builds do.
  a model on the GPU through hip-ep. Its assertions are checked as well. The patch appends -DNDEBUG to CPPFLAGS, which
  debhelper passes to CMake with CFLAGS and CXXFLAGS.
 Author: Mitar
-Forwarded: no
+Bug-Ubuntu: https://bugs.launchpad.net/bugs/2191808
+Forwarded: https://salsa.debian.org/rocm-team/rocr-runtime/-/merge_requests/23
 Last-Update: 2026-12-11
 --- a/debian/rules
 +++ b/debian/rules
