@@ -185,6 +185,7 @@ build:
           - libportal
           - localsearch
           - ptyxis
+          - rocr-runtime
           - rust-coreutils
           - tinysparql
           - vte2.91
@@ -203,6 +204,7 @@ build_large:
           - firefox
           - gtk+3.0
           - gtk4
+          - hipblaslt
           - mesa
           - mutter
 

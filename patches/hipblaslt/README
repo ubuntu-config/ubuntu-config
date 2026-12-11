@@ -1,0 +1,27 @@
+Source package: hipblaslt
+
+build-for-gfx1150.patch (debian-series)
+    Ubuntu builds hipBLASLt for the GPU targets which rocm-target-arch from pkg-rocm-tools lists for the release, minus
+    the ones debian/rules filters out. For resolute the list has gfx1151 (Radeon 8060S of Strix Halo) but not gfx1150
+    (Radeon 880M and 890M of Strix Point), which hipBLASLt 7.1.1 supports and has tuning data for. hipBLASLt looks up
+    its kernels for the GPU in TensileLibrary_lazy_gfx1150.dat, which is missing then, so on gfx1150 a GEMM through
+    hipBLASLt fails with "rocblaslt error: Cannot read
+    /usr/lib/x86_64-linux-gnu/hipblaslt/library/TensileLibrary_lazy_gfx1150.dat", and hipblasLtMatmul returns an error.
+    FastFlowLM's oga-hipep models, which run on the GPU through hip-ep and the system's hipBLASLt, answer text then, but
+    every request with an image fails in the image encoder. With hipBLASLt built for gfx1150 too, images work with
+    qwen3.5-oga-hipep:9b and qwen3.8-oga-hipep:27b on the Radeon 890M.
+
+    The patch sets ROCM_TARGET_ARCH_FIXED, which rocm-target-arch prints in place of the release's list, to that list
+    plus gfx1150, unless it is set already. It is at the top of debian/rules, which 7.1.1 and the 7.2.4 in
+    resolute-proposed share. https://bugs.launchpad.net/bugs/2162810 reports the missing gfx1150 for rocBLAS and
+    proposes to add it to the list in pkg-rocm-tools. Drop the patch once the list has gfx1150 and Ubuntu's hipblaslt is
+    rebuilt with it: a build of libhipblaslt1 then ships hipblaslt/library/TensileLibrary_lazy_gfx1150.dat.
+
+nocheck-build-profile.patch (debian-series)
+    The nocheck build profile leaves out googletest, libgtest-dev and libblas-dev, but debian/rules still configures the
+    tensilelite tests and the hipBLASLt clients, which need them, so a build with it fails. It is the fix Debian made in
+    7.1.1+dfsg-4 (https://bugs.debian.org/1131957): nocheck leaves out the tensilelite tests, and the new noinsttest
+    profile the clients, the test and benchmark packages and googletest. CI builds without either profile, so the patch
+    matters only for quick local builds, like DEB_BUILD_PROFILES="nocheck noinsttest" with
+    ROCM_TARGET_ARCH_FIXED=gfx1150. The 7.2.4 in resolute-proposed (https://bugs.launchpad.net/bugs/2155653) has the
+    fix, so the patch stops applying when it reaches resolute-updates: drop it then.

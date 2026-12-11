@@ -1,0 +1,25 @@
+Description: Build hipBLASLt for gfx1150 too.
+ Ubuntu builds hipBLASLt for the GPU targets which rocm-target-arch lists for the release. For resolute the list has
+ gfx1151 (Strix Halo) but not gfx1150 (Radeon 880M and 890M of Strix Point), which hipBLASLt 7.1.1 supports and has
+ tuning data for. hipBLASLt looks up its kernels for the GPU in TensileLibrary_lazy_gfx1150.dat, which is missing
+ then, so on gfx1150 a GEMM through hipBLASLt fails with "Cannot read
+ .../hipblaslt/library/TensileLibrary_lazy_gfx1150.dat", like the one of the image encoder of FastFlowLM's oga-hipep
+ models. The patch adds gfx1150 to the list unless ROCM_TARGET_ARCH_FIXED is set already.
+Author: Mitar
+Bug-Ubuntu: https://bugs.launchpad.net/bugs/2162810
+Forwarded: not-needed
+Last-Update: 2026-12-11
+--- a/debian/rules
++++ b/debian/rules
+@@ -1,6 +1,11 @@
+ #! /usr/bin/make -f
+ export CC=clang
+ export CXX=clang++
++# Ubuntu's list of GPU targets for this release lacks gfx1150 (Radeon 880M and 890M), which hipBLASLt supports. When
++# set, rocm-target-arch prints ROCM_TARGET_ARCH_FIXED in place of the list.
++ifndef ROCM_TARGET_ARCH_FIXED
++export ROCM_TARGET_ARCH_FIXED := $(sort $(shell rocm-target-arch) gfx1150)
++endif
+ export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+ export DEB_CXXFLAGS_MAINT_PREPEND = -gz
+ export VERBOSE=1

@@ -1,0 +1,15 @@
+Source package: rocr-runtime
+
+build-with-ndebug.patch (debian-series)
+    debhelper configures CMake with the build type None, and the ROCm runtime's CMake files then define no NDEBUG, which
+    upstream's Release build type does. Launchpad's build log of 7.1.0+dfsg-0ubuntu9 shows the runtime's sources
+    compiled with "-g -O2 -D_FORTIFY_SOURCE=3" and without -DNDEBUG. The runtime therefore keeps the code which upstream
+    compiles only into debug builds: debug_print writes "Signal 0x... time stamps may be invalid." to standard error for
+    each signal whose profiling timestamps are zero or earlier than the runtime's start, and "Warning: Resource leak
+    detected by SharedSignalPool" when its signal pool is cleared, and the assert() checks and ifdebug blocks are
+    compiled in. The first request of a FastFlowLM server with a model on the GPU through hip-ep writes 4,300 to 5,300
+    of the first lines, and https://github.com/ahrefs/ocannl/issues/1031 found 47,700 per test run of its HIP backend.
+    The patch appends -DNDEBUG to CPPFLAGS, which debhelper passes to CMake in CFLAGS and CXXFLAGS. The debian/rules of
+    Debian's 10.2 in experimental and 6.4.3 in unstable, and of Ubuntu's 10.0 for stonking, do not define NDEBUG either.
+    Drop the patch once Ubuntu's rocr-runtime defines NDEBUG: the strings of libhsa-runtime64.so.1 then lack "time
+    stamps may be invalid".

@@ -18,8 +18,8 @@ Description: Save a prefix cache snapshot at the start of the last user turn too
  one on read only its own last message, in about 5 seconds instead of 18 on qwen3.6-moe:35b-a3b and in 4.5 seconds
  instead of 33 on qwen3.8-dflash2:27b. A chat of four turns took as long as without the patch.
  .
- Tests of the prefix cache cover a shared history, a chat, the user-turn scan, fork detection, which heads are saved,
- and a history with pictures.
+ Tests of the prefix cache cover a shared history, a chat, the head an end snapshot is saved after, the user-turn scan,
+ fork detection, which heads are saved, and a history with pictures.
 Author: Mitar
 Forwarded: https://github.com/ROCm/FastFlowLM/pull/1056
 ---
@@ -152,7 +152,7 @@ index 870cd7f23..abdbd04ac 100644
      meta_info.prefix_cache = cache.report();
      return true;
 diff --git a/src/common/prefix_slot_cache.cpp b/src/common/prefix_slot_cache.cpp
-index b6a85dd91..837741743 100644
+index b6a85dd91..e3247c4b3 100644
 --- a/src/common/prefix_slot_cache.cpp
 +++ b/src/common/prefix_slot_cache.cpp
 @@ -92,13 +92,71 @@ void PrefixSlotCache::attach(void* engine, const flm_state_api* api) {
@@ -194,7 +194,7 @@ index b6a85dd91..837741743 100644
 +    // prompts with the same few-shot examples do. A chat turn only continues the turn before, and would pay for the
 +    // pass every turn. It also has to add enough over the boundary slot and over the slot this prompt resumed from to
 +    // be worth a slot.
-+    heads.save_history = split && heads.history > 0 && heads.history < full_tokens.size() && heads.history >= heads.boundary + min_end_gain &&
++    heads.save_history = split && heads.history > match_len && heads.history < full_tokens.size() && heads.history >= heads.boundary + min_end_gain &&
 +                         heads.history >= match_len + min_end_gain && forked(full_tokens, heads.history) && fits(heads.history);
 +    return heads;
 +}
@@ -385,7 +385,7 @@ index c1fc2dbda..8a746d3ac 100644
      int cache_mb_ = -1;
      int slots_ = -1;
 diff --git a/src/test/prefix_slot_cache/test_prefix_slot_cache.cpp b/src/test/prefix_slot_cache/test_prefix_slot_cache.cpp
-index c219fa3a9..26ad61130 100644
+index c219fa3a9..54c7ce13b 100644
 --- a/src/test/prefix_slot_cache/test_prefix_slot_cache.cpp
 +++ b/src/test/prefix_slot_cache/test_prefix_slot_cache.cpp
 @@ -39,6 +39,7 @@ private:
@@ -441,7 +441,7 @@ index c219fa3a9..26ad61130 100644
  }
  
  size_t resume(PrefixSlotCache& cache, const std::vector<int>& prompt, const std::vector<uint64_t>& images = {}) {
-@@ -212,6 +225,169 @@ void test_boundary_kept_for_dependents() {
+@@ -212,6 +225,196 @@ void test_boundary_kept_for_dependents() {
      CHECK(resume(cache, cat(sys, seq(8000, 5))) == sys.size());
  }
  
@@ -486,6 +486,25 @@ index c219fa3a9..26ad61130 100644
 +    CHECK(resume(cache, other) == turn1.size());
 +    prefill(cache, e, other, 600, history2.size(), turn1.size());
 +    CHECK(resume(cache, cat(history2, seq(10000, 30))) == history2.size());
++}
++
++void test_end_slot_after_longest_head() {
++    std::printf("an end slot keeps only the rows after the longest head a slot holds: the history when one holds it, else the boundary\n");
++    fake_engine e;
++    PrefixSlotCache cache = make(e, 100000, 8);
++    const auto history = seq(1, 2000);                         // system + tools up to 600, then few-shot examples
++    const auto p1 = cat(history, seq(5000, 100));
++    cache.begin_report();
++    prefill(cache, e, p1, 600, history.size());                // no prompt before it: B, E1 from row 600
++    auto rep = cache.report();
++    CHECK(rep.saved.size() == 2 && rep.saved[1].kv_from == 600);
++    const auto p2 = cat(history, seq(6000, 100));
++    CHECK(resume(cache, p2) == 600);
++    cache.begin_report();
++    prefill(cache, e, p2, 600, history.size(), 600);           // forked from p1: H, E2 from row 2000
++    rep = cache.report();
++    CHECK(rep.saved.size() == 2 && rep.saved[0].boundary && rep.saved[0].tokens == static_cast<int>(history.size()));
++    CHECK(rep.saved[1].kv_from == static_cast<int>(history.size()));
 +}
 +
 +void test_find_user_turns() {
@@ -553,6 +572,14 @@ index c219fa3a9..26ad61130 100644
 +    cache.set_last_prompt(seq(1, 1500));
 +    h = cache.plan_heads(prompt, turns, 0, true);
 +    CHECK(h.save_boundary && !h.save_history);
++    // --prefix-min-gain 0: resumed at the history, the prompt has nothing to read before it, so it is not saved again
++    fake_engine e0;
++    PrefixSlotCache gain0 = make(e0, 100000, 8, 0);
++    gain0.set_last_prompt(cat(seq(1, 2000), seq(6000, 100)));
++    h = gain0.plan_heads(prompt, turns, 2000, true);
++    CHECK(!h.save_boundary && !h.save_history);
++    h = gain0.plan_heads(prompt, turns, 600, true);
++    CHECK(!h.save_boundary && h.save_history);
 +}
 +
 +void test_head_not_kept_not_split() {
@@ -611,7 +638,7 @@ index c219fa3a9..26ad61130 100644
  void test_small_tail_not_saved() {
      std::printf("a side call a few tokens past the shared head is not saved, so it cannot push out the main conversation\n");
      fake_engine e;
-@@ -349,9 +525,11 @@ void test_picture_replaced_keeps_others() {
+@@ -349,9 +552,11 @@ void test_picture_replaced_keeps_others() {
      CHECK(resume(cache, y, {111}) == sys.size());
      e.length = static_cast<int>(y.size());
      cache.set_live(y);
@@ -625,12 +652,13 @@ index c219fa3a9..26ad61130 100644
      CHECK(cache.slot_count() == 3);
      CHECK(resume(cache, cat(y, seq(7000, 5)), {222}) == y.size());
      CHECK(resume(cache, cat(y, seq(7000, 5)), {111}) == sys.size());
-@@ -429,6 +607,13 @@ int main() {
+@@ -429,6 +634,14 @@ int main() {
      test_head_restored_after_cold_request();
      test_eviction_order();
      test_boundary_kept_for_dependents();
 +    test_shared_history();
 +    test_chat_saves_no_history();
++    test_end_slot_after_longest_head();
 +    test_find_user_turns();
 +    test_forked();
 +    test_plan_heads();

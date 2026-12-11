@@ -1,0 +1,21 @@
+Description: Build the runtime with NDEBUG, as upstream's Release builds do.
+ debhelper configures CMake with the build type None, which does not define NDEBUG, while upstream's Release build
+ type does. The runtime therefore keeps the code which upstream compiles only into debug builds. Its debug_print
+ writes "Signal 0x... time stamps may be invalid." to standard error for every signal whose profiling timestamps are
+ zero or earlier than the runtime's start, 4,300 to 5,300 lines for the first request of a FastFlowLM server running
+ a model on the GPU through hip-ep. Its assertions are checked as well. The patch appends -DNDEBUG to CPPFLAGS, which
+ debhelper passes to CMake with CFLAGS and CXXFLAGS.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-11
+--- a/debian/rules
++++ b/debian/rules
+@@ -1,5 +1,8 @@
+ #!/usr/bin/make -f
+ export DEB_BUILD_MAINT_OPTIONS = hardening=+all
++# debhelper configures CMake with the build type None, which does not define NDEBUG as upstream's Release build type
++# does. Without it the runtime prints its debug messages to stderr and checks its assertions.
++export DEB_CPPFLAGS_MAINT_APPEND = -DNDEBUG
+ ifneq (amd64,$(DEB_HOST_ARCH))
+ CMAKE_EXTRA_FLAGS:=-DIMAGE_SUPPORT=OFF
+ else

@@ -1,0 +1,91 @@
+Description: Fix the nocheck build profile.
+ With the nocheck build profile, googletest, libgtest-dev and libblas-dev are not installed, but the build still
+ configures the tensilelite tests and the hipBLASLt clients, which need them, so CMake fails with "Could NOT find
+ GTest" and, once the tests are off, the benchmark clients fail to link libblas.a. Debian fixed it in 7.1.1+dfsg-4:
+ nocheck leaves out the tensilelite tests, and the new noinsttest profile leaves out the clients, the test and
+ benchmark packages and googletest.
+Origin: backport, https://salsa.debian.org/rocm-team/hipblaslt/-/commit/fc187686651055f4e722982fdaf99798ff311b99
+Bug-Debian: https://bugs.debian.org/1131957
+Last-Update: 2026-12-11
+--- a/debian/control
++++ b/debian/control
+@@ -15,14 +15,14 @@
+                cmake-data (>=4.1~),
+                gfortran,
+                git,
+-               googletest <!nocheck>,
++               googletest <!noinsttest>,
+                hipcc (>=7.1.0~),
+                libamd-comgr-dev (>=7.1.0~),
+-               libblas-dev <!nocheck>,
++               libblas-dev,
+                libblis-dev,
+                libboost-all-dev,
+                libdrm-dev,
+-               libgtest-dev <!nocheck>,
++               libgtest-dev <!noinsttest>,
+                libhipblas-common-dev (>=7.1.0~),
+                libhsa-runtime-dev (>=7.1.0~),
+                liblapack-dev,
+@@ -134,7 +134,7 @@
+  python3:any,
+  ${misc:Depends},
+  ${shlibs:Depends},
+-Build-Profiles: <!nocheck>
++Build-Profiles: <!noinsttest>
+ Description: ROCm library for extended general matrix-matrix operations - tests
+  hipBLASLt is a library for general matrix-matrix operations that extends
+  the traditional BLAS interface to support more options controlling data
+@@ -156,7 +156,7 @@
+ Architecture: all
+ Depends:
+  ${misc:Depends},
+-Build-Profiles: <!nocheck>
++Build-Profiles: <!noinsttest>
+ Description: ROCm library for extended general matrix-matrix operations - test data
+  hipBLASLt is a library for general matrix-matrix operations that extends
+  the traditional BLAS interface to support more options controlling data
+@@ -181,7 +181,7 @@
+  libhipblaslt1 (= ${binary:Version}),
+  ${misc:Depends},
+  ${shlibs:Depends},
+-Build-Profiles: <!nocheck>
++Build-Profiles: <!noinsttest>
+ Description: ROCm library for extended general matrix-matrix operations - benchmark
+  hipBLASLt is a library for general matrix-matrix operations that extends
+  the traditional BLAS interface to support more options controlling data
+--- a/debian/rules
++++ b/debian/rules
+@@ -48,8 +48,12 @@
+ 
+ # blis/tests FLAGS
+ CMAKE_FLAGS += \
+-	-DHIPBLASLT_ENABLE_BLIS=ON \
++	-DHIPBLASLT_ENABLE_BLIS=ON
++
++ifeq (,$(filter nocheck,$(DEB_BUILD_PROFILES)))
++CMAKE_FLAGS += \
+ 	-DTENSILELITE_BUILD_TESTING=ON
++endif
+ 
+ # blas/lapack FLAGS (cf install.sh)
+ CMAKE_FLAGS += \
+@@ -57,11 +61,17 @@
+ 	-DLAPACK_LIBRARIES='/usr/lib/$(DEB_HOST_MULTIARCH)/lapack/liblapack.a;/usr/lib/$(DEB_HOST_MULTIARCH)/blas/libblas.a' \
+ 	-DBLA_STATIC=ON
+ 
+-ifeq (,$(filter nocheck,$(DEB_BUILD_PROFILES)))
++ifeq (,$(filter noinsttest,$(DEB_BUILD_PROFILES)))
+ CMAKE_FLAGS += \
+ 	-DHIPBLASLT_BUILD_TESTING=ON \
+ 	-DCMAKE_CXX_FLAGS="-I/usr/src/googletest/googlemock/include" \
+ 	-DCMAKE_C_FLAGS="-I/usr/src/googletest/googlemock/include"
++# Disable clients as they make fail the nocheck profile trying to
++# build against disabled googletest libs
++else
++CMAKE_FLAGS += \
++	-DHIPBLASLT_ENABLE_CLIENT=OFF \
++	-DBUILD_CLIENTS_BENCHMARKS=OFF
+ endif
+ 
+ %:

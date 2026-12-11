@@ -1083,6 +1083,24 @@ had already freed the fence, which corrupted the object allocated in its place, 
 46712](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46712), and the patch can be dropped once Ubuntu ships
 a Mesa which includes it.
 
+### hipBLASLt has kernels for the Radeon 890M
+
+Ubuntu builds its ROCm libraries for the GPUs in one list per release, and for 26.04 the list has the Radeon 8060S of
+Strix Halo (gfx1151) but not the Radeon 880M and 890M of Strix Point (gfx1150), which this laptop has. hipBLASLt
+supports gfx1150, but it looks up its kernels in a file for the GPU, which is missing then, so matrix multiplications
+which a program passes to hipBLASLt fail on this GPU, like the one of the image encoder of FastFlowLM's models which run
+on the GPU through hip-ep. hipBLASLt is rebuilt for gfx1150 as well (`patches/hipblaslt/`). The missing GPU is reported
+for rocBLAS in [Ubuntu bug 2162810](https://bugs.launchpad.net/ubuntu/+source/pkg-rocm-tools/+bug/2162810), which
+proposes to add gfx1150 to the list, and the patch can be dropped once Ubuntu's hipBLASLt is built from a list which has
+it.
+
+### The ROCm runtime does not print debug messages
+
+Ubuntu builds the ROCm runtime (ROCr) without NDEBUG, which upstream's release builds define, so it keeps the code
+which upstream compiles only into debug builds. A program which times its work on the GPU, like hip-ep, therefore
+writes thousands of "Signal 0x... time stamps may be invalid." lines to its standard error. ROCr is built with NDEBUG
+(`patches/rocr-runtime/`).
+
 ### Keys reach the window focused right after the login
 
 GNOME Shell creates Looking Glass, its debugger, hidden the first time `Main.createLookingGlass()` is called, and
