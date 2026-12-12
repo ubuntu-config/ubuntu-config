@@ -1,41 +1,35 @@
 Source package: fastflowlm
 
-FastFlowLM runs language models on the NPU of AMD Ryzen AI processors. It publishes .deb files of its releases on
-GitHub, but no source package, so it is rebuilt from its git repository: source-git names it, and the newest tag
-named like a version is cloned with its submodules (third_party/tokenizers-cpp and third_party/xgrammar). The source
-carries its own debian/, a 3.0 (native) package built with CMake, and a debian/changelog is written for the tag's
-version, because the repository has only a template of it, which FastFlowLM's CI fills in. The version the program
-reports comes from src/CMakePresets.json, not from the changelog, so the rebuild reports the release's version.
+FastFlowLM runs language models on the NPU of AMD Ryzen AI processors, and with its oga-hipep backend on their GPU. It
+publishes .deb files of its releases on GitHub, but no source package, so it is rebuilt from its git repository:
+source-git names it, and the newest tag named like a version is cloned with its submodules (third_party/tokenizers-cpp
+and third_party/xgrammar). The source carries its own debian/, a 3.0 (native) package built with CMake, and a
+debian/changelog is written for the tag's version, because the repository has only a template of it, which
+FastFlowLM's CI fills in. The version the program reports comes from src/CMakePresets.json, not from the changelog, so
+the rebuild reports the release's version.
 
 The NPU engines are prebuilt libraries in src/lib/xrt and the NPU kernels prebuilt files in src/xclbins, under AMD's
 FastFlowLM NPU Binary License, which allows redistributing them unmodified. The rest is MIT licensed. The patches
-change only the MIT licensed part, which the build compiles and links with the prebuilt libraries.
+change only the packaging in debian/, and the build compiles the MIT licensed part and links it with the prebuilt
+libraries.
 
 The build downloads the sources of the image and audio codecs, which CMake checks against their SHA256, and the Rust
 crates of the tokenizers, whose versions cargo resolves at build time, as no Cargo.lock pins them, and whose build
 scripts it runs, so the build needs network access, which CI gives every build. FastFlowLM's own CI builds its
 packages the same way.
 
-prefix-cache-shared-history.patch
-    The server's prefix cache saves the model's state while it reads a prompt, so that a later prompt which starts
-    the same way continues from that state instead of reading everything again. It saved a snapshot at the end of
-    the system prompt and tools, only when that is at least 512 tokens long, and one at the end of every prompt. The
-    recurrent state of Qwen3.5, Qwen3.6 and Qwen3.8 cannot be rewound to an earlier position, so a prompt continues
-    only from a snapshot whose tokens begin it. Prompts which share everything but their last user message, like the
-    same few-shot examples followed by different inputs, therefore read the examples again every time.
-
-    The patch saves a snapshot at the start of the last user turn (a user message, or tool results) too, as a boundary
-    snapshot, when the prompt before shared everything up to it and went on with another last message. Reading up to
-    that point is a prefill pass of its own, which on qwen3.6-moe:35b-a3b costs about 3.5 seconds whatever its length. A
-    chat turn only continues the turn before and never reuses that point, and would pay for the pass every turn, so it
-    is saved only when another prompt went on from it. It is saved when it is at least 512 tokens into the prompt, at
-    least --prefix-min-gain tokens (128 by default) past the end of the system prompt and tools and past the snapshot
-    the prompt resumed from, and fits --prefix-cache-mb. The end snapshots saved after it hold only the rows after it,
-    unless it holds pictures. Qwen3.8, which keeps only the shared start of a conversation, keeps this one as well.
-
-    The patch moves the choice of these snapshots into PrefixSlotCache (find_user_turns, plan_heads, end_kv_from), adds
-    tests to src/test/prefix_slot_cache, and updates the documentation of the prefix cache in docs/.
-    It is proposed upstream as https://github.com/ROCm/FastFlowLM/pull/1056. Drop it once a release includes it.
+enable-gpu-backend.patch (debian-series)
+    The oga-hipep backend runs models like qwen3.5-oga-hipep:9b on the GPU through hip-ep, which flm downloads into
+    ~/.local/share/hip-ep the first time such a model starts. It builds on Linux since 1.0.16, but only with
+    FLM_ENABLE_OGA_HIPEP on, which FastFlowLM's CI sets only for its Windows build, so the Linux packages FastFlowLM
+    publishes cannot run these models. debian/rules turns it on for the XRT package. When a GPU model starts, the
+    backend loads HIP and hipBLASLt from the system (libamdhip64-7 and libhipblaslt1) with dlopen(), so dpkg-shlibdeps
+    does not find them, and the package recommends them instead: apt installs them with it by default, and a system
+    which runs only NPU models can leave out their about 700 MB. Requests with images need a hipBLASLt built for the
+    GPU (patches/hipblaslt). The NPU models do not load any of this. Drop the patch once FastFlowLM turns the option
+    on in debian/rules or in the linux-default preset of src/CMakePresets.json. Its CI could turn it on for the
+    packages it publishes through FLM_CMAKE_ARGS too, which this rebuild does not set, so a published flm without the
+    message "This flm build has no oga-hipep backend" is not enough.
 
 keep-prebuilt-libraries.patch (debian-series)
     dpkg-source leaves files named like build output, *.so and *.a among them, out of a source package of format 3.0
@@ -48,8 +42,12 @@ cargo-home-in-build-tree.patch (debian-series)
     to a directory which does not exist, so debian/rules points CARGO_HOME into the build tree.
 
 run-prefix-cache-tests.patch (debian-series)
-    The tests of the prefix cache are a CMake project of their own, which the build does not run. They need no NPU, so
-    debian/rules runs them, unless DEB_BUILD_OPTIONS has nocheck.
+    The tests of the prefix cache are a CMake project of their own, which the build does not run. They test
+    PrefixSlotCache, which decides which snapshots of a prompt the server saves and which snapshot a later prompt
+    resumes from, against a fake engine, so they need no NPU, and debian/rules runs them, unless DEB_BUILD_OPTIONS has
+    nocheck. Among them are the tests of saving the history before the last user turn, which FastFlowLM released in
+    1.0.16 (https://github.com/ROCm/FastFlowLM/pull/1056), so a release which breaks that behavior fails to build
+    here. FastFlowLM's CI runs them for its pull requests too.
 
 After a version bump, check that the tests still exercise _prefix_insert as src/common/AutoModel/automodel.cpp does:
 the prefill() helper of the test makes the same PrefixSlotCache calls in the same order.

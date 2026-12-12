@@ -54,8 +54,8 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     back, and a warning when the fan stops following the heat.
   - [Cooling, performance and battery tracked over time](#cooling-performance-and-battery-tracked-over-time): a
     measurement at night, to follow dust in the fan, slowdowns from updates and the battery's ageing over the years.
-  - [FastFlowLM reads a shared history once](#fastflowlm-reads-a-shared-history-once): language models on the NPU
-    continue prompts which share all but their last message from a saved state.
+  - [FastFlowLM runs language models on the GPU too](#fastflowlm-runs-language-models-on-the-gpu-too): FastFlowLM's
+    GPU models run on the Radeon 890M next to its NPU models.
 - [Fixes](#fixes): bugs fixed here, most of them reported or proposed upstream too.
   - [Applications quit cleanly and return as they were](#applications-quit-cleanly-and-return-as-they-were): every
     application runs in its own scope and quits before the session ends, and windows, documents and terminal tabs
@@ -703,16 +703,16 @@ appends the SMART values of each drive to `/var/lib/smartmontools/attrlog.MODEL-
 share of the rated endurance used, the spare blocks left, the amount of data written, media errors, unsafe shutdowns
 and the temperature.
 
-### FastFlowLM reads a shared history once
+### FastFlowLM runs language models on the GPU too
 
-FastFlowLM runs language models on the NPU of the Ryzen AI processor. Its server saves the state of a model while it
-reads a prompt, so that a later prompt which starts the same way continues from there instead of reading everything
-again, but only at the end of a system prompt of at least 512 tokens and at the end of each prompt. Prompts which share
-everything but their last message, like the same few-shot examples followed by different inputs, therefore read the
-shared part again every time. FastFlowLM is patched to save the state at the start of the last user message too, once a
-prompt shares everything before it with the prompt before (`patches/fastflowlm/`). With 3,500 tokens of examples, from
-the third prompt on Qwen3.6-35B-A3B reads a prompt in about 5 seconds instead of 18, and Qwen3.8-27B in 4.5 seconds
-instead of 33. A chat, whose turns only continue each other, saves no such state and is as fast as without the patch.
+FastFlowLM runs language models on the NPU of the Ryzen AI processor, and with its oga-hipep backend on the GPU,
+through AMD's hip-ep. FastFlowLM's own Linux packages are built without that backend, so FastFlowLM is rebuilt with it
+(`patches/fastflowlm/`), and runs its GPU models, like `qwen3.5-oga-hipep:9b` and `qwen3.8-oga-hipep:27b`, on the
+Radeon 890M too. When a GPU model starts, the backend loads HIP and hipBLASLt from Ubuntu (`libamdhip64-7` and
+`libhipblaslt1`), which the package recommends, and requests with images need a hipBLASLt built for this GPU
+([hipBLASLt has kernels for the Radeon 890M](#hipblaslt-has-kernels-for-the-radeon-890m)). The first start of a GPU
+model downloads hip-ep, 1.5 GB unpacked, into `~/.local/share/hip-ep`. On the GPU, Qwen3.5-9B writes about 14.7 tokens
+per second, against 9.5 on the NPU.
 
 FastFlowLM publishes its releases as `.deb` files on GitHub, but no source package, so `rebuild-patched-packages.sh`
 builds it from the newest release in its git repository, instead of `fetch-vendor-debs.py` downloading its `.deb`. Its

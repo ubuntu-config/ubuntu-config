@@ -1,0 +1,43 @@
+Description: Build the GPU backend (oga-hipep) into the Linux package.
+ The oga-hipep backend runs models on the GPU through hip-ep. It builds on Linux since FastFlowLM 1.0.16, but only when
+ FLM_ENABLE_OGA_HIPEP is on, and FastFlowLM's CI sets it only for its Windows build, so its Linux packages cannot run
+ the oga-hipep models. debian/rules now turns it on for the XRT package. The HRX package cannot have it, because the
+ build refuses the option with FLM_USE_HRX.
+ .
+ The backend loads HIP and hipBLASLt (libamdhip64-7 and libhipblaslt1) with dlopen() when a GPU model starts, so
+ dpkg-shlibdeps does not find them. The XRT package recommends them: apt installs them with it by default, and a system
+ which runs only NPU models can leave out their about 700 MB.
+Author: Mitar
+Forwarded: no
+---
+--- a/debian/rules
++++ b/debian/rules
+@@ -14,6 +14,10 @@
+ FLM_RUNTIME_DEPENDS :=
+ else
+ FLM_RUNTIME_DEPENDS := libxrt-npu2
++# The GPU backend (oga-hipep) builds only with XRT. It loads the system's HIP and hipBLASLt when a GPU model starts, so
++# the package recommends them, and the NPU models run without them.
++FLM_CMAKE_ARGS += -DFLM_ENABLE_OGA_HIPEP=ON
++FLM_RUNTIME_RECOMMENDS := libamdhip64-7, libhipblaslt1
+ endif
+ 
+ %:
+@@ -38,7 +42,7 @@
+ 	ln -sf /opt/fastflowlm/bin/flm debian/fastflowlm/usr/bin/flm
+ 
+ override_dh_gencontrol:
+-	dh_gencontrol -- -Vflm:RuntimeDepends="$(FLM_RUNTIME_DEPENDS)"
++	dh_gencontrol -- -Vflm:RuntimeDepends="$(FLM_RUNTIME_DEPENDS)" -Vflm:RuntimeRecommends="$(FLM_RUNTIME_RECOMMENDS)"
+ 
+ # The tests of the prefix cache need no NPU, so they run in the build.
+ override_dh_auto_test:
+--- a/debian/control
++++ b/debian/control
+@@ -22,5 +22,6 @@
+ Package: fastflowlm
+ Architecture: amd64
+ Depends: ${shlibs:Depends}, ${misc:Depends}, ${flm:RuntimeDepends}
++Recommends: ${flm:RuntimeRecommends}
+ Description: FastFlowLM CLI
+  FastFlowLM runtime and CLI.
