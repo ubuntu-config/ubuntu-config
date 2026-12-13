@@ -707,12 +707,12 @@ and the temperature.
 
 FastFlowLM runs language models on the NPU of the Ryzen AI processor, and with its oga-hipep backend on the GPU,
 through AMD's hip-ep. FastFlowLM's own Linux packages are built without that backend, so FastFlowLM is rebuilt with it
-(`patches/fastflowlm/`), and runs its GPU models, like `qwen3.5-oga-hipep:9b` and `qwen3.8-oga-hipep:27b`, on the
-Radeon 890M too. When a GPU model starts, the backend loads HIP and hipBLASLt from Ubuntu (`libamdhip64-7` and
-`libhipblaslt1`), which the package recommends, and requests with images need a hipBLASLt built for this GPU
-([hipBLASLt has kernels for the Radeon 890M](#hipblaslt-has-kernels-for-the-radeon-890m)). The first start of a GPU
-model downloads hip-ep, 1.5 GB unpacked, into `~/.local/share/hip-ep`. On the GPU, Qwen3.5-9B writes about 14.7 tokens
-per second, against 9.5 on the NPU.
+(`patches/fastflowlm/`, proposed upstream in [pull request 1365](https://github.com/ROCm/FastFlowLM/pull/1365)), and
+runs its GPU models, like `qwen3.5-oga-hipep:9b` and `qwen3.8-oga-hipep:27b`, on the Radeon 890M too. When a GPU model
+starts, the backend loads HIP and hipBLASLt from Ubuntu (`libamdhip64-7` and `libhipblaslt1`), which the package
+recommends, and requests with images need a hipBLASLt built for this GPU ([hipBLASLt has kernels for the Radeon
+890M](#hipblaslt-has-kernels-for-the-radeon-890m)). The first start of a GPU model downloads hip-ep, 1.5 GB unpacked,
+into `~/.local/share/hip-ep`. On the GPU, Qwen3.5-9B writes about 14.7 tokens per second, against 9.5 on the NPU.
 
 FastFlowLM publishes its releases as `.deb` files on GitHub, but no source package, so `rebuild-patched-packages.sh`
 builds it from the newest release in its git repository, instead of `fetch-vendor-debs.py` downloading its `.deb`. Its

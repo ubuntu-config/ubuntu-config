@@ -1,19 +1,26 @@
 Description: Keep cargo's downloads in the build tree.
- Cargo keeps the crates it downloads in its home, which defaults to .cargo in the home directory. sbuild sets HOME to a
- directory which does not exist, so cargo failed to create it, and the build of the tokenizers failed.
+ Cargo keeps the crates it downloads under CARGO_HOME, which defaults to .cargo in the home directory. sbuild sets HOME
+ to a directory which does not exist, so cargo failed to create it, and the build of the tokenizers failed. debian/rules
+ now sets CARGO_HOME to debian/cargo-home unless the environment sets one, and debian/clean removes that directory.
 Author: Mitar
-Forwarded: no
+Forwarded: https://github.com/ROCm/FastFlowLM/pull/1366
 ---
---- a/debian/rules	2026-11-10 13:03:18.821925226 +0100
-+++ b/debian/rules	2026-11-10 13:03:18.835163954 +0100
-@@ -5,6 +5,10 @@
+--- a/debian/rules
++++ b/debian/rules
+@@ -5,6 +5,12 @@
  FLM_USE_HRX ?= OFF
  FLM_CMAKE_ARGS ?=
  
-+# Cargo keeps the crates it downloads in its home, which defaults to one in the home directory, and sbuild sets HOME
-+# to a directory which does not exist.
-+export CARGO_HOME := $(CURDIR)/debian/cargo-home
++# Cargo keeps the crates it downloads under CARGO_HOME, by default ~/.cargo, and
++# clean-chroot builders like sbuild set HOME to a directory that does not exist.
++# A CARGO_HOME from the environment, like the one of the CI container, stays.
++CARGO_HOME ?= $(CURDIR)/debian/cargo-home
++export CARGO_HOME
 +
  # The XRT package needs the system XRT runtime; the HRX one bundles libhrx.
  ifeq ($(FLM_USE_HRX),ON)
  FLM_RUNTIME_DEPENDS :=
+--- /dev/null
++++ b/debian/clean
+@@ -0,0 +1,1 @@
++debian/cargo-home/

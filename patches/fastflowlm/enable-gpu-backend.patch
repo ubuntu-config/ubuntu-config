@@ -8,7 +8,7 @@ Description: Build the GPU backend (oga-hipep) into the Linux package.
  dpkg-shlibdeps does not find them. The XRT package recommends them: apt installs them with it by default, and a system
  which runs only NPU models can leave out their about 700 MB.
 Author: Mitar
-Forwarded: no
+Forwarded: https://github.com/ROCm/FastFlowLM/pull/1365
 ---
 --- a/debian/rules
 +++ b/debian/rules

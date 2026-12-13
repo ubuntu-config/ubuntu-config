@@ -4,9 +4,12 @@ Description: Keep the prebuilt libraries in the source package.
  the source tree lacked them and its build failed to link. An explicit tar-ignore replaces that default list, and leaves
  out only the directories of git, which a checkout has.
 Author: Mitar
-Forwarded: no
+Forwarded: https://github.com/ROCm/FastFlowLM/pull/1366
 ---
 --- /dev/null
 +++ b/debian/source/options
-@@ -0,0 +1 @@
+@@ -0,0 +1,4 @@
++# The prebuilt NPU engines in src/lib are named like build output (*.so, *.a),
++# which dpkg-source leaves out of a source package by default, so only the git
++# metadata is left out.
 +tar-ignore = .git
