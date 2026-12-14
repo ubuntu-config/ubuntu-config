@@ -9,6 +9,7 @@ Description: Build the GPU backend (oga-hipep) into the Linux package.
  which runs only NPU models can leave out their about 700 MB.
 Author: Mitar
 Forwarded: https://github.com/ROCm/FastFlowLM/pull/1365
+Applied-Upstream: https://github.com/ROCm/FastFlowLM/commit/b67dc491ebc25a044681dc8d98179fb06278cafc
 ---
 --- a/debian/rules
 +++ b/debian/rules

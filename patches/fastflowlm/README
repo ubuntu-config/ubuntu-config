@@ -26,19 +26,17 @@ enable-gpu-backend.patch (debian-series)
     backend loads HIP and hipBLASLt from the system (libamdhip64-7 and libhipblaslt1) with dlopen(), so dpkg-shlibdeps
     does not find them, and the package recommends them instead: apt installs them with it by default, and a system
     which runs only NPU models can leave out their about 700 MB. Requests with images need a hipBLASLt built for the
-    GPU (patches/hipblaslt). The NPU models do not load any of this. It is proposed upstream as
-    https://github.com/ROCm/FastFlowLM/pull/1365. Drop the patch once FastFlowLM turns the option on in debian/rules
-    or in the linux-default preset of src/CMakePresets.json. Its CI could turn it on for the packages it publishes
-    through FLM_CMAKE_ARGS too, which this rebuild does not set, so a published flm without the message "This flm
-    build has no oga-hipep backend" is not enough.
+    GPU (patches/hipblaslt). The NPU models do not load any of this. FastFlowLM merged it into main
+    (https://github.com/ROCm/FastFlowLM/pull/1365), after 1.0.16. Drop the patch once a release includes it: its
+    debian/rules then sets FLM_ENABLE_OGA_HIPEP for the XRT package.
 
 keep-prebuilt-libraries.patch (debian-series)
     dpkg-source leaves files named like build output, *.so and *.a among them, out of a source package of format 3.0
     by default, so a source package built from the tree lacked the prebuilt NPU engines in src/lib, and its build
     failed to link. debian/source/options with an explicit tar-ignore replaces that default list. FastFlowLM's own CI
-    builds only binary packages, straight from a checkout, and never a source package. It is proposed upstream,
-    together with cargo-home-in-build-tree.patch, as https://github.com/ROCm/FastFlowLM/pull/1366. Drop both once a
-    release includes it.
+    builds only binary packages, straight from a checkout, and never a source package. FastFlowLM merged it, together
+    with cargo-home-in-build-tree.patch, into main (https://github.com/ROCm/FastFlowLM/pull/1366), after 1.0.16. Drop
+    both once a release includes it.
 
 cargo-home-in-build-tree.patch (debian-series)
     Cargo keeps the crates it downloads in its home, which defaults to .cargo in the home directory. sbuild sets HOME
