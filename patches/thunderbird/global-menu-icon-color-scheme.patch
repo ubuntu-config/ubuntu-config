@@ -7,22 +7,121 @@ Description: Add a preference for the color scheme of the icons of the menu item
  color scheme (MenuText) where it has the text color of the menu item. SVGImageContext::MaybeStoreContextPaint()
  accepts the color scheme and the value of currentcolor for that. Icons are loaded again when the preference changes.
  .
- This is global-menu-icon-color-scheme.patch of patches/firefox/, proposed for Firefox as D348198, ported to Gecko 140.
+ This is global-menu-icon-color-scheme.patch of patches/firefox/, proposed for Firefox as D348198, backported to
+ Gecko 153, whose SVGImageContext::MaybeStoreContextPaint() sets the fill and the stroke of the context paint as it
+ computes them.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2100454
 Forwarded: not-needed
-Last-Update: 2026-12-02
+Last-Update: 2026-12-16
+--- a/layout/svg/SVGImageContext.cpp
++++ b/layout/svg/SVGImageContext.cpp
+@@ -27,16 +27,19 @@ void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
+ }
+ 
+ /* static */
+-void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
+-                                             const nsPresContext& aPresContext,
+-                                             const ComputedStyle& aStyle,
+-                                             imgIContainer* aImgContainer) {
++void SVGImageContext::MaybeStoreContextPaint(
++    SVGImageContext& aContext, const nsPresContext& aPresContext,
++    const ComputedStyle& aStyle, imgIContainer* aImgContainer,
++    const Maybe<ColorScheme>& aColorScheme,
++    const Maybe<nscolor>& aCurrentColor) {
+   if (aImgContainer->GetType() != imgIContainer::TYPE_VECTOR) {
+     // Avoid this overhead for raster images.
+     return;
+   }
+ 
+-  {
++  if (aColorScheme) {
++    aContext.SetColorScheme(aColorScheme);
++  } else {
+     auto scheme = LookAndFeel::ColorSchemeForStyle(
+         *aPresContext.Document(), aStyle.StyleUI()->mColorScheme.bits,
+         ColorSchemeMode::Preferred);
+@@ -57,6 +60,11 @@ void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
+     return;
+   }
+ 
++  auto calcColor = [&](const StyleColor& aColor) {
++    return aCurrentColor ? aColor.CalcColor(*aCurrentColor)
++                         : aColor.CalcColor(aStyle);
++  };
++
+   bool haveContextPaint = false;
+ 
+   auto contextPaint = MakeRefPtr<SVGEmbeddingContextPaint>();
+@@ -64,12 +72,12 @@ void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
+   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::FILL) &&
+       style->mFill.kind.IsColor()) {
+     haveContextPaint = true;
+-    contextPaint->SetFill(style->mFill.kind.AsColor().CalcColor(aStyle));
++    contextPaint->SetFill(calcColor(style->mFill.kind.AsColor()));
+   }
+   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::STROKE) &&
+       style->mStroke.kind.IsColor()) {
+     haveContextPaint = true;
+-    contextPaint->SetStroke(style->mStroke.kind.AsColor().CalcColor(aStyle));
++    contextPaint->SetStroke(calcColor(style->mStroke.kind.AsColor()));
+   }
+   if (style->mMozContextProperties.bits &
+       StyleContextPropertyBits::FILL_OPACITY) {
+--- a/layout/svg/SVGImageContext.h
++++ b/layout/svg/SVGImageContext.h
+@@ -55,9 +55,14 @@ class SVGImageContext {
+                                      nsIFrame* aFromFrame,
+                                      imgIContainer* aImgContainer);
+ 
+-  static void MaybeStoreContextPaint(SVGImageContext& aContext,
+-                                     const nsPresContext&, const ComputedStyle&,
+-                                     imgIContainer*);
++  // For an image drawn for another context than the one of the style,
++  // aColorScheme replaces the color scheme of the style, and aCurrentColor
++  // replaces the color of the style as the value of currentcolor in the context
++  // paint.
++  static void MaybeStoreContextPaint(
++      SVGImageContext& aContext, const nsPresContext&, const ComputedStyle&,
++      imgIContainer*, const Maybe<ColorScheme>& aColorScheme = Nothing(),
++      const Maybe<nscolor>& aCurrentColor = Nothing());
+ 
+   static void MaybeStoreContextPaint(SVGImageContext& aContext,
+                                      nsISVGPaintContext* aPaintContext,
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -20338,6 +20338,19 @@
+   value: false
+   mirror: always
+ 
++# The color scheme of the desktop's menus, in which the global menubar draws
++# the icons whose colors follow the colors of the menu, like the icon of a page
++# without a favicon, or a favicon with a variant for the dark color scheme. The
++# desktop shows the icons as they are drawn, and its menus can have another
++# color scheme than Firefox's, like dark menus in the top bar and light windows.
++#   0: Dark
++#   1: Light
++#   2: The color scheme and the text color of Firefox's own menus
++- name: widget.gtk.global-menu.icon-color-scheme
++  type: int32_t
++  value: 2
++  mirror: always
++
+ # Whether GTK global menubar support is enabled using wayland's experimental
+ # dbus_annotation protocol:
+ # https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/52
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -6,6 +6,7 @@
- #include "NativeMenuGtk.h"
- #include "AsyncDBus.h"
- #include "ImageRegion.h"
+@@ -9,6 +9,8 @@
+ #include "gfxPlatform.h"
+ #include "gdk/gdkkeysyms-compat.h"
+ #include "mozilla/BasicEvents.h"
 +#include "mozilla/LookAndFeel.h"
- #include "mozilla/SVGImageContext.h"
- #include "mozilla/UniquePtr.h"
- #include "mozilla/WeakPtr.h"
-@@ -507,6 +508,9 @@
++#include "mozilla/Preferences.h"
+ #include "mozilla/dom/Document.h"
+ #include "mozilla/dom/DocumentInlines.h"
+ #include "mozilla/dom/XULCommandEvent.h"
+@@ -505,6 +507,9 @@ void NativeMenuGtk::CloseSubmenu(dom::Element*) {
  
  #ifdef MOZ_ENABLE_DBUS
  
@@ -32,9 +131,9 @@ Last-Update: 2026-12-02
  class MenubarModelDBus final : public MenuModel {
   public:
    explicit MenubarModelDBus(dom::Element* aElement) : MenuModel(aElement) {
-@@ -519,11 +523,23 @@
-     // recomputing for every change would walk the menu bar several times for
-     // each item.
+@@ -517,11 +522,23 @@ class MenubarModelDBus final : public MenuModel {
+     // icon, so recomputing for every change would walk the menu bar several
+     // times for each item.
      mRecomputeFromRunnable = true;
 +    Preferences::RegisterCallback(IconColorSchemeChanged,
 +                                  kDBusMenuIconColorSchemePref, this);
@@ -56,7 +155,7 @@ Last-Update: 2026-12-02
    void RecomputeModel() override;
  
    // Brings the children of aParent in line with the children of aElement.
-@@ -818,6 +834,20 @@
+@@ -813,9 +830,24 @@ static DbusmenuMenuitem* GetOrCreateChild(
  // scale larger icons down to the size they show.
  static constexpr int32_t kDBusMenuIconSize = 32;
  
@@ -74,24 +173,16 @@ Last-Update: 2026-12-02
 +  }
 +}
 +
- // The icon of a <menu> or <menuitem> element, and the element's style for the
- // context paint of a vector icon.
- struct DBusMenuIconSource {
-@@ -890,9 +920,10 @@
-   return {std::move(uri), std::move(style)};
- }
- 
--// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The icon is
--// loaded whenever the URL of the item's icon changes, and set as the icon data
--// of the item once it is loaded.
-+// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The
+ // The icon of a DbusmenuMenuitem, see NativeMenu::GetIcon, which it owns. The
+-// icon is loaded whenever the URL of the item's icon changes, and set as the
+-// icon data of the item once it is loaded.
 +// icon is loaded whenever the URL of the item's icon or the color scheme of the
 +// desktop's menus changes, and set as the icon data of the item once it is
 +// loaded.
  class DBusMenuItemIcon final : public IconLoader::Listener {
   public:
    explicit DBusMenuItemIcon(DbusmenuMenuitem* aItem) : mItem(aItem) {}
-@@ -909,10 +940,12 @@
+@@ -843,10 +875,12 @@ class DBusMenuItemIcon final : public IconLoader::Listener {
      if (icon) {
        icon.mURI->GetSpec(spec);
      }
@@ -105,7 +196,7 @@ Last-Update: 2026-12-02
      if (mLoader) {
        mLoader->Destroy();
        mLoader = nullptr;
-@@ -956,7 +989,10 @@
+@@ -890,7 +924,10 @@ class DBusMenuItemIcon final : public IconLoader::Listener {
    // its own size, see FitIntoIconSize(). A vector image is drawn with the
    // context paint of the menu item's style, as the menus in the window draw it,
    // so that an icon which uses context-fill or context-stroke has the colors of
@@ -117,7 +208,7 @@ Last-Update: 2026-12-02
    already_AddRefed<GdkPixbuf> ToPixbuf(imgIContainer* aImage) {
      const nsIntSize size(kDBusMenuIconSize, kDBusMenuIconSize);
      RefPtr<nsPresContext> presContext = mPresContext.get();
-@@ -974,9 +1010,15 @@
+@@ -908,9 +945,15 @@ class DBusMenuItemIcon final : public IconLoader::Listener {
        return nullptr;
      }
      gfxContext context(drawTarget);
@@ -134,7 +225,7 @@ Last-Update: 2026-12-02
      if (aImage->Draw(
              &context, size, image::ImageRegion::Create(size),
              imgIContainer::FRAME_CURRENT, gfx::SamplingFilter::POINT,
-@@ -1019,6 +1061,8 @@
+@@ -953,6 +996,8 @@ class DBusMenuItemIcon final : public IconLoader::Listener {
    WeakPtr<nsPresContext> mPresContext;
    // The URL of the icon loaded last, empty for an item without an icon.
    nsCString mSpec;
@@ -143,101 +234,3 @@ Last-Update: 2026-12-02
  };
  
  namespace Props {
---- a/layout/svg/SVGImageContext.h
-+++ b/layout/svg/SVGImageContext.h
-@@ -57,9 +57,14 @@
-                                      nsIFrame* aFromFrame,
-                                      imgIContainer* aImgContainer);
- 
--  static void MaybeStoreContextPaint(SVGImageContext& aContext,
--                                     const nsPresContext&, const ComputedStyle&,
--                                     imgIContainer*);
-+  // For an image drawn for another context than the one of the style,
-+  // aColorScheme replaces the color scheme of the style, and aCurrentColor
-+  // replaces the color of the style as the value of currentcolor in the context
-+  // paint.
-+  static void MaybeStoreContextPaint(
-+      SVGImageContext& aContext, const nsPresContext&, const ComputedStyle&,
-+      imgIContainer*, const Maybe<ColorScheme>& aColorScheme = Nothing(),
-+      const Maybe<nscolor>& aCurrentColor = Nothing());
- 
-   static void MaybeStoreContextPaint(SVGImageContext& aContext,
-                                      nsISVGPaintContext* aPaintContext,
---- a/layout/svg/SVGImageContext.cpp
-+++ b/layout/svg/SVGImageContext.cpp
-@@ -29,17 +29,20 @@
- }
- 
- /* static */
--void SVGImageContext::MaybeStoreContextPaint(SVGImageContext& aContext,
--                                             const nsPresContext& aPresContext,
--                                             const ComputedStyle& aStyle,
--                                             imgIContainer* aImgContainer) {
-+void SVGImageContext::MaybeStoreContextPaint(
-+    SVGImageContext& aContext, const nsPresContext& aPresContext,
-+    const ComputedStyle& aStyle, imgIContainer* aImgContainer,
-+    const Maybe<ColorScheme>& aColorScheme,
-+    const Maybe<nscolor>& aCurrentColor) {
-   if (aImgContainer->GetType() != imgIContainer::TYPE_VECTOR) {
-     // Avoid this overhead for raster images.
-     return;
-   }
- 
--  if (StaticPrefs::svg_embedder_prefers_color_scheme_content_enabled() ||
--      aPresContext.Document()->ChromeRulesEnabled()) {
-+  if (aColorScheme) {
-+    aContext.SetColorScheme(aColorScheme);
-+  } else if (StaticPrefs::svg_embedder_prefers_color_scheme_content_enabled() ||
-+             aPresContext.Document()->ChromeRulesEnabled()) {
-     auto scheme = LookAndFeel::ColorSchemeForStyle(
-         *aPresContext.Document(), aStyle.StyleUI()->mColorScheme.bits,
-         ColorSchemeMode::Preferred);
-@@ -53,6 +56,11 @@
-     return;
-   }
- 
-+  auto calcColor = [&](const StyleColor& aColor) {
-+    return aCurrentColor ? aColor.CalcColor(*aCurrentColor)
-+                         : aColor.CalcColor(aStyle);
-+  };
-+
-   bool haveContextPaint = false;
- 
-   auto contextPaint = MakeRefPtr<SVGEmbeddingContextPaint>();
-@@ -60,12 +68,12 @@
-   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::FILL) &&
-       style->mFill.kind.IsColor()) {
-     haveContextPaint = true;
--    contextPaint->SetFill(style->mFill.kind.AsColor().CalcColor(aStyle));
-+    contextPaint->SetFill(calcColor(style->mFill.kind.AsColor()));
-   }
-   if ((style->mMozContextProperties.bits & StyleContextPropertyBits::STROKE) &&
-       style->mStroke.kind.IsColor()) {
-     haveContextPaint = true;
--    contextPaint->SetStroke(style->mStroke.kind.AsColor().CalcColor(aStyle));
-+    contextPaint->SetStroke(calcColor(style->mStroke.kind.AsColor()));
-   }
-   if (style->mMozContextProperties.bits &
-       StyleContextPropertyBits::FILL_OPACITY) {
---- a/modules/libpref/init/StaticPrefList.yaml
-+++ b/modules/libpref/init/StaticPrefList.yaml
-@@ -18564,6 +18564,19 @@
-   value: false
-   mirror: always
- 
-+# The color scheme of the desktop's menus, in which the global menubar draws
-+# the icons whose colors follow the colors of the menu, like the icon of a page
-+# without a favicon, or a favicon with a variant for the dark color scheme. The
-+# desktop shows the icons as they are drawn, and its menus can have another
-+# color scheme than Firefox's, like dark menus in the top bar and light windows.
-+#   0: Dark
-+#   1: Light
-+#   2: The color scheme and the text color of Firefox's own menus
-+- name: widget.gtk.global-menu.icon-color-scheme
-+  type: int32_t
-+  value: 2
-+  mirror: always
-+
- # Whether GTK global menubar support is enabled using wayland's experimental
- # dbus_annotation protocol:
- # https://gitlab.freedesktop.org/wayland/wayland-protocols/-/merge_requests/52

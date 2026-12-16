@@ -1,62 +1,110 @@
 Description: Export the icons of menu items with the menus which Thunderbird exports over D-Bus.
- The menus of the menu bar show icons for some items, like the folders of the Go > Folder menu, but the global menu bar
- (widget.gtk.global-menu.enabled) exported them without icons, as a TODO in the code noted. Each exported item now
- looks for its icon as the macOS menu bar of Gecko 140 does (nsMenuItemIconX::GetIconURI): the URL of its image
- attribute, or else its list-style-image. Thunderbird's menus draw a checked item, also a radio item, with a check mark
- as its list-style-image, and the desktop draws the mark of an item which is exported with a toggle type itself, so the
- list-style-image of an item with the type checkbox or radio is not exported as its icon. It loads the icon with
- IconLoader, as on macOS, and sets it as the item's icon-data once it is loaded, as a PNG of 32x32 pixels, twice the
- size at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A raster icon which is
- larger is scaled down with its aspect ratio, and a smaller one keeps its size. A vector icon is drawn with the context
- paint of the style of the item's .menu-icon image, which draws the icon in the menus in the window and has the context
- properties, like fill: currentColor, which the item itself does not have. The model is dirtied when the image
- attribute of an item changes, and when a <menupopup> creates its shadow tree, which it does when it is first shown:
- only then are its items in the flattened tree and have a style, which their CSS icons need, and the desktop's opened
- event shows the popup for this. Every recomputation walks the whole menu bar and looks up the icon of every item, so
- the menu bar's model is recomputed from a runnable, which handles all the changes of a task with one recomputation,
- while the models of native context menus are recomputed right away as before. Each exported item keeps its element
- alive, since the model is recomputed only after a removed element has left the DOM. An item loads its icon again only
- when the icon's URL changes.
+ The menus of the menu bar show icons for some items, like the folders of the Go > Folder menu, but the global menu
+ bar (widget.gtk.global-menu.enabled) exported them without icons, as a TODO in the code noted. Each exported item
+ now loads the icon which NativeMenu::GetIcon() finds for it with IconLoader, as the macOS menu bar does
+ (nsMenuItemIconX), and sets it as the item's icon-data once it is loaded, as a PNG of 32x32 pixels, twice the size
+ at which menus show icons, so that they stay sharp on screens with a scale of up to 2. A raster icon which is
+ larger is scaled down with its aspect ratio, and a smaller one keeps its size. A vector icon is drawn with the
+ context paint of the item's style, as on macOS. A menu item adds its icon, an <img> child, only when it is first
+ shown, after the item was exported. NativeMenu::GetIconOwner() recognizes such an image, and the model is dirtied
+ when one is added or removed or its src or srcset changes, so that the icons of the items are looked at again when
+ the model is recomputed. An item loads its icon again only when the icon's URL changes.
  .
- This is global-menu-icons.patch of patches/firefox/, proposed for Firefox as D346464, ported to Gecko 140, which has
- neither NativeMenu::GetIcon() nor the <img> children of menu items for their icons (Mozilla bug 1979338, Firefox
- 143).
+ Thunderbird's menus draw the check mark of a checked item, also of a radio item, as the content of its icon
+ (--menuitem-icon in comm/mail/themes/shared/mail/contextMenu.css), and the desktop draws the mark of an item which
+ is exported with a toggle type itself, so an item with the type checkbox or radio exports only the icon of its
+ image attribute.
+ .
+ Every recomputation walks the whole menu bar and looks up the icon of every item, so the menu bar's model is
+ recomputed from a runnable, which handles all the changes of a task with one recomputation, while the models of
+ native context menus are recomputed right away as before. Each exported item keeps its element alive, since the
+ model is recomputed only after a removed element has left the DOM.
+ .
+ This is global-menu-icons.patch of patches/firefox/, backported to Gecko 153, and with the exception for items with
+ a toggle type, which Firefox does not need: its menus on Linux draw the mark of a checked item with the native
+ checkbox appearance and not as an icon.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2098059
 Forwarded: not-needed
 Applied-Upstream: 164, https://github.com/mozilla-firefox/firefox/commit/9e395477f7e4d095d666e2329dd7da52dd78f625
-Last-Update: 2026-12-04
+Last-Update: 2026-12-16
+--- a/widget/NativeMenu.cpp
++++ b/widget/NativeMenu.cpp
+@@ -49,4 +49,17 @@ NativeMenuIcon NativeMenu::GetIcon(dom::Element& aElement) {
+   return {std::move(uri), std::move(style)};
+ }
+ 
++dom::Element* NativeMenu::GetIconOwner(const nsINode& aNode) {
++  if (!aNode.IsHTMLElement(nsGkAtoms::img)) {
++    return nullptr;
++  }
++  dom::Element* parent = aNode.GetParentElement();
++  if (!parent ||
++      !parent->IsAnyOfXULElements(nsGkAtoms::menu, nsGkAtoms::menuitem) ||
++      parent->GetFirstElementChild() != &aNode) {
++    return nullptr;
++  }
++  return parent;
++}
++
+ }  // namespace mozilla::widget
+--- a/widget/NativeMenu.h
++++ b/widget/NativeMenu.h
+@@ -8,6 +8,7 @@
+ #include "nsISupportsImpl.h"
+ #include "Units.h"
+ 
++class nsINode;
+ class nsIURI;
+ class nsIFrame;
+ class nsMenuPopupFrame;
+@@ -38,6 +39,10 @@ class NativeMenu {
+   // Given a <menu> or <menuitem> element, get the relevant icon's URI.
+   static NativeMenuIcon GetIcon(dom::Element&);
+ 
++  // Given the image of an icon, get the <menu> or <menuitem> element whose
++  // icon it is (see GetIcon()), or null if it is not the icon of one.
++  static dom::Element* GetIconOwner(const nsINode&);
++
+   // Show this menu anchored to the specified rect and position.
+   // This call assumes that the popupshowing event for the root popup has
+   // already been sent and "approved", i.e. preventDefault() was not called.
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -5,7 +5,18 @@
+@@ -4,16 +4,24 @@
  
  #include "NativeMenuGtk.h"
  #include "AsyncDBus.h"
 +#include "ImageRegion.h"
-+#include "mozilla/SVGImageContext.h"
-+#include "mozilla/UniquePtr.h"
-+#include "mozilla/WeakPtr.h"
-+#include "mozilla/widget/IconLoader.h"
-+#include "nsImageToPixbuf.h"
-+#include "nsComputedDOMStyle.h"
-+#include "mozilla/dom/ShadowRoot.h"
-+#include "nsNetUtil.h"
- #include "gdk/gdkkeysyms-compat.h"
 +#include "gfxContext.h"
 +#include "gfxPlatform.h"
+ #include "gdk/gdkkeysyms-compat.h"
  #include "mozilla/BasicEvents.h"
  #include "mozilla/dom/Document.h"
  #include "mozilla/dom/DocumentInlines.h"
-@@ -28,6 +39,8 @@
+ #include "mozilla/dom/XULCommandEvent.h"
+ #include "mozilla/intl/LocaleService.h"
++#include "mozilla/widget/IconLoader.h"
++#include "mozilla/SVGImageContext.h"
++#include "mozilla/UniquePtr.h"
++#include "mozilla/WeakPtr.h"
+ #include "mozilla/WidgetUtilsGtk.h"
+ #include "mozilla/EventDispatcher.h"
+ #include "nsPresContext.h"
+ #include "nsIWidget.h"
++#include "nsImageToPixbuf.h"
+ #include "nsWindow.h"
+ #include "nsStubMutationObserver.h"
+ #include "nsUnicharUtils.h"
+@@ -24,6 +32,7 @@
+ #include "nsGtkUtils.h"
+ #include "nsGtkKeyUtils.h"
+ 
++#include <algorithm>
  #include <dlfcn.h>
  #include <gtk/gtk.h>
  
-+#include <algorithm>
-+
- #ifdef MOZ_WAYLAND
- #  include "nsWaylandDisplay.h"
- #endif  // MOZ_WAYLAND
-@@ -200,16 +213,39 @@
+@@ -197,16 +206,39 @@ class MenuModel : public nsStubMutationObserver {
    virtual void RecomputeModel() = 0;
    virtual ~MenuModel() { mElement->RemoveMutationObserver(this); }
  
@@ -70,9 +118,8 @@ Last-Update: 2026-12-04
 +    }
 +    if (!mRecomputeFromRunnable) {
        RecomputeModelIfNeeded();
--    }
 +      return;
-+    }
+     }
 +    // All the changes of a task, like the icons which a menu adds to its items
 +    // when it is shown, are handled by one recomputation.
 +    if (mRecomputePending) {
@@ -98,62 +145,64 @@ Last-Update: 2026-12-04
  };
  
  class MenuModelGMenu final : public MenuModel {
-@@ -234,6 +270,15 @@
- };
+@@ -232,9 +264,15 @@ class MenuModelGMenu final : public MenuModel {
  
  NS_IMPL_ISUPPORTS(MenuModel, nsIMutationObserver)
-+
-+// Whether aNode is content of the shadow tree of a <menupopup>, which the popup
-+// creates when it is first shown, before which its items are not in the
-+// flattened tree and have no style, which their icons need, see GetMenuIcon().
-+static bool IsMenuPopupShadowContent(const nsINode& aNode) {
-+  const auto* shadow = dom::ShadowRoot::FromNodeOrNull(aNode.GetParentNode());
-+  return shadow && shadow->GetHost() &&
-+         shadow->GetHost()->IsXULElement(nsGkAtoms::menupopup);
+ 
++// Whether aNode is an element of the menus or the icon of one, which a menu
++// item adds only when it is first shown.
++static bool NodeChangesModel(const nsINode& aNode) {
++  return NodeIsRelevant(aNode) || NativeMenu::GetIconOwner(aNode);
 +}
- 
++
  void MenuModel::ContentWillBeRemoved(nsIContent* aChild,
-                                      const BatchRemovalState* aState) {
-@@ -247,13 +292,13 @@
+                                      const ContentRemoveInfo&) {
+-  if (NodeIsRelevant(*aChild)) {
++  if (NodeChangesModel(*aChild)) {
+     // Keep the child alive until the model is recomputed, so that no item
+     // outlives the element it was created for.
+     nsContentUtils::AddScriptRunner(NS_NewRunnableFunction(
+@@ -244,13 +282,13 @@ void MenuModel::ContentWillBeRemoved(nsIContent* aChild,
  }
  
- void MenuModel::ContentInserted(nsIContent* aChild) {
+ void MenuModel::ContentInserted(nsIContent* aChild, const ContentInsertInfo&) {
 -  if (NodeIsRelevant(*aChild)) {
-+  if (NodeIsRelevant(*aChild) || IsMenuPopupShadowContent(*aChild)) {
++  if (NodeChangesModel(*aChild)) {
      DirtyModel();
    }
  }
  
- void MenuModel::ContentAppended(nsIContent* aChild) {
+ void MenuModel::ContentAppended(nsIContent* aChild, const ContentAppendInfo&) {
 -  if (NodeIsRelevant(*aChild)) {
-+  if (NodeIsRelevant(*aChild) || IsMenuPopupShadowContent(*aChild)) {
++  if (NodeChangesModel(*aChild)) {
      DirtyModel();
    }
  }
-@@ -264,7 +309,8 @@
-   if (NodeIsRelevant(*aElement) &&
-       (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
+@@ -263,6 +301,10 @@ void MenuModel::AttributeChanged(dom::Element* aElement, int32_t,
         aAttribute == nsGkAtoms::accesskey ||
--       aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
-+       aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden ||
-+       aAttribute == nsGkAtoms::image)) {
+        aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
      DirtyModel();
++  } else if ((aAttribute == nsGkAtoms::src ||
++              aAttribute == nsGkAtoms::srcset) &&
++             NativeMenu::GetIconOwner(*aElement)) {
++    DirtyModel();
    }
  }
-@@ -467,6 +513,12 @@
+ 
+@@ -469,6 +511,12 @@ class MenubarModelDBus final : public MenuModel {
      mRoot = dont_AddRef(dbusmenu_menuitem_new());
      dbusmenu_menuitem_set_root(mRoot.get(), true);
      mShowing = true;
 +    // SyncChildren() walks the whole menu bar and looks up the icon of every
-+    // item, see GetMenuIcon(). A menu adds its items one by one, and a
-+    // <menupopup> creates its shadow tree when it is first shown, so
-+    // recomputing for every change would walk the menu bar several times for
-+    // each item.
++    // item, see NativeMenu::GetIcon(). Places adds the items of the Bookmarks
++    // menu one by one when it is first shown, and each item then adds its
++    // icon, so recomputing for every change would walk the menu bar several
++    // times for each item.
 +    mRecomputeFromRunnable = true;
    }
  
    DbusmenuMenuitem* Root() const { return mRoot.get(); }
-@@ -643,10 +695,28 @@
+@@ -642,11 +690,29 @@ namespace Props {
                          reinterpret_cast<gpointer>(cast_<uintptr_t>(aValue))); \
      }
  
@@ -161,7 +210,7 @@ Last-Update: 2026-12-04
  PROP(DBusItemKind, Kind, "moz-menu-item-kind", static_cast);
  
  #  undef PROP
-+
+ 
 +// The element of an item, which the item keeps alive, so that no item outlives
 +// the element it was created for, also when the model is recomputed only after
 +// the element was removed.
@@ -180,10 +229,11 @@ Last-Update: 2026-12-04
 +      G_OBJECT(aItem), "moz-menu-item-element", element.forget().take(),
 +      [](gpointer aData) { static_cast<dom::Element*>(aData)->Release(); });
 +}
- 
++
  static void ForgetElements(DbusmenuMenuitem* aItem) {
    SetElement(aItem, nullptr);
-@@ -743,6 +813,242 @@
+   for (GList* l = dbusmenu_menuitem_get_children(aItem); l; l = l->next) {
+@@ -742,6 +808,181 @@ static DbusmenuMenuitem* GetOrCreateChild(
    return aChildren.InsertElementAt(aPosition, std::move(item))->get();
  }
  
@@ -192,81 +242,9 @@ Last-Update: 2026-12-04
 +// scale larger icons down to the size they show.
 +static constexpr int32_t kDBusMenuIconSize = 32;
 +
-+// The icon of a <menu> or <menuitem> element, and the element's style for the
-+// context paint of a vector icon.
-+struct DBusMenuIconSource {
-+  RefPtr<nsIURI> mURI;
-+  RefPtr<const ComputedStyle> mStyle;
-+
-+  explicit operator bool() const { return !!mURI; }
-+};
-+
-+// Returns the <image class="menu-icon"> child of a <menu> or <menuitem>, which
-+// draws its icon in the menus in the window, or null.
-+static dom::Element* GetMenuIconImage(dom::Element& aElement) {
-+  RefPtr<nsAtom> menuIcon = NS_Atomize(u"menu-icon"_ns);
-+  for (dom::Element* child = aElement.GetFirstElementChild(); child;
-+       child = child->GetNextElementSibling()) {
-+    const nsAttrValue* classes = child->GetClasses();
-+    if (child->IsXULElement(nsGkAtoms::image) && classes &&
-+        classes->Contains(menuIcon, eCaseMatters)) {
-+      return child;
-+    }
-+  }
-+  return nullptr;
-+}
-+
-+// Returns the icon which the menus in the window show for aElement: the URL of
-+// its image attribute, or else, unless aElement is a check or radio item, its
-+// list-style-image, as the macOS menu bar finds it
-+// (nsMenuItemIconX::GetIconURI). An empty image attribute means that the
-+// element has no icon.
-+static DBusMenuIconSource GetMenuIcon(dom::Element& aElement) {
-+  // The context paint of the icon, like fill: currentColor, is in the style of
-+  // the image which draws it, the element's .menu-icon child, which the menus
-+  // in the window have, also for the image attribute, see
-+  // toolkit/content/widgets/menu.js.
-+  dom::Element* iconImage = GetMenuIconImage(aElement);
-+  RefPtr<const ComputedStyle> style =
-+      nsComputedDOMStyle::GetComputedStyle(iconImage ? iconImage : &aElement);
-+  nsAutoString image;
-+  if (aElement.GetAttr(nsGkAtoms::image, image)) {
-+    RefPtr<nsIURI> uri;
-+    if (image.IsEmpty() ||
-+        NS_FAILED(NS_NewURI(getter_AddRefs(uri), image, nullptr,
-+                            aElement.GetBaseURI()))) {
-+      return {};
-+    }
-+    return {std::move(uri), std::move(style)};
-+  }
-+  // The desktop draws the check mark or the radio mark of an item which is
-+  // exported with a toggle type, see UpdateRadioOrCheck(), so the
-+  // list-style-image of such an item, which Thunderbird's menus set to a check
-+  // mark while the item is checked, is not its icon.
-+  static dom::Element::AttrValuesArray toggleTypes[] = {
-+      nsGkAtoms::checkbox, nsGkAtoms::radio, nullptr};
-+  if (aElement.FindAttrValueIn(kNameSpaceID_None, nsGkAtoms::type, toggleTypes,
-+                               eCaseMatters) >= 0) {
-+    return {};
-+  }
-+  // The list-style-image of the element, which its image inherits, unless the
-+  // image has a list-style-image of its own, like the check mark of a checked
-+  // item, which the desktop draws itself.
-+  RefPtr<const ComputedStyle> elementStyle =
-+      iconImage ? nsComputedDOMStyle::GetComputedStyle(&aElement) : style;
-+  if (!elementStyle) {
-+    return {};
-+  }
-+  RefPtr<nsIURI> uri = elementStyle->StyleList()->GetListStyleImageURI();
-+  if (!uri) {
-+    return {};
-+  }
-+  return {std::move(uri), std::move(style)};
-+}
-+
-+// The icon of a DbusmenuMenuitem, see GetMenuIcon(), which it owns. The icon is
-+// loaded whenever the URL of the item's icon changes, and set as the icon data
-+// of the item once it is loaded.
++// The icon of a DbusmenuMenuitem, see NativeMenu::GetIcon, which it owns. The
++// icon is loaded whenever the URL of the item's icon changes, and set as the
++// icon data of the item once it is loaded.
 +class DBusMenuItemIcon final : public IconLoader::Listener {
 + public:
 +  explicit DBusMenuItemIcon(DbusmenuMenuitem* aItem) : mItem(aItem) {}
@@ -278,7 +256,18 @@ Last-Update: 2026-12-04
 +  }
 +
 +  void Update(dom::Element& aElement) {
-+    DBusMenuIconSource icon = GetMenuIcon(aElement);
++    // An item with the type checkbox or radio is exported with its toggle
++    // type, from which the desktop draws a mark of its own, and Thunderbird's
++    // menus draw the check mark of such an item as its icon while it is
++    // checked, so such an item exports only the icon of its image attribute.
++    static dom::Element::AttrValuesArray toggleTypes[] = {
++        nsGkAtoms::checkbox, nsGkAtoms::radio, nullptr};
++    NativeMenuIcon icon;
++    if (aElement.FindAttrValueIn(kNameSpaceID_None, nsGkAtoms::type,
++                                 toggleTypes, eCaseMatters) < 0 ||
++        aElement.HasAttr(nsGkAtoms::image)) {
++      icon = NativeMenu::GetIcon(aElement);
++    }
 +    nsAutoCString spec;
 +    if (icon) {
 +      icon.mURI->GetSpec(spec);
@@ -412,26 +401,26 @@ Last-Update: 2026-12-04
 +
 +}  // namespace Props
 +
-+// Gives aItem the icon of aElement, see GetMenuIcon().
++// Gives aItem the icon of aElement, see NativeMenu::GetIcon().
 +static void UpdateIcon(DbusmenuMenuitem* aItem, dom::Element& aElement) {
 +  DBusMenuItemIcon* icon = Props::Icon(aItem);
 +  if (!icon) {
-+    auto newIcon = MakeUnique<DBusMenuItemIcon>(aItem);
++    auto newIcon = std::make_unique<DBusMenuItemIcon>(aItem);
 +    icon = newIcon.get();
 +    Props::SetIcon(aItem, std::move(newIcon));
 +  }
 +  icon->Update(aElement);
 +}
 +
- // Returns the value of a localized boolean preference of the menus, which the
- // menus in the window read for the access keys of their labels as well
- // (MozTextLabel in toolkit/content/widgets/text.js), and true when it has none.
-@@ -863,7 +1169,9 @@
+ // Appends aText to aResult, doubling its underscores, which the dbusmenu
+ // protocol uses to mark the mnemonic of a label.
+ static void AppendEscapedForDBus(const nsAString& aText, nsAString& aResult) {
+@@ -851,7 +1092,9 @@ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
        UpdateAccel(item, element);
        UpdateRadioOrCheck(item, element);
        UpdateEnabled(item, element);
 -      // TODO: icons
-+      // GetMenuIcon() computes the style of the icon, which needs a
++      // NativeMenu::GetIcon() computes the style of the icon, which needs a
 +      // mutable element.
 +      UpdateIcon(item, const_cast<dom::Element&>(*element));
        continue;

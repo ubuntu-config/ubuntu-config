@@ -1,19 +1,18 @@
 Description: Keep the menu bar toolbar collapsed while the desktop shows the menus of the menu bar.
  With the global menu bar (widget.gtk.global-menu.enabled), Gecko exports the menus of the menu bar to the desktop,
- which shows them, as macOS does. Thunderbird still showed its menu bar toolbar: with Gecko 140, Alt alone brought up
- the menu bar in the window, and a menu which the desktop opened, which fires popupshowing on its popup, revealed the
- toolbar, empty, until the window closed (AutoHideMenubar), also with Gecko 153, which hides the exported menu bar
- itself. Firefox collapses its menu bar toolbar when Services.appinfo.nativeMenubar is true (browser-init.js), and
- Thunderbird now does the same in the main window, the message window and the compose window: the toolbar is
- collapsed, which also makes Gecko ignore Alt for the menu bar in it, it does not autohide, and it has no name, so
- that View > Toolbars and the context menus of the toolbars do not list it. The context menu of the unified toolbar
- leaves out its Menu Bar item, as on macOS.
+ which shows them, as macOS does. Gecko hides the exported menu bar in the window, but Thunderbird still showed its
+ menu bar toolbar: a menu which the desktop opened fired popupshowing on its popup, which revealed the toolbar,
+ empty, until the window closed (AutoHideMenubar). Firefox collapses its menu bar toolbar when
+ Services.appinfo.nativeMenubar is true (browser-init.js), and Thunderbird now does the same in the main window, the
+ message window and the compose window: the toolbar is collapsed, which also makes Gecko ignore Alt for the menu bar
+ in it, it does not autohide, and it has no name, so that View > Toolbars and the context menus of the toolbars do
+ not list it. The context menu of the unified toolbar leaves out its Menu Bar item, as on macOS.
 Author: Mitar
 Forwarded: no
-Last-Update: 2026-11-28
+Last-Update: 2026-12-16
 --- a/comm/mail/base/content/messenger-customization.js
 +++ b/comm/mail/base/content/messenger-customization.js
-@@ -54,6 +54,18 @@
+@@ -55,6 +55,18 @@
    },
  
    init() {
@@ -49,5 +48,5 @@ Last-Update: 2026-11-28
 +      !Services.appinfo.nativeMenubar
 +    ) {
        const menubarToolbar = document.getElementById("toolbar-menubar");
-       menuBarMenuItem.setAttribute(
+       menuBarMenuItem.toggleAttribute(
          "checked",

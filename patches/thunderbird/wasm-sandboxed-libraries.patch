@@ -1,47 +1,154 @@
 Description: Build the wasm sandboxed libraries, as Mozilla's own builds do.
  The packaging builds with --without-wasm-sandboxed-libraries, so graphite, ogg, hunspell, expat, woff2 and
- soundtouch run without the RLBox sandbox which Mozilla's builds put them in. This drops the option and adds the
- wasm32 toolchain as build dependencies: wasm-ld, the wasm32 libc++, libc++abi and compiler-rt of the LLVM version
- the packaging builds with, and wasi-libc. The build of Ubuntu 24.04, where this package is built, finds them as they
- are, unlike the one of Ubuntu 26.04, which Firefox's wasm-sandboxed-libraries.patch works around.
+ soundtouch run without the RLBox sandbox which Mozilla's builds put them in. This drops the option, adds the wasm32
+ toolchain packages as build dependencies, and works around two bugs in Ubuntu 26.04's wasm32 toolchain with a clang
+ resource directory in the build tree, as wasm-sandboxed-libraries.patch of patches/firefox/ does:
+ .
+  - clang 22 looks for the wasm32-wasip1 compiler-rt builtins under lib/wasm32-unknown-wasip1/, but the package
+    installs them as lib/wasi/libclang_rt.builtins-wasm32.a (Launchpad bug 2152147, fixed in Debian);
+  - the wasm32 libc++ and libc++abi are compiled with exceptions, as -fno-exceptions never reaches the compiler in
+    their build, so they call __cxa_throw and three more functions of the exception runtime, and compiler-rt's
+    gcc_personality_v0 calls five functions of the unwinder, none of which any wasm32 library defines (Launchpad
+    bug 2169046). debian/wasm-cxa-stubs.c defines them to abort, as a libc++ built without exceptions, like
+    Mozilla's, does in their place.
+ .
+ WASM_CC and WASM_CXX point clang at the resource directory, whose builtins archive carries the stubs, so every wasm
+ link finds both.
 Author: Mitar
 Forwarded: not-needed
-Last-Update: 2026-11-28
+Last-Update: 2026-12-16
+--- a/debian/build/rules.mk
++++ b/debian/build/rules.mk
+@@ -239,7 +239,24 @@
+ 
+ common-configure-arch common-configure-indep:: common-configure-impl
+ common-configure-impl:: debian/stamp-mach-configure
+-debian/stamp-mach-configure: cbindgen/bin/cbindgen dump_syms/bin/dump_syms
++# Ubuntu's clang 22 looks for the wasm32-wasip1 compiler-rt builtins under a path where the package does not
++# install them (Launchpad bug 2152147), and its wasm32 libc++ references C++ runtime functions no library defines
++# (Launchpad bug 2169046). A resource directory in the build tree provides both: the builtins under the expected
++# name, with abort stubs for the missing functions added to them. WASM_CC and WASM_CXX in the mozconfig use it.
++WASM_RESOURCE_DIR := $(CURDIR)/debian/wasm-resource
++WASM_CLANG_RESOURCE := /usr/lib/llvm-$(DEB_LLVM_VERSION)/lib/clang/$(DEB_LLVM_VERSION)
++debian/stamp-wasm-resource: debian/wasm-cxa-stubs.c
++	rm -rf $(WASM_RESOURCE_DIR)
++	mkdir -p $(WASM_RESOURCE_DIR)/lib/wasm32-unknown-wasip1
++	ln -s $(WASM_CLANG_RESOURCE)/include $(WASM_RESOURCE_DIR)/include
++	cp $(WASM_CLANG_RESOURCE)/lib/wasi/libclang_rt.builtins-wasm32.a $(WASM_RESOURCE_DIR)/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a
++	clang-$(DEB_LLVM_VERSION) --target=wasm32-wasip1 -resource-dir=$(WASM_RESOURCE_DIR) -O2 -c debian/wasm-cxa-stubs.c -o $(WASM_RESOURCE_DIR)/wasm-cxa-stubs.o
++	llvm-ar-$(DEB_LLVM_VERSION) r $(WASM_RESOURCE_DIR)/lib/wasm32-unknown-wasip1/libclang_rt.builtins.a $(WASM_RESOURCE_DIR)/wasm-cxa-stubs.o
++	touch $@
++clean::
++	rm -rf $(WASM_RESOURCE_DIR) debian/stamp-wasm-resource
++
++debian/stamp-mach-configure: cbindgen/bin/cbindgen dump_syms/bin/dump_syms debian/stamp-wasm-resource
+ 	export MOZ_COMM_SOURCE_REPO=$(SUB_REPO); \
+ 	export MOZ_COMM_SOURCE_CHANGESET=$(shell cat $(CURDIR)/comm/SOURCE_CHANGESET); \
+ 	export MOZ_GECKO_SOURCE_REPO=$(MOZILLA_REPO); \
 --- a/debian/config/mozconfig.in
 +++ b/debian/config/mozconfig.in
-@@ -17,7 +17,6 @@
+@@ -13,11 +13,12 @@
+ mk_add_options "export MOZ_BUILD_DATE=@MOZ_BUILDID@"
+ ac_add_options CC=clang-@DEB_LLVM_VERSION@
+ ac_add_options CXX=clang++-@DEB_LLVM_VERSION@
++ac_add_options "WASM_CC=clang-@DEB_LLVM_VERSION@ -resource-dir=@TOPSRCDIR@/debian/wasm-resource"
++ac_add_options "WASM_CXX=clang++-@DEB_LLVM_VERSION@ -resource-dir=@TOPSRCDIR@/debian/wasm-resource"
+ ac_add_options RUSTC=rustc-@DEB_RUSTC_VERSION@
  ac_add_options CARGO=cargo-@DEB_RUSTC_VERSION@
  ac_add_options CBINDGEN=@TOPSRCDIR@/@DEB_BUILDDIR@/cbindgen/bin/cbindgen
  ac_add_options DUMP_SYMS=@TOPSRCDIR@/@DEB_BUILDDIR@/dump_syms/bin/dump_syms
 -ac_add_options --without-wasm-sandboxed-libraries
- %%if DEB_BUILD_ARCH_BITS == 32
- %%if DEB_HOST_ARCH == armhf
+ %%if DEB_BUILD_ARCH == armhf
+ # Avoid "rustc-LLVM ERROR: out of memory" from firefox-on-glean
  ac_add_options --disable-debug-symbols
 --- a/debian/control
 +++ b/debian/control
-@@ -42,6 +42,11 @@
- 	clang-21 | clang-20 | clang-19 | clang-18,
- 	libclang-21-dev | libclang-20-dev | libclang-19-dev | libclang-18-dev,
- 	llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-18-dev,
-+	lld-21 | lld-20 | lld-19 | lld-18,
-+	libc++-21-dev-wasm32 | libc++-20-dev-wasm32 | libc++-19-dev-wasm32 | libc++-18-dev-wasm32,
-+	libc++abi-21-dev-wasm32 | libc++abi-20-dev-wasm32 | libc++abi-19-dev-wasm32 | libc++abi-18-dev-wasm32,
-+	libclang-rt-21-dev-wasm32 | libclang-rt-20-dev-wasm32 | libclang-rt-19-dev-wasm32 | libclang-rt-18-dev-wasm32,
+@@ -42,6 +42,10 @@
+ 	libclang-22-dev | libclang-21-dev | libclang-20-dev | libclang-19-dev,
+ 	llvm-22-dev | llvm-21-dev | llvm-20-dev | llvm-19-dev,
+ 	lld-22 | lld-21 | lld-20 | lld-19,
++	libc++-22-dev-wasm32,
++	libc++abi-22-dev-wasm32,
++	libclang-rt-22-dev-wasm32,
 +	wasi-libc,
- 	cargo-1.85 | cargo-1.84 | cargo-1.82,
- 	rustc-1.85 | rustc-1.84 | rustc-1.82,
+ 	cargo-1.97 | cargo-1.96 | cargo-1.95 | cargo-1.94 | cargo-1.93,
+ 	rustc-1.97 | rustc-1.96 | rustc-1.95 | rustc-1.94 | rustc-1.93,
  	nodejs (>= 12.22.12)
 --- a/debian/control.in
 +++ b/debian/control.in
-@@ -42,6 +42,11 @@
- 	clang-21 | clang-20 | clang-19 | clang-18,
- 	libclang-21-dev | libclang-20-dev | libclang-19-dev | libclang-18-dev,
- 	llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-18-dev,
-+	lld-21 | lld-20 | lld-19 | lld-18,
-+	libc++-21-dev-wasm32 | libc++-20-dev-wasm32 | libc++-19-dev-wasm32 | libc++-18-dev-wasm32,
-+	libc++abi-21-dev-wasm32 | libc++abi-20-dev-wasm32 | libc++abi-19-dev-wasm32 | libc++abi-18-dev-wasm32,
-+	libclang-rt-21-dev-wasm32 | libclang-rt-20-dev-wasm32 | libclang-rt-19-dev-wasm32 | libclang-rt-18-dev-wasm32,
+@@ -42,6 +42,10 @@
+ 	libclang-22-dev | libclang-21-dev | libclang-20-dev | libclang-19-dev,
+ 	llvm-22-dev | llvm-21-dev | llvm-20-dev | llvm-19-dev,
+ 	lld-22 | lld-21 | lld-20 | lld-19,
++	libc++-22-dev-wasm32,
++	libc++abi-22-dev-wasm32,
++	libclang-rt-22-dev-wasm32,
 +	wasi-libc,
- 	cargo-1.85 | cargo-1.84 | cargo-1.82,
- 	rustc-1.85 | rustc-1.84 | rustc-1.82,
+ 	cargo-1.97 | cargo-1.96 | cargo-1.95 | cargo-1.94 | cargo-1.93,
+ 	rustc-1.97 | rustc-1.96 | rustc-1.95 | rustc-1.94 | rustc-1.93,
  	nodejs (>= 12.22.12)
+--- a/debian/wasm-cxa-stubs.c
++++ b/debian/wasm-cxa-stubs.c
+@@ -0,0 +1,62 @@
++/*
++ * Ubuntu's wasm32 libc++ and libc++abi call the C++ exception runtime, as -fno-exceptions never reaches the
++ * compiler in their build, and compiler-rt's gcc_personality_v0 calls the unwinder, but no wasm32 library
++ * defines either (Launchpad bug 2169046). Firefox builds its wasm sandboxed libraries without exceptions, so none
++ * of these is ever reached in a working program, and each aborts like libc++ built without exceptions does. The
++ * signatures match the real ones, as wasm-ld checks them.
++ */
++
++#include <stddef.h>
++#include <stdint.h>
++#include <stdlib.h>
++
++struct _Unwind_Context;
++
++void *__cxa_allocate_exception(size_t size) {
++  (void)size;
++  abort();
++}
++
++void __cxa_throw(void *exception, void *type_info, void (*destructor)(void *)) {
++  (void)exception;
++  (void)type_info;
++  (void)destructor;
++  abort();
++}
++
++void *__cxa_begin_catch(void *exception) {
++  (void)exception;
++  abort();
++}
++
++void __cxa_rethrow(void) {
++  abort();
++}
++
++uintptr_t _Unwind_GetIP(struct _Unwind_Context *context) {
++  (void)context;
++  abort();
++}
++
++uintptr_t _Unwind_GetLanguageSpecificData(struct _Unwind_Context *context) {
++  (void)context;
++  abort();
++}
++
++uintptr_t _Unwind_GetRegionStart(struct _Unwind_Context *context) {
++  (void)context;
++  abort();
++}
++
++void _Unwind_SetGR(struct _Unwind_Context *context, int index, uintptr_t value) {
++  (void)context;
++  (void)index;
++  (void)value;
++  abort();
++}
++
++void _Unwind_SetIP(struct _Unwind_Context *context, uintptr_t value) {
++  (void)context;
++  (void)value;
++  abort();
++}

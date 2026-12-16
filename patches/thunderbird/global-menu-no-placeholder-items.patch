@@ -1,15 +1,12 @@
 Description: Remove placeholder items.
- The display property is a better fix for this.
- .
- Ported to Gecko 140.
 Author: Emilio Cobos Álvarez <emilio@crisal.io>
 Origin: backport, https://github.com/mozilla-firefox/firefox/commit/24d67e56e08b614b0e4f0fd47f75047f04050c6c
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2013119
 Applied-Upstream: 162
-Last-Update: 2026-11-28
+Last-Update: 2026-12-16
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -476,14 +476,13 @@
+@@ -478,14 +478,13 @@ class MenubarModelDBus final : public MenuModel {
    // and to make submenus work better in general (some clients don't re-fetch
    // submenus on layout changes properly).
    static void SyncChildren(DbusmenuMenuitem* aParent,
@@ -26,7 +23,7 @@ Last-Update: 2026-11-28
  }
  
  static const dom::Element* RelevantElementForKeys(
-@@ -625,8 +624,6 @@
+@@ -624,8 +623,6 @@ enum class DBusItemKind : uint8_t {
    MenuItem = 1,
    Separator,
    Submenu,
@@ -35,7 +32,7 @@ Last-Update: 2026-11-28
  };
  
  // Helpers to manage DbusmenuMenuitem properties.
-@@ -736,24 +733,21 @@
+@@ -735,24 +732,21 @@ static DbusmenuMenuitem* GetOrCreateChild(
        g_signal_connect(G_OBJECT(item.get()), DBUSMENU_MENUITEM_SIGNAL_EVENT,
                         G_CALLBACK(DBusEventCallback), nullptr);
        break;
@@ -63,7 +60,7 @@ Last-Update: 2026-11-28
    };
  
    for (const nsIContent* child = aElement.GetFirstChild(); child;
-@@ -787,13 +781,12 @@
+@@ -786,15 +780,14 @@ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
          child->AsElement()->GetAttr(nsGkAtoms::label, label);
          dbusmenu_menuitem_property_set(submenu, DBUSMENU_MENUITEM_PROP_LABEL,
                                         NS_ConvertUTF16toUTF8(label).get());
@@ -74,10 +71,12 @@ Last-Update: 2026-11-28
 +        SyncChildren(submenu, *popup);
        }
      }
--  }
--
--  if (!position && aPlaceholderIfEmpty) {
--    GetOrCreate(DBusItemKind::Placeholder, nullptr);
    }
  
+-  if (!position && aPlaceholderIfEmpty) {
+-    GetOrCreate(DBusItemKind::Placeholder, nullptr);
+-  }
+-
    // Any remaining children are unused. Hide them so that they can be reused
+   // later if needed.
+   for (DbusmenuMenuitem* child : Span(children).From(position)) {

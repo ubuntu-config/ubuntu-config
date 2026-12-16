@@ -1,18 +1,12 @@
 Description: Incrementally update DBusMenu model.
- This fixes the KDE global menu from disappearing when expanding nested
- menu items.
- .
- Co-authored-by: t800-x <t800.x.official@gmail.com>
- .
- Ported to Gecko 140.
 Author: Emilio Cobos Álvarez <emilio@crisal.io>
 Origin: backport, https://github.com/mozilla-firefox/firefox/commit/ea6f244b009223afed075ca4542a1be074d346f6
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2029836
 Applied-Upstream: 162
-Last-Update: 2026-11-28
+Last-Update: 2026-12-16
 --- a/widget/gtk/DBusMenu.h
 +++ b/widget/gtk/DBusMenu.h
-@@ -26,6 +26,8 @@
+@@ -25,6 +25,8 @@ namespace widget {
         (DbusmenuMenuitem * mi, DbusmenuMenuitem * child))                    \
    FUNC(dbusmenu_menuitem_child_delete, gboolean,                             \
         (DbusmenuMenuitem * mi, DbusmenuMenuitem * child))                    \
@@ -21,7 +15,7 @@ Last-Update: 2026-11-28
    FUNC(dbusmenu_menuitem_get_children, GList*, (DbusmenuMenuitem * mi))      \
    FUNC(dbusmenu_menuitem_new, DbusmenuMenuitem*, (void))                     \
    FUNC(dbusmenu_menuitem_property_get, const gchar*,                         \
-@@ -102,6 +104,8 @@
+@@ -101,6 +103,8 @@ class DBusMenuFunctions {
    DBusMenuFunctions::s_dbusmenu_menuitem_child_append
  #define dbusmenu_menuitem_child_delete \
    DBusMenuFunctions::s_dbusmenu_menuitem_child_delete
@@ -32,9 +26,9 @@ Last-Update: 2026-11-28
  #define dbusmenu_menuitem_new DBusMenuFunctions::s_dbusmenu_menuitem_new
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -239,8 +239,11 @@
+@@ -235,8 +235,11 @@ NS_IMPL_ISUPPORTS(MenuModel, nsIMutationObserver)
  void MenuModel::ContentWillBeRemoved(nsIContent* aChild,
-                                      const BatchRemovalState* aState) {
+                                      const ContentRemoveInfo&) {
    if (NodeIsRelevant(*aChild)) {
 -    nsContentUtils::AddScriptRunner(NewRunnableMethod(
 -        "MenuModel::ContentWillBeRemoved", this, &MenuModel::DirtyModel));
@@ -46,7 +40,7 @@ Last-Update: 2026-11-28
    }
  }
  
-@@ -465,27 +468,20 @@
+@@ -467,27 +470,20 @@ class MenubarModelDBus final : public MenuModel {
  
   protected:
    void RecomputeModel() override;
@@ -83,7 +77,7 @@ Last-Update: 2026-11-28
  }
  
  static const dom::Element* RelevantElementForKeys(
-@@ -579,6 +575,8 @@
+@@ -581,6 +577,8 @@ static void UpdateAccel(DbusmenuMenuitem* aItem, const nsIContent* aContent) {
      dbusmenu_menuitem_property_set_shortcut(
          aItem, key,
          static_cast<GdkModifierType>(ModifiersFrom(aContent->AsElement())));
@@ -92,7 +86,7 @@ Last-Update: 2026-11-28
    }
  }
  
-@@ -590,6 +588,10 @@
+@@ -592,6 +590,10 @@ static void UpdateRadioOrCheck(DbusmenuMenuitem* aItem,
                                             attrs, eCaseMatters);
  
    if (type < 0 || type >= 2) {
@@ -103,21 +97,21 @@ Last-Update: 2026-11-28
      return;
    }
  
-@@ -623,13 +625,6 @@
-     DbusmenuMenuitem* aMenuitem, guint aTimestamp, gpointer aUserData) {
-   RefPtr element = static_cast<dom::Element*>(aUserData);
+@@ -624,13 +626,6 @@ static MOZ_CAN_RUN_SCRIPT void DBusActivationCallback(
    ActivateItem(*element);
--}
--
+ }
+ 
 -static void ConnectActivated(DbusmenuMenuitem* aItem,
 -                             const dom::Element* aContent) {
 -  g_signal_connect(G_OBJECT(aItem), DBUSMENU_MENUITEM_SIGNAL_ITEM_ACTIVATED,
 -                   G_CALLBACK(DBusActivationCallback),
 -                   const_cast<dom::Element*>(aContent));
- }
- 
+-}
+-
  static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
-@@ -648,79 +643,118 @@
+                                                  const gchar* name,
+                                                  GVariant* variant,
+@@ -647,79 +642,118 @@ static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
    return false;
  }
  

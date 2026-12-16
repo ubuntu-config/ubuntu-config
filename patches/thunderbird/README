@@ -2,55 +2,41 @@ Source package: thunderbird, from the Mozilla Team PPA (https://launchpad.net/~m
 
 Ubuntu's own thunderbird package only installs the snap, and Mozilla's APT repository publishes no source, so
 Thunderbird comes from the Mozilla Team PPA, as Firefox does (see patches/firefox/README), with its source enabled and
-pinned by lockdown-apt-sources.sh below the APT repository of this repository. The PPA builds Thunderbird ESR, 140 at the time of
-writing.
+pinned by lockdown-apt-sources.sh below the APT repository of this repository. The PPA builds Thunderbird ESR, 153 at
+the time of writing.
 
 Building
-    The PPA builds Thunderbird 140 on Ubuntu 24.04, noble, and copies the build to 26.04, resolute, as the
-    override-sources-list line at the top of its build logs shows, and the build runs on resolute. Thunderbird 140 does
-    not build on resolute: the packaging needs Rust 1.82 to 1.85, while resolute has 1.91 and newer, mach and the reader
-    of the moz.build files use Python AST classes which resolute's Python 3.14 removed, and the bundled glsl-optimizer
-    does not compile with resolute's glibc 2.43. Mozilla fixed these in later releases. So build-release makes CI
-    build Thunderbird in a noble image as well (build_noble in .gitlab-ci.yml), and the session tests install it on
-    resolute.
-
-    Besides the archive, the build needs the Rust toolchain staging PPA for noble, which Launchpad builds the PPA's
-    Thunderbird against too, and which extra-repositories adds. Its key is the PPA's signing key as Launchpad lists it
-    (fingerprint AF2410F8B34671DD8C331787A1FBDCECDC193CE1). The packaging names build dependencies with alternatives
-    whose first one noble does not have, like clang-21 | clang-20, which apt-get build-dep resolves to the first one
-    available, as Launchpad's builds do. Remove build-release once
-    the PPA builds Thunderbird on resolute, and name resolute in extra-repositories, or drop it.
-
-global-menu-toplevel-window.patch
-global-menu-native-menubar.patch
-global-menu-opened-closed-events.patch
-    Mozilla's fixes of the menus which Gecko exports for the global menu bar (widget.gtk.global-menu.enabled, see
-    "Application menus in the top bar" in README.md) from Firefox 142 to 144, backported to Gecko 140: the menu is
-    announced for the toplevel GDK window (Mozilla bug 1974023), the exported menu bar is hidden from the window, which
-    Gecko 140 tried with an empty hidden attribute its style sheet does not hide, so that Alt alone showed the menu bar
-    in the window (the part for Linux of bug 1980856), and submenus are filled when the desktop sends their opened
-    event, as KDE Plasma and the extension do, and not only on AboutToShow (bug 1975681). The patches after them are
-    written on top of these fixes. Drop them once the PPA's Thunderbird is 144 or newer, which ESR 153 is.
+    Launchpad builds the PPA's Thunderbird for Ubuntu 26.04, resolute, in resolute, against the same two PPAs as Firefox,
+    as the override-sources-list line at the top of its build logs shows, and extra-repositories adds them to the build
+    chroot the same way: ricotz/mozilla for the older cdbs whose makefile class the packaging includes with -include,
+    without which the build silently skips compiling Thunderbird, and rust-toolchain/staging for Rust 1.97, the first
+    alternative of the packaging's Rust build dependency. resolute-updates has the same Rust 1.97 at the time of
+    writing. The keys are the PPAs' signing keys as Launchpad lists them, the same as in patches/firefox/. The lines name
+    the release, resolute, so they have to be updated on a release upgrade.
 
 global-menu-incremental-model.patch
 global-menu-reuse-items.patch
 global-menu-no-placeholder-items.patch
 global-menu-disabled-items.patch
+    Mozilla's changes of Firefox 162 to the menus which Gecko exports for the global menu bar
+    (widget.gtk.global-menu.enabled, see "Application menus in the top bar" in README.md), backported to Gecko 153: the
+    exported items are updated in place instead of being created again at every change, for Mozilla bug 2029836 (KDE
+    Plasma's global menu disappeared when nested menus opened) and bug 2013119 (lag with the global menu on Wayland), a
+    submenu which is not filled yet has no placeholder item, and disabled items and submenus are exported as disabled
+    instead of being left out. They apply to Gecko 153 as they are. Drop them once the PPA's Thunderbird is 162 or
+    newer.
+
 global-menu-mnemonics.patch
 global-menu-icons.patch
 global-menu-icon-color-scheme.patch
-    The global menu patches of Firefox, ported to Gecko 140. The first four, from Firefox 162, update the
-    exported items in place instead of creating all of them again at every change, for Mozilla bug 2029836 (KDE Plasma's
-    global menu disappeared when nested menus opened) and bug 2013119 (lag with the global menu on Wayland), and the
-    last three build on them. global-menu-mnemonics.patch underlines the access keys of the menus in the top bar, so
-    that Alt with the letter of a menu opens it. global-menu-icons.patch exports the icons of the menu items, such as
-    the icons of the folders in the folder menus, and global-menu-icon-color-scheme.patch draws them for the dark menus
-    of the top bar with the preference widget.gtk.global-menu.icon-color-scheme, which thunderbird/policies.json sets.
-    Gecko 140 has neither NativeMenu::GetIcon() nor the <img> children of menu items for their icons, so the port finds
-    an item's icon as the macOS menu bar of Gecko 140 does, see the patch. A check or radio item exports no icon from
-    its list-style-image, which Thunderbird's menus set to a check mark while the item is checked, as the top bar draws
-    its own mark from the exported toggle state. An item of a closed <menupopup> has no style until the popup is first
-    shown, so the icons of its items are read once the desktop opens it.
+    The global menu patches of patches/firefox/, backported to Gecko 153. global-menu-mnemonics.patch underlines the
+    access keys of the menus in the top bar, so that Alt with the letter of a menu opens it. global-menu-icons.patch
+    exports the icons of the menu items, such as the icons of the folders in the folder menus, and
+    global-menu-icon-color-scheme.patch draws them for the dark menus of the top bar with the preference
+    widget.gtk.global-menu.icon-color-scheme, which thunderbird/policies.json sets. Thunderbird's menus draw the check
+    mark of a checked item as its icon, while the top bar draws its own mark from the exported toggle state, so
+    global-menu-icons.patch exports only the icon of the image attribute for an item with the type checkbox or radio,
+    which Firefox does not need.
 
     The session test global-menu-thunderbird checks them: the top bar underlines the access keys and Alt+F opens File,
     the folders of Go > Folder > Local Folders have their icons, drawn light for the dark menus of the top bar, plain
@@ -59,25 +45,23 @@ global-menu-icon-color-scheme.patch
     a selected message, exports no placeholder item in a submenu it has not filled yet, such as Move To, and keeps the
     IDs of the items of File, Edit, View, Tools and Help while Go, View and their submenus open. Without the patches,
     the top bar underlines nothing, the folders have no icons, the Message menu shows none of its submenus, and every
-    exported item has a new ID after each change of the menus. Drop the ported patches as their Firefox counterparts are
-    dropped, once the PPA's Thunderbird has the Gecko version which has them.
+    exported item has a new ID after each change of the menus. Drop the backported patches as their Firefox
+    counterparts are dropped, once the PPA's Thunderbird has the Gecko version which has them.
 
 collapse-menubar-toolbar-with-global-menu.patch
     Keeps the menu bar toolbar collapsed while the desktop shows the menus of the menu bar, as Firefox does
-    (browser-init.js). Thunderbird showed the toolbar when Alt alone activated the menu bar, which Gecko 140 still
-    allowed, and when a menu which the desktop opens fired popupshowing on its popup, which revealed an empty toolbar
-    until the window closed, also with Gecko 153. The session test global-menu-thunderbird checks that two taps of Alt
-    and a menu which the top bar opens leave the toolbar collapsed in the main window and in a message window, and that
-    View > Toolbars does not list the menu bar.
+    (browser-init.js). Thunderbird showed the toolbar when a menu which the desktop opens fired popupshowing on its
+    popup, which revealed an empty toolbar until the window closed. The session test global-menu-thunderbird checks that
+    two taps of Alt and a menu which the top bar opens leave the toolbar collapsed in the main window and in a message
+    window, and that View > Toolbars does not list the menu bar.
 
 quit-action.patch
-    The quit-action.patch of patches/firefox/, ported to Gecko 140, where nsIAppStartup::Quit() has a result of its own
-    and RefPtr cannot hold a GDBusConnection: Thunderbird exports the action "quit" on the session bus, which every
-    toplevel window and dialog announces on Wayland, so that Quit in GNOME Shell's dash and app grid, in Ubuntu Dock and
-    in the menu of the application's name of the global menu quits Thunderbird as a whole, and not by closing its
-    windows one by one. The session test global-menu-thunderbird checks that GNOME Shell finds the action, which fails
-    without the patch, and that Quit in the menu of the application's name then ends Thunderbird with its main window and
-    a message window open. Drop the
+    The quit-action.patch of patches/firefox/, backported to Gecko 153, where nsIAppStartup::Quit() has a result of its
+    own: Thunderbird exports the action "quit" on the session bus, which every toplevel window and dialog announces on
+    Wayland, so that Quit in GNOME Shell's dash and app grid, in Ubuntu Dock and in the menu of the application's name
+    of the global menu quits Thunderbird as a whole, and not by closing its windows one by one. The session test
+    global-menu-thunderbird checks that GNOME Shell finds the action, which fails without the patch, and that Quit in
+    the menu of the application's name then ends Thunderbird with its main window and a message window open. Drop the
     patch together with its Firefox counterpart.
 
 build-id-from-changelog.patch (debian-series)
@@ -87,10 +71,9 @@ build-id-from-changelog.patch (debian-series)
 
 wasm-sandboxed-libraries.patch (debian-series)
     Builds graphite, ogg, hunspell, expat, woff2 and soundtouch as wasm sandboxed libraries, as Mozilla's own builds do,
-    where the packaging disables them: it drops --without-wasm-sandboxed-libraries and adds the wasm32 toolchain as
-    build dependencies. The toolchain of Ubuntu 24.04, where Thunderbird is built, needs none of the workarounds of
-    Firefox's patch of the same name for Ubuntu 26.04. tests/firefox/test_wasm.py checks that each of the libraries
-    works in Thunderbird too.
+    where the packaging disables them: it drops --without-wasm-sandboxed-libraries, adds the wasm32 toolchain as build
+    dependencies, and works around the bugs of Ubuntu 26.04's wasm32 toolchain as Firefox's patch of the same name does.
+    tests/firefox/test_wasm.py checks that each of the libraries works in Thunderbird too.
 
 desktop-name.patch (debian-series)
     Names the application Thunderbird in its desktop file, in every language, instead of Thunderbird Mail, which GNOME

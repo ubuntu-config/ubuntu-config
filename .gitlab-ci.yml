@@ -207,21 +207,6 @@ build_large:
           - hipblaslt
           - mesa
           - mutter
-
-# Thunderbird is built on noble, as the Mozilla Team PPA builds it and copies the build to resolute, where the
-# toolchain of Thunderbird ESR 140 is missing, see patches/thunderbird/README. Its packages run on resolute, like the
-# PPA's.
-build_noble:
-  extends: .build
-
-  image: registry.gitlab.com/tozd/docker/base:ubuntu-noble
-
-  tags:
-    - saas-linux-2xlarge-amd64
-
-  parallel:
-    matrix:
-      - PACKAGE:
           - thunderbird
 
 # Every test runs mutter from the build, extracted into /tmp/mutter-root, with the dependencies of Ubuntu's mutter
@@ -353,10 +338,6 @@ test_session:
               - gtk4
               - mesa
               - mutter
-    - job: build_noble
-      parallel:
-        matrix:
-          - PACKAGE:
               - thunderbird
 
   parallel:
@@ -609,7 +590,7 @@ test_thunderbird_wasm:
   extends: .test
 
   needs:
-    - job: build_noble
+    - job: build_large
       parallel:
         matrix:
           - PACKAGE: thunderbird

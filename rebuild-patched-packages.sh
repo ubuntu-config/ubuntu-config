@@ -65,9 +65,9 @@
 #                        one per line as "<key file> deb <URL> <suite> <components>", with the key file in the same
 #                        directory.
 #   build-release        the codename of the Ubuntu release to build in, like noble, instead of resolute. CI builds
-#                        the package in the job with an image of that release, build_noble, and its packages run on
-#                        resolute as the builds of a PPA copied from an older release do. extra-repositories then
-#                        names that release.
+#                        the package in a build job with an image of that release, which .gitlab-ci.yml then needs to
+#                        have, and its packages run on resolute as the builds of a PPA copied from an older release do.
+#                        extra-repositories then names that release.
 #
 # A patch that applies is not a patch that works, and the build itself shows whether it works. Two things catch a patch
 # that has gone stale, and neither needs any machinery here:

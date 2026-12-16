@@ -145,9 +145,8 @@ changed, are added to the repository, with their source packages and debug symbo
 the repository. A daily pipeline schedule runs the whole pipeline, which publishes the builds of what Ubuntu published
 since. The package files are kept in the
 generic package registry of the GitLab project, and the index is signed and published with GitLab Pages, which redirects
-requests for package files to the registry. Thunderbird is built on Ubuntu 24.04, as the Mozilla Team PPA builds it
-(`patches/thunderbird/build-release`). Processes which crash in a CI job leave their core files in the artifacts of the
-job, with a backtrace of each (`tests/backtrace-cores.sh`).
+requests for package files to the registry. Processes which crash in a CI job leave their core files in the artifacts of
+the job, with a backtrace of each (`tests/backtrace-cores.sh`).
 
 The repository is pinned above the Ubuntu archive (`lockdown-apt-sources.sh`, `sources.list.d/ubuntu-config.sources`),
 so the next ordinary `apt upgrade` installs the patched build. unattended-upgrades installs it only when it would

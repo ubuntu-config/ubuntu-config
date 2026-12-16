@@ -1,9 +1,8 @@
 Description: Export a quit action over D-Bus, which GNOME Shell activates for Quit of the application.
- The quit-action.patch of patches/firefox/, ported to Gecko 140, where nsIAppStartup::Quit() has a result of its own
- and RefPtr cannot hold a GDBusConnection. GNOME Shell quits an application, for Quit in its dash and app grid, and in
- Ubuntu Dock with patches/gnome-shell-ubuntu-extensions/, with shell_app_request_quit(), which activates the
- parameterless action "quit" of the application's action group, and without such an action closes the windows one by
- one.
+ The quit-action.patch of patches/firefox/, backported to Gecko 153, where nsIAppStartup::Quit() has a result of its
+ own. GNOME Shell quits an application, for Quit in its dash and app grid, and in Ubuntu Dock with
+ patches/gnome-shell-ubuntu-extensions/, with shell_app_request_quit(), which activates the parameterless action
+ "quit" of the application's action group, and without such an action closes the windows one by one.
  .
  Thunderbird now exports an action group with the action "quit" at /org/mozilla/Application on the session bus, once
  the first window asked for it and the session bus is connected, and every toplevel window and dialog announces it
@@ -14,77 +13,10 @@ Description: Export a quit action over D-Bus, which GNOME Shell activates for Qu
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=1827994
 Forwarded: no
-Last-Update: 2026-11-28
---- a/widget/gtk/moz.build
-+++ b/widget/gtk/moz.build
-@@ -201,6 +201,7 @@
-         "AsyncDBus.cpp",
-         "DBusMenu.cpp",
-         "DBusService.cpp",
-+        "QuitAction.cpp",
-     ]
-     CXXFLAGS += CONFIG["MOZ_DBUS_CFLAGS"]
- 
---- a/widget/gtk/nsWindow.cpp
-+++ b/widget/gtk/nsWindow.cpp
-@@ -106,6 +106,9 @@
- #include "SystemTimeConverter.h"
- #include "WidgetUtilsGtk.h"
- #include "NativeMenuGtk.h"
-+#ifdef MOZ_ENABLE_DBUS
-+#  include "QuitAction.h"
-+#endif
- 
- #ifdef ACCESSIBILITY
- #  include "mozilla/a11y/LocalAccessible.h"
-@@ -6462,6 +6465,13 @@
-     sGdkWaylandWindowSetApplicationId(gdkWindow, mGtkWindowAppClass.get());
-   }
- #endif /* MOZ_WAYLAND */
-+
-+#if defined(MOZ_WAYLAND) && defined(MOZ_ENABLE_DBUS)
-+  if (mWindowType == WindowType::TopLevel ||
-+      mWindowType == WindowType::Dialog) {
-+    AnnounceQuitAction(gdkWindow);
-+  }
-+#endif
- }
- 
- void nsWindow::SetWindowClass(const nsAString& xulWinType,
---- /dev/null
-+++ b/widget/gtk/QuitAction.h
-@@ -0,0 +1,28 @@
-+/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
-+/* vim: set ts=8 sts=2 et sw=2 tw=80: */
-+/* This Source Code Form is subject to the terms of the Mozilla Public
-+ * License, v. 2.0. If a copy of the MPL was not distributed with this
-+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-+
-+#ifndef widget_gtk_QuitAction_h
-+#define widget_gtk_QuitAction_h
-+
-+#include <gdk/gdk.h>
-+
-+namespace mozilla::widget {
-+
-+// Announces for the toplevel window aWindow the action group of the
-+// application on the session bus, with the action "quit", which quits the
-+// application as a whole. Desktops which quit an application through such an
-+// action, as GNOME Shell does for Quit of an application, otherwise close its
-+// windows one by one, which session restore treats as windows the user closed.
-+//
-+// The first call exports the group, once the session bus is connected, and
-+// the windows announce it then. A window announces it with the D-Bus
-+// properties of the gtk_shell1 Wayland protocol, so nothing is announced on
-+// other displays than Wayland.
-+void AnnounceQuitAction(GdkWindow* aWindow);
-+
-+}  // namespace mozilla::widget
-+
-+#endif  // widget_gtk_QuitAction_h
+Last-Update: 2026-12-16
 --- /dev/null
 +++ b/widget/gtk/QuitAction.cpp
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,162 @@
 +/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
 +/* vim: set ts=8 sts=2 et sw=2 tw=80: */
 +/* This Source Code Form is subject to the terms of the Mozilla Public
@@ -209,11 +141,10 @@ Last-Update: 2026-11-28
 +static void QuitActionBusReady(GObject* aSourceObject, GAsyncResult* aResult,
 +                               gpointer aUserData) {
 +  GUniquePtr<GError> error;
-+  GDBusConnection* connection =
-+      g_bus_get_finish(aResult, getter_Transfers(error));
++  RefPtr<GDBusConnection> connection =
++      dont_AddRef(g_bus_get_finish(aResult, getter_Transfers(error)));
 +  if (connection) {
 +    ExportQuitAction(connection);
-+    g_object_unref(connection);
 +  } else {
 +    NS_WARNING(nsPrintfCString("Failed to connect to the session bus: %s",
 +                               error ? error->message : "Unknown Error")
@@ -248,3 +179,70 @@ Last-Update: 2026-11-28
 +}
 +
 +}  // namespace mozilla::widget
+--- /dev/null
++++ b/widget/gtk/QuitAction.h
+@@ -0,0 +1,28 @@
++/* -*- Mode: C++; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 2 -*- */
++/* vim: set ts=8 sts=2 et sw=2 tw=80: */
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef widget_gtk_QuitAction_h
++#define widget_gtk_QuitAction_h
++
++#include <gdk/gdk.h>
++
++namespace mozilla::widget {
++
++// Announces for the toplevel window aWindow the action group of the
++// application on the session bus, with the action "quit", which quits the
++// application as a whole. Desktops which quit an application through such an
++// action, as GNOME Shell does for Quit of an application, otherwise close its
++// windows one by one, which session restore treats as windows the user closed.
++//
++// The first call exports the group, once the session bus is connected, and
++// the windows announce it then. A window announces it with the D-Bus
++// properties of the gtk_shell1 Wayland protocol, so nothing is announced on
++// other displays than Wayland.
++void AnnounceQuitAction(GdkWindow* aWindow);
++
++}  // namespace mozilla::widget
++
++#endif  // widget_gtk_QuitAction_h
+--- a/widget/gtk/moz.build
++++ b/widget/gtk/moz.build
+@@ -215,6 +215,7 @@ if CONFIG["MOZ_ENABLE_DBUS"]:
+         "AsyncDBus.cpp",
+         "DBusMenu.cpp",
+         "DBusService.cpp",
++        "QuitAction.cpp",
+     ]
+     CXXFLAGS += CONFIG["MOZ_DBUS_CFLAGS"]
+ 
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -107,6 +107,9 @@
+ #include "SystemTimeConverter.h"
+ #include "WidgetUtilsGtk.h"
+ #include "NativeMenuGtk.h"
++#ifdef MOZ_ENABLE_DBUS
++#  include "QuitAction.h"
++#endif
+ 
+ #ifdef ACCESSIBILITY
+ #  include "mozilla/a11y/LocalAccessible.h"
+@@ -4695,6 +4698,13 @@ void nsWindow::RefreshWindowClass(void) {
+     sGdkWaylandWindowSetApplicationId(gdkWindow, mGtkWindowAppClass.get());
+   }
+ #endif /* MOZ_WAYLAND */
++
++#if defined(MOZ_WAYLAND) && defined(MOZ_ENABLE_DBUS)
++  if (mWindowType == WindowType::TopLevel ||
++      mWindowType == WindowType::Dialog) {
++    AnnounceQuitAction(gdkWindow);
++  }
++#endif
+ }
+ 
+ void nsWindow::SetWindowClass(const nsAString& xulWinType,

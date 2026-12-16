@@ -1,25 +1,12 @@
 Description: Reuse dbus menuitems more aggressively.
- There are two issues here that prevent submenus from working great:
- .
-  * The first one is that the about-to-show signal in libdbusmenu
-    is supposed to be sync, but it's not [1].
-  * The other one is that some clients don't re-fetch submenus
-    when they're open.
- .
- So we don't have a great way to update our submenus other than
- trying to reuse the already existing items it seems...
- .
- [1]: https://github.com/JetBrains/libdbusmenu/blob/38d7a2ada4b2a08c535491d43a39825868f2b065/libdbusmenu-glib/server.c#L1835-L1839
- .
- Ported to Gecko 140.
 Author: Emilio Cobos Álvarez <emilio@crisal.io>
 Origin: backport, https://github.com/mozilla-firefox/firefox/commit/55653b00d6f9e74e3f3f56608292758e8a477d79
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2013119
 Applied-Upstream: 162
-Last-Update: 2026-11-28
+Last-Update: 2026-12-16
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -472,7 +472,9 @@
+@@ -474,7 +474,9 @@ class MenubarModelDBus final : public MenuModel {
    // Brings the children of aParent in line with the children of aElement.
    // The dbusmenu protocol identifies items by id, and a new DbusmenuMenuitem
    // gets a new id. We try to reuse existing items for elements that are still
@@ -30,44 +17,20 @@ Last-Update: 2026-11-28
    static void SyncChildren(DbusmenuMenuitem* aParent,
                             const dom::Element& aElement,
                             bool aPlaceholderIfEmpty);
-@@ -619,30 +621,6 @@
+@@ -618,20 +620,57 @@ static void UpdateEnabled(DbusmenuMenuitem* aItem, const nsIContent* aContent) {
                                        !disabled);
  }
  
 -// we rebuild the dbus model when elements are removed from the DOM,
 -// so this isn't going to trigger for asynchronous
--static MOZ_CAN_RUN_SCRIPT void DBusActivationCallback(
--    DbusmenuMenuitem* aMenuitem, guint aTimestamp, gpointer aUserData) {
--  RefPtr element = static_cast<dom::Element*>(aUserData);
--  ActivateItem(*element);
--}
--
--static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
--                                                 const gchar* name,
--                                                 GVariant* variant,
--                                                 guint timestamp,
--                                                 gpointer aUserData) {
--  RefPtr element = static_cast<dom::Element*>(aUserData);
--  if (strcmp(name, "opened") == 0) {
--    FireEvent(element, eXULPopupShowing);
--    FireEvent(element, eXULPopupShown);
--  } else if (strcmp(name, "closed") == 0) {
--    FireEvent(element, eXULPopupHiding);
--    FireEvent(element, eXULPopupHidden);
--  }
--  return false;
--}
--
- enum class DBusItemKind : uint8_t {
-   MenuItem = 1,
-   Separator,
-@@ -651,36 +629,104 @@
-   Placeholder,
- };
- 
--// Returns the child of aParent at aPosition for aElement, reusing (and moving
--// if needed) a matching child from aChildren[aPosition..], or creating a new
--// one.
++enum class DBusItemKind : uint8_t {
++  MenuItem = 1,
++  Separator,
++  Submenu,
++  // An empty child, so that an empty submenu is still exposed as a submenu.
++  Placeholder,
++};
++
 +// Helpers to manage DbusmenuMenuitem properties.
 +namespace Props {
 +#  define PROP(type_, ident_, name_, cast_)                                    \
@@ -94,40 +57,52 @@ Last-Update: 2026-11-28
 +
 +}  // namespace Props
 +
-+static MOZ_CAN_RUN_SCRIPT void DBusActivationCallback(
+ static MOZ_CAN_RUN_SCRIPT void DBusActivationCallback(
+-    DbusmenuMenuitem* aMenuitem, guint aTimestamp, gpointer aUserData) {
+-  RefPtr element = static_cast<dom::Element*>(aUserData);
 +    DbusmenuMenuitem* aMenuitem, guint aTimestamp, gpointer) {
 +  RefPtr element = Props::Element(aMenuitem);
 +  if (NS_WARN_IF(!element)) {
 +    return;
 +  }
-+  ActivateItem(*element);
-+}
-+
-+static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
-+                                                 const gchar* name,
-+                                                 GVariant* variant,
+   ActivateItem(*element);
+ }
+ 
+ static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
+                                                  const gchar* name,
+                                                  GVariant* variant,
+-                                                 guint timestamp,
+-                                                 gpointer aUserData) {
+-  RefPtr element = static_cast<dom::Element*>(aUserData);
 +                                                 guint timestamp, gpointer) {
 +  RefPtr element = Props::Element(aMenuItem);
 +  if (NS_WARN_IF(!element)) {
 +    return false;
 +  }
-+  if (strcmp(name, "opened") == 0) {
-+    FireEvent(element, eXULPopupShowing);
-+    FireEvent(element, eXULPopupShown);
-+  } else if (strcmp(name, "closed") == 0) {
-+    FireEvent(element, eXULPopupHiding);
-+    FireEvent(element, eXULPopupHidden);
-+  }
-+  return false;
-+}
-+
+   if (strcmp(name, "opened") == 0) {
+     FireEvent(element, eXULPopupShowing);
+     FireEvent(element, eXULPopupShown);
+@@ -642,44 +681,51 @@ static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
+   return false;
+ }
+ 
+-enum class DBusItemKind : uint8_t {
+-  MenuItem = 1,
+-  Separator,
+-  Submenu,
+-  // An empty child, so that an empty submenu is still exposed as a submenu.
+-  Placeholder,
+-};
+-
+-// Returns the child of aParent at aPosition for aElement, reusing (and moving
+-// if needed) a matching child from aChildren[aPosition..], or creating a new
+-// one.
 +// Returns the child of aParent at aPosition for aElement, reusing a matching
 +// child from aChildren[aPosition..], or creating a new one.
  static DbusmenuMenuitem* GetOrCreateChild(
      DbusmenuMenuitem* aParent, nsTArray<RefPtr<DbusmenuMenuitem>>& aChildren,
      size_t aPosition, DBusItemKind aKind, const dom::Element* aElement) {
 -  static const char kDBusItemElementKey[] = "moz-menu-item-element";
--
 +  auto ReuseItem = [&](size_t aIndex) -> DbusmenuMenuitem* {
 +    DbusmenuMenuitem* item = aChildren[aIndex];
 +    dbusmenu_menuitem_property_remove(item, DBUSMENU_MENUITEM_PROP_VISIBLE);
@@ -139,7 +114,7 @@ Last-Update: 2026-11-28
 +    }
 +    return item;
 +  };
-+
+ 
 +  // First try to reuse the item for our actual DOM element. If that's not
 +  // around, then try to reuse a hidden or disconnected item.
 +  Maybe<size_t> reusablePosition;
@@ -158,11 +133,10 @@ Last-Update: 2026-11-28
 -      RefPtr<DbusmenuMenuitem> moved = std::move(aChildren[i]);
 -      aChildren.RemoveElementAt(i);
 -      aChildren.InsertElementAt(aPosition, std::move(moved));
--    }
--    return item;
 +    if (!reusablePosition && (!oldElement || !oldElement->IsInComposedDoc())) {
 +      reusablePosition.emplace(i);
-+    }
+     }
+-    return item;
 +  }
 +  if (reusablePosition) {
 +    Props::SetElement(aChildren[*reusablePosition], aElement);
@@ -183,7 +157,7 @@ Last-Update: 2026-11-28
        break;
      case DBusItemKind::Separator:
        dbusmenu_menuitem_property_set(item, DBUSMENU_MENUITEM_PROP_TYPE,
-@@ -688,8 +734,7 @@
+@@ -687,8 +733,7 @@ static DbusmenuMenuitem* GetOrCreateChild(
        break;
      case DBusItemKind::Submenu:
        g_signal_connect(G_OBJECT(item.get()), DBUSMENU_MENUITEM_SIGNAL_EVENT,
@@ -193,7 +167,7 @@ Last-Update: 2026-11-28
        break;
      case DBusItemKind::Placeholder:
        break;
-@@ -751,9 +796,12 @@
+@@ -750,9 +795,12 @@ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
      GetOrCreate(DBusItemKind::Placeholder, nullptr);
    }
  

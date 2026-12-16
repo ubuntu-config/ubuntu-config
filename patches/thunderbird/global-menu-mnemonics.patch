@@ -1,55 +1,48 @@
-Description: Mark the access keys of the menus which Firefox exports over D-Bus as their mnemonics.
- With the global menu bar (widget.gtk.global-menu.enabled), Firefox exports the menus of its menu bar with the
- dbusmenu protocol, whose labels mark the mnemonic with an underscore before its letter, as GTK labels do. Firefox
- exported the plain labels, so the desktop could neither underline the access keys nor open a menu with Alt and its
- letter, and an underscore in a label, as in a page title in the History menu, marked a mnemonic the item does not
+Description: Mark the access keys of the menus which Thunderbird exports over D-Bus as their mnemonics.
+ With the global menu bar (widget.gtk.global-menu.enabled), Thunderbird exports the menus of its menu bar with
+ the dbusmenu protocol, whose labels mark the mnemonic with an underscore before its letter, as GTK labels do.
+ Thunderbird exported the plain labels, so the desktop could neither underline the access keys nor open a menu with
+ Alt and its letter, and an underscore in a label, as in the name of a folder, marked a mnemonic the item does not
  have and was not shown. The labels now mark the access key where the menus in the window underline it
  (MozTextLabel.formatAccessKey in toolkit/content/widgets/text.js): at its first occurrence in the label, or else
  appended in parentheses, as some locales always do. Underscores in the labels are doubled. The menus are exported
  again also when an access key changes, as Fluent sets it after the label.
  .
- Ported to Gecko 140, whose LocaleService cannot tell yet whether the locale appends the access keys and
- separates them with a space, so the patch reads the localized preferences for that, as the menus in the window
- do in Gecko 140.
+ This is global-menu-mnemonics.patch of patches/firefox/, backported to Gecko 153.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2098058
 Forwarded: https://phabricator.services.mozilla.com/D346463
 Applied-Upstream: 163, https://github.com/mozilla-firefox/firefox/commit/789eb77d3284d9dc01d177abbf19116b1082a182
-Last-Update: 2026-11-28
+Last-Update: 2026-12-16
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -14,6 +14,8 @@
+@@ -9,12 +9,14 @@
+ #include "mozilla/dom/Document.h"
+ #include "mozilla/dom/DocumentInlines.h"
+ #include "mozilla/dom/XULCommandEvent.h"
++#include "mozilla/intl/LocaleService.h"
+ #include "mozilla/WidgetUtilsGtk.h"
  #include "mozilla/EventDispatcher.h"
  #include "nsPresContext.h"
  #include "nsIWidget.h"
-+#include "mozilla/Preferences.h"
-+#include "nsUnicharUtils.h"
  #include "nsWindow.h"
  #include "nsStubMutationObserver.h"
++#include "nsUnicharUtils.h"
  #include "mozilla/dom/Element.h"
-@@ -261,6 +263,7 @@
-                                  const nsAttrValue* aOldValue) {
+ #include "mozilla/StaticPrefs_widget.h"
+ #include "DBusMenu.h"
+@@ -258,6 +260,7 @@ void MenuModel::AttributeChanged(dom::Element* aElement, int32_t,
+                                  const nsAttrValue*) {
    if (NodeIsRelevant(*aElement) &&
        (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
 +       aAttribute == nsGkAtoms::accesskey ||
         aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
      DirtyModel();
    }
-@@ -740,6 +743,97 @@
+@@ -739,6 +742,87 @@ static DbusmenuMenuitem* GetOrCreateChild(
    return aChildren.InsertElementAt(aPosition, std::move(item))->get();
  }
  
-+// Returns the value of a localized boolean preference of the menus, which the
-+// menus in the window read for the access keys of their labels as well
-+// (MozTextLabel in toolkit/content/widgets/text.js), and true when it has none.
-+static bool MenuAccessKeyPref(const char* aPref) {
-+  nsAutoString value;
-+  if (NS_FAILED(Preferences::GetLocalizedString(aPref, value))) {
-+    return true;
-+  }
-+  return value.EqualsLiteral("true");
-+}
-+
 +// Appends aText to aResult, doubling its underscores, which the dbusmenu
 +// protocol uses to mark the mnemonic of a label.
 +static void AppendEscapedForDBus(const nsAString& aText, nsAString& aResult) {
@@ -87,8 +80,9 @@ Last-Update: 2026-11-28
 +  nsAutoString upperAccessKey(accessKey);
 +  ToUpperCase(upperAccessKey);
 +
++  auto* localeService = intl::LocaleService::GetInstance();
 +  int32_t index = kNotFound;
-+  if (!MenuAccessKeyPref("intl.menuitems.alwaysappendaccesskeys")) {
++  if (!localeService->AlwaysAppendAccesskeys()) {
 +    index = label.Find(accessKey);
 +    if (index == kNotFound) {
 +      nsAutoString upperLabel(label);
@@ -117,7 +111,7 @@ Last-Update: 2026-11-28
 +    label.Truncate(label.Length() - 1);
 +  }
 +  AppendEscapedForDBus(label, result);
-+  if (MenuAccessKeyPref("intl.menuitems.insertseparatorbeforeaccesskeys") &&
++  if (localeService->InsertSeparatorBeforeAccesskeys() &&
 +      !StringEndsWith(label, u" "_ns)) {
 +    result.Append(u' ');
 +  }
@@ -133,7 +127,7 @@ Last-Update: 2026-11-28
  void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
                                      const dom::Element& aElement) {
    AutoTArray<RefPtr<DbusmenuMenuitem>, 32> children;
-@@ -762,13 +856,10 @@
+@@ -760,13 +844,10 @@ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
      if (child->IsXULElement(nsGkAtoms::menuitem)) {
        const dom::Element* element = child->AsElement();
        DbusmenuMenuitem* item = GetOrCreate(DBusItemKind::MenuItem, element);
@@ -150,7 +144,7 @@ Last-Update: 2026-11-28
        UpdateAccel(item, element);
        UpdateRadioOrCheck(item, element);
        UpdateEnabled(item, element);
-@@ -782,10 +873,10 @@
+@@ -780,10 +861,10 @@ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
      if (child->IsXULElement(nsGkAtoms::menu)) {
        if (const auto* popup = GetMenuPopupChild(*child->AsElement())) {
          DbusmenuMenuitem* submenu = GetOrCreate(DBusItemKind::Submenu, popup);
