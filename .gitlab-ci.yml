@@ -112,21 +112,12 @@ default:
     - apt-get install -y -q --no-install-recommends ca-certificates dpkg-dev fakeroot git patch python3
     # The sources of Firefox and Thunderbird come from the Mozilla Team PPA, see patches/firefox/source-from. The PPA
     # publishes only Firefox, Firefox ESR and Thunderbird, which no other package builds with, so it is added for every
-    # build, for the release of the image.
-    - codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
-    - sed "s/resolute/$codename/g" sources.list.d/mozillateam-ubuntu-ppa-resolute.sources > /etc/apt/sources.list.d/mozillateam-ppa.sources
+    # build.
+    - cp sources.list.d/mozillateam-ubuntu-ppa-resolute.sources /etc/apt/sources.list.d/
     - apt-get update -q
     - useradd --create-home builder
 
   script:
-    # A package with a build-release file is built in that release, see rebuild-patched-packages.sh, so it has to be in
-    # the matrix of the job of that release.
-    - |
-      release=$(grep -vE '^[[:space:]]*(#|$)' "patches/$PACKAGE/build-release" 2>/dev/null | head -1 || true)
-      if [ "${release:-resolute}" != "$(. /etc/os-release && echo "$VERSION_CODENAME")" ]; then
-        echo "$PACKAGE is built in ${release:-resolute}, which is not the release of the image of this job"
-        exit 1
-      fi
     - python3 -I ci/apt-repository.py state published-state.json
     - ./rebuild-patched-packages.sh --prepare=build --state=published-state.json "$PACKAGE"
     # Build dependencies the Ubuntu archive does not have come from the repositories extra-repositories names, each line
