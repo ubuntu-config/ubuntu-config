@@ -1,0 +1,84 @@
+Description: Update the items of a menu from their command elements when the desktop opens the menu.
+ With the global menu bar (widget.gtk.global-menu.enabled), Firefox exports the menus of its menu bar with the dbusmenu
+ protocol, and fires popupshowing and popupshown on the popup of a menu when the desktop sends the opened event for it.
+ A menu item with a command attribute has the label, the access key and the disabled state of its command element only
+ after nsXULPopupManager::UpdateMenuItems() copied them. The popup manager calls it when it opens a menu in the window,
+ and the macOS menu bar when it opens a menu (nsMenuX::DidFirePopupShowing()), but the exported menus did not call it.
+ Such items kept the attributes which their elements were created with: after typing into the address bar, the top bar
+ showed Redo of the Edit menu enabled although its command was disabled, and an item without a label of its own showed
+ no label. 60 of the 101 items of Firefox's menu bar have a command attribute. The D-Bus menu model now calls
+ UpdateMenuItems() for the popup after popupshowing, unless a handler canceled popupshowing, and exports the attributes
+ which it changes.
+ .
+ Firefox also updates its edit commands, such as Cut, Copy, Paste and Delete, only while updateEditUIVisibility() in
+ browser.js finds the Edit menu open in the window, from the state of menu_EditPopup, and enables them otherwise, so
+ that their keyboard shortcuts work. A menu which the desktop opens leaves the popup closed, so the top bar showed these
+ items always enabled. With a native menu bar (Services.appinfo.nativeMenubar), updateEditUIVisibility() now returns at
+ once, which it does on macOS too, so gEditUIVisible stays true and the edit commands follow the focus and the
+ selection.
+Author: Mitar
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2106804
+Forwarded: https://phabricator.services.mozilla.com/D353600
+Last-Update: 2026-12-17
+--- a/browser/base/content/browser.js
++++ b/browser/base/content/browser.js
+@@ -1792,11 +1792,14 @@
+  *
+  * This doesn't work on Mac, since Mac menus flash when users press their
+  * keyboard shortcuts, so edit UI is essentially always visible on the Mac,
+- * and we need to always update the edit commands.  Thus on Mac this function
+- * is a no op.
++ * and we need to always update the edit commands.  It does not work with a
++ * native menu bar on Linux either (widget.gtk.global-menu.enabled): the
++ * desktop shows its Edit menu without opening menu_EditPopup, whose state
++ * then does not tell whether the Edit menu is visible.  Thus with a native
++ * menu bar this function is a no op.
+  */
+ function updateEditUIVisibility() {
+-  if (AppConstants.platform == "macosx") {
++  if (AppConstants.platform == "macosx" || Services.appinfo.nativeMenubar) {
+     return;
+   }
+ 
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -41,6 +41,7 @@
+ #include "nsThreadUtils.h"
+ #include "nsUnicharUtils.h"
+ #include "nsWindow.h"
++#include "nsXULPopupManager.h"
+ 
+ #ifdef MOZ_WAYLAND
+ #  include "nsWaylandDisplay.h"
+@@ -120,11 +121,12 @@
+   ActivateItem(*element);
+ }
+ 
+-static MOZ_CAN_RUN_SCRIPT void FireEvent(dom::Element* aTarget,
+-                                         EventMessage aPopupMessage) {
++static MOZ_CAN_RUN_SCRIPT nsEventStatus FireEvent(dom::Element* aTarget,
++                                                  EventMessage aPopupMessage) {
+   nsEventStatus status = nsEventStatus_eIgnore;
+   WidgetMouseEvent event(true, aPopupMessage, nullptr, WidgetMouseEvent::eReal);
+   EventDispatcher::Dispatch(aTarget, nullptr, &event, nullptr, &status);
++  return status;
+ }
+ 
+ static MOZ_CAN_RUN_SCRIPT void ChangeStateSignal(GSimpleAction* aAction,
+@@ -815,7 +817,15 @@
+     return false;
+   }
+   if (strcmp(name, "opened") == 0) {
+-    FireEvent(element, eXULPopupShowing);
++    // Unless popupshowing was canceled, give the items which have a <command>
++    // its label, access key and disabled state with UpdateMenuItems(), which
++    // the popup manager and the macOS menu bar call when they open a menu too.
++    if (FireEvent(element, eXULPopupShowing) !=
++        nsEventStatus_eConsumeNoDefault) {
++      if (nsXULPopupManager* pm = nsXULPopupManager::GetInstance()) {
++        pm->UpdateMenuItems(element);
++      }
++    }
+     FireEvent(element, eXULPopupShown);
+   } else if (strcmp(name, "closed") == 0) {
+     FireEvent(element, eXULPopupHiding);

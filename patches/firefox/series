@@ -7,3 +7,4 @@ global-menu-mnemonics.patch
 global-menu-icons.patch
 global-menu-icon-color-scheme.patch
 quit-action.patch
+global-menu-command-items.patch

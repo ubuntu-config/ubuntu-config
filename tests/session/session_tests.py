@@ -3787,6 +3787,8 @@ def ink_lightness(png):
 # visits before.
 ICON_PAGE = "page_with_icon"
 EARLIER_PAGE = "page_visited_earlier"
+# The items of Firefox's Edit menu which are disabled in a new window, whose empty address bar has the focus.
+EDIT_DISABLED = ["Undo", "Redo", "Cut", "Copy", "Delete"]
 
 
 @test
@@ -3813,7 +3815,13 @@ def global_menu_firefox(session, checks, out_dir):
     Bookmarks. It exports a submenu which it has not filled yet, such as a bookmark folder before it first opens,
     without items, and no item without a label other than separators. Firefox updates the exported items in place when
     its menus change, so the items of File, Edit, View, Tools and Help keep their IDs while History and Bookmarks list
-    their entries and their submenus open, and a menu which the top bar shows keeps its items."""
+    their entries and their submenus open, and a menu which the top bar shows keeps its items.
+
+    With global-menu-command-items.patch, the items of a menu have the label, the access key and the disabled state of
+    their command elements when the top bar opens the menu, and Firefox keeps its edit commands up to date with the
+    menu bar exported, as the top bar opens the Edit menu without its popup: in a new window, Edit shows Undo, Redo,
+    Cut, Copy and Delete disabled, after typing into the address bar and selecting the text Undo, Cut and Copy enabled
+    and Redo disabled, and once Undo in the top bar ran, Redo enabled."""
     pages = pathlib.Path.home() / "pages"
     pages.mkdir(parents=True, exist_ok=True)
     write_png(pages / "icon.png")
@@ -3952,6 +3960,48 @@ def global_menu_firefox(session, checks, out_dir):
     def nothing_selected_in_new_window():
         return history.get("new_window") == {"open": "History", "focus": ["None"]}
 
+    def edit_items(state):
+        return {item_label(item): item.endswith(" (disabled)") for item in state["items"] or [] if isinstance(item, str)}
+
+    def open_edit(key, predicate):
+        click_path(session, ["Edit"])
+        history[key] = edit_items(wait_menu(session, lambda s: s["open"] == "Edit" and predicate(edit_items(s)), 5))
+
+    def read_edit(window):
+        # The new window has nothing to undo or redo, and nothing selected in its empty address bar.
+        open_edit("edit_start", lambda items: edit_start(items))
+        close_menus(session)
+
+    def edit_start(items=None):
+        items = history.get("edit_start", {}) if items is None else items
+        return all(items.get(label) is True for label in EDIT_DISABLED)
+
+    def edit_typed(items):
+        return items.get("Undo") is False and items.get("Redo") is True and items.get("Cut") is False and \
+            items.get("Copy") is False
+
+    def undo_from_top_bar(window):
+        # Text typed into the address bar and selected enables Undo, Cut and Copy and leaves Redo disabled, and once
+        # Undo ran, Redo is enabled.
+        session.press("l", "Control_L")
+        time.sleep(0.5)
+        session.type_text("abc")
+        time.sleep(0.5)
+        session.press("a", "Control_L")
+        time.sleep(0.5)
+        open_edit("edit_typed", edit_typed)
+        if history["edit_typed"].get("Undo") is False:
+            session.call("clickGlobalMenuItem", "Undo")
+            time.sleep(1)
+        close_menus(session)
+        open_edit("edit_undone", lambda items: items.get("Redo") is False)
+        close_menus(session)
+        session.press("Escape")
+        time.sleep(0.5)
+
+    def undone():
+        return edit_typed(history.get("edit_typed", {})) and history.get("edit_undone", {}).get("Redo") is False
+
     try:
         return electron_or_browser(session, checks, "Firefox", "firefox about:blank", "Firefox", None, "f",
                                    [(lambda window: None, "the top bar names the application Firefox, without a description",
@@ -3964,6 +4014,12 @@ def global_menu_firefox(session, checks, out_dir):
                                      "separators", lambda window: submenus_without_placeholders(exported.get("start"), folders)),
                                     (open_other_bookmarks, "Bookmarks, Other Bookmarks, an empty folder, shows the disabled "
                                      "item (Empty)", lambda window: history.get("other_bookmarks") == ["(Empty) (disabled)"]),
+                                    (read_edit, f"in a new window, Edit shows {', '.join(EDIT_DISABLED)} disabled, as "
+                                     "nothing is selected in the empty address bar (global-menu-command-items.patch)",
+                                     lambda window: edit_start()),
+                                    (undo_from_top_bar, "after typing into the address bar and selecting the text, Edit "
+                                     "shows Undo, Cut and Copy enabled and Redo disabled, and once Undo in the top bar ran, "
+                                     "Redo enabled", lambda window: undone()),
                                     (visit, f"loads the page {ICON_PAGE}", lambda window: find(session.windows(), titled(ICON_PAGE))),
                                     (open_history, f"the History menu lists {ICON_PAGE} with its underscores and its icon",
                                      lambda window: bool(history.get("entry") and history["entry"]["icon"])),
@@ -4007,6 +4063,9 @@ def global_menu_firefox(session, checks, out_dir):
                          f"{[snapshot_properties(start).get(p) for p in folders]}", False)
         if "other_bookmarks" in history and history["other_bookmarks"] != ["(Empty) (disabled)"]:
             checks.check(f"Other Bookmarks showed the items {history['other_bookmarks']}", False)
+        for key in ("edit_start", "edit_typed", "edit_undone"):
+            if key in history and not (edit_start() and undone()):
+                checks.check(f"Edit showed the items, True for disabled, {history[key]} at {key}", False)
         if "end" in exported and not kept_ids(start, exported["end"], static):
             checks.check(f"the items which both menus had and the items with a new ID were "
                          f"{changed_ids(start, exported['end'], static)}", False)
@@ -4079,6 +4138,35 @@ return {collapsed: toolbar.collapsed, visible: toolbar.checkVisibility({visibili
 """
 
 
+# The label of the item which global_menu_thunderbird adds to the Tools menu with THUNDERBIRD_COMMAND_ITEM.
+COMMAND_ITEM_LABEL = "Session Test Command"
+
+# Adds a disabled command element with a label to the main window, and to the Tools menu an item without a label of its
+# own, which takes the label from the command, as the items which Nostalgy++ adds. The command counts its runs.
+THUNDERBIRD_COMMAND_ITEM = """
+const command = document.createXULElement("command");
+command.id = "sessionTestCommand";
+command.setAttribute("label", "%s");
+command.setAttribute("disabled", "true");
+command.addEventListener("command", () => {
+  window.sessionTestCommandRuns = (window.sessionTestCommandRuns ?? 0) + 1;
+});
+document.documentElement.appendChild(command);
+const item = document.createXULElement("menuitem");
+item.id = "sessionTestCommandItem";
+item.setAttribute("command", "sessionTestCommand");
+document.getElementById("taskPopup").appendChild(item);
+""" % COMMAND_ITEM_LABEL
+
+
+# Adds an empty text field to the main window, at the end of its status bar, for the Cut and Copy items of the Edit menu.
+THUNDERBIRD_TEXT_FIELD = """
+const field = document.createElementNS("http://www.w3.org/1999/xhtml", "input");
+field.id = "sessionTestField";
+(document.getElementById("status-bar") ?? document.getElementById("messengerBody")).appendChild(field);
+"""
+
+
 # The preferences of the Thunderbird profile of global_menu_thunderbird: Local Folders, the account which holds the
 # folders on the computer, so that the Folder menu lists folders, and no window which offers to set up an account.
 THUNDERBIRD_PREFS = """
@@ -4115,7 +4203,13 @@ def global_menu_thunderbird(session, checks, out_dir):
     shows its submenus. It exports a submenu which it has not filled yet, such as Move To and Copy To of the Message
     menu, without a placeholder item (global-menu-no-placeholder-items.patch), and updates the exported items in place
     when its menus change (global-menu-incremental-model.patch and global-menu-reuse-items.patch), so the items of File,
-    Edit, View, Tools and Help keep their IDs while Go, View and their submenus open."""
+    Edit, View, Tools and Help keep their IDs while Go, View and their submenus open.
+
+    An item of the Tools menu without a label of its own, whose command element has a label and is disabled, as
+    add-ons like Nostalgy++ add them, shows that label and is disabled when Tools first opens, and is enabled when Tools
+    opens again after its command was enabled, where a click runs the command (global-menu-command-items.patch). The
+    Edit menu shows Cut and Copy disabled while an empty text field has the focus, and enabled once its text is
+    selected, so Thunderbird updates its edit commands also for the Edit menu which the top bar opens."""
     profile = pathlib.Path.home() / "thunderbird-profile"
     profile.mkdir(parents=True, exist_ok=True)
     (profile / "user.js").write_text(THUNDERBIRD_PREFS)
@@ -4154,6 +4248,55 @@ def global_menu_thunderbird(session, checks, out_dir):
 
     def hidden(found):
         return bool(found) and found["collapsed"] and not found["visible"] and found["activated"] == 0
+
+    def main_window(script):
+        if "client" not in marionette:
+            marionette["client"] = Marionette()
+        marionette["client"].use_window("chrome://messenger/content/messenger.xhtml")
+        return marionette["client"].run(script)
+
+    def tools_item(found):
+        return next((item for item in found["items"] or [] if isinstance(item, str) and
+                     item_label(item) == COMMAND_ITEM_LABEL), None)
+
+    def command_item(window):
+        # An item of the Tools menu without a label of its own, whose command element has the label and is disabled, as
+        # add-ons like Nostalgy++ add them. The window's menus give the item the label and the disabled state of its
+        # command when they open, see nsXULPopupManager::UpdateMenuItems().
+        main_window(THUNDERBIRD_COMMAND_ITEM)
+        click_path(session, ["Tools"])
+        state["command_item"] = tools_item(wait_menu(session, tools_item, 5))
+        close_menus(session)
+
+    def edit_items(found):
+        return {item_label(item): item.endswith(" (disabled)") for item in found["items"] or [] if isinstance(item, str)}
+
+    def cut_copy(window):
+        # A text field in the main window, which has the focus: Cut and Copy are disabled while it is empty, and enabled
+        # once its text is selected. Thunderbird updates its edit commands when the Edit menu opens, see
+        # InitEditMessagesMenu().
+        main_window(THUNDERBIRD_TEXT_FIELD)
+        for key, script, enabled in (("empty", "", False), ("selected", "field.value = 'abc'; field.select();", True)):
+            main_window(f"const field = document.getElementById('sessionTestField'); field.focus(); {script}")
+            click_path(session, ["Edit"])
+            state[f"edit_{key}"] = edit_items(wait_menu(session, lambda s, enabled=enabled: s["open"] == "Edit" and all(
+                edit_items(s).get(label) is (not enabled) for label in ("Cut", "Copy")), 5))
+            close_menus(session)
+
+    def cut_copy_follow():
+        return all(state.get("edit_empty", {}).get(label) is True and state.get("edit_selected", {}).get(label) is False
+                   for label in ("Cut", "Copy"))
+
+    def enabled_command_item(window):
+        # Once its command is enabled, the item is enabled the next time Tools opens, and a click runs the command.
+        main_window('document.getElementById("sessionTestCommand").removeAttribute("disabled");')
+        click_path(session, ["Tools"])
+        state["enabled_command_item"] = tools_item(
+            wait_menu(session, lambda s: tools_item(s) == COMMAND_ITEM_LABEL, 5))
+        if state["enabled_command_item"] == COMMAND_ITEM_LABEL:
+            session.call("clickGlobalMenuItem", COMMAND_ITEM_LABEL)
+        close_menus(session)
+        state["command_runs"] = wait_for(lambda: main_window("return window.sessionTestCommandRuns ?? 0;"), 5) or 0
 
     def tap_alt_twice(window):
         menubar()
@@ -4262,6 +4405,14 @@ def global_menu_thunderbird(session, checks, out_dir):
               "without an icon", lambda window: bool(state.get("checked")) and state.get("checked_icons") == []),
              (toolbars, "View > Toolbars does not list the menu bar",
               lambda window: bool(state.get("toolbars")) and "Menu Bar" not in state["toolbars"]),
+             (command_item, "an item of the Tools menu which has only a command element with a label shows that label, "
+              "disabled as its command is, when Tools first opens (global-menu-command-items.patch)",
+              lambda window: state.get("command_item") == f"{COMMAND_ITEM_LABEL} (disabled)"),
+             (enabled_command_item, "once its command is enabled, the item is enabled when Tools opens again, and a "
+              "click runs its command", lambda window: state.get("enabled_command_item") == COMMAND_ITEM_LABEL and
+              state.get("command_runs") == 1),
+             (cut_copy, "with an empty text field focused, Edit shows Cut and Copy disabled, and once the text of the "
+              "field is selected, enabled", lambda window: cut_copy_follow()),
              (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs while Go, View and "
               "their submenus open", lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
              (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
@@ -4284,6 +4435,15 @@ def global_menu_thunderbird(session, checks, out_dir):
                          "had an icon", False)
         if "toolbars" in state and "Menu Bar" in state["toolbars"]:
             checks.check(f"View > Toolbars listed {state['toolbars']}", False)
+        for key in ("edit_empty", "edit_selected"):
+            if key in state and not cut_copy_follow():
+                checks.check(f"Edit showed the items, True for disabled, {state[key]} with the text field {key}", False)
+        if "command_item" in state and state["command_item"] != f"{COMMAND_ITEM_LABEL} (disabled)":
+            checks.check(f"Tools showed the item of the command as {state['command_item']}", False)
+        if "enabled_command_item" in state and not (state["enabled_command_item"] == COMMAND_ITEM_LABEL and
+                                                     state.get("command_runs") == 1):
+            checks.check(f"Tools showed the item of the enabled command as {state['enabled_command_item']}, and the "
+                         f"command ran {state.get('command_runs')} times", False)
         start = exported.get("start")
         if start and not disabled_submenus(start, disabled):
             checks.check(f"Thunderbird exported the submenus {[snapshot_properties(start).get(p) for p in disabled]}", False)

@@ -157,6 +157,25 @@ global-menu-icon-color-scheme.patch
     global-menu-mnemonics.patch once the PPA's Firefox is 163 or newer, and global-menu-icons.patch once it is 164 or
     newer.
 
+global-menu-command-items.patch
+    Updates the items of a menu from their command elements when the top bar opens the menu. A menu item with a
+    command attribute has the label, the access key and the disabled state of its command element only after
+    nsXULPopupManager::UpdateMenuItems() copied them, which the menus in the window and the macOS menu bar call when
+    they open a menu, and the exported menus did not. Such items kept the attributes which their elements were created
+    with, so the top bar showed Redo of the Edit menu enabled after typing into the address bar, although its command
+    was disabled, and an item without a label of its own, such as the item which Nostalgy++ adds to Thunderbird's Tools
+    menu, without a label. 60 of the 101 items of Firefox's menu bar have a command attribute.
+
+    Firefox also updates its edit commands, such as Cut, Copy, Paste and Delete, only while the Edit menu is open in
+    the window (updateEditUIVisibility() in browser.js reads the state of its popup), and enables them otherwise, so
+    that their keyboard shortcuts work, and the top bar opens the Edit menu without its popup. With the menu bar
+    exported, the patch keeps the edit commands up to date, which Firefox does on macOS too.
+
+    The session test global-menu-firefox checks that Edit shows Undo, Redo, Cut, Copy and Delete disabled in a new
+    window, Undo, Cut and Copy enabled and Redo disabled after typing into the address bar and selecting the text,
+    and Redo enabled once Undo in the top bar ran. global-menu-thunderbird checks the same for Thunderbird, which
+    updates its edit commands when its Edit menu opens. Proposed for Mozilla bug 2106804 as D353600.
+
 quit-action.patch
     Exports the action "quit" on the session bus, in an action group which every toplevel window and dialog announces
     through the gtk_shell1 Wayland protocol. GNOME Shell quits an application with shell_app_request_quit(), for Quit in

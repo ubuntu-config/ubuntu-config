@@ -1,0 +1,59 @@
+Description: Update the items of a menu from their command elements when the desktop opens the menu.
+ With the global menu bar (widget.gtk.global-menu.enabled), Thunderbird exports the menus of its menu bar with the
+ dbusmenu protocol, and fires popupshowing and popupshown on the popup of a menu when the desktop sends the opened
+ event for it. A menu item with a command attribute has the label, the access key and the disabled state of its
+ command element only after nsXULPopupManager::UpdateMenuItems() copied them. The popup manager calls it when it opens
+ a menu in the window, and the macOS menu bar when it opens a menu (nsMenuX::DidFirePopupShowing()), but the exported
+ menus did not call it. Such items kept the attributes which their elements were created with: an item without a
+ label of its own, such as the item which Nostalgy++ adds to the Tools menu, showed no label, and the other such items
+ kept the disabled state of their elements, whatever their commands were. 123 of the 221 items of Thunderbird's menu
+ bar have a command attribute. The D-Bus menu model now calls UpdateMenuItems() for the popup after popupshowing, unless
+ a handler canceled popupshowing, and exports the attributes which it changes.
+ .
+ This is global-menu-command-items.patch of patches/firefox/, backported to Gecko 153.
+Author: Mitar
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2106804
+Forwarded: https://phabricator.services.mozilla.com/D353600
+Last-Update: 2026-12-17
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -25,6 +25,7 @@
+ #include "nsIWidget.h"
+ #include "nsImageToPixbuf.h"
+ #include "nsWindow.h"
++#include "nsXULPopupManager.h"
+ #include "nsStubMutationObserver.h"
+ #include "nsUnicharUtils.h"
+ #include "mozilla/dom/Element.h"
+@@ -116,11 +117,12 @@
+   ActivateItem(*element);
+ }
+ 
+-static MOZ_CAN_RUN_SCRIPT void FireEvent(dom::Element* aTarget,
+-                                         EventMessage aPopupMessage) {
++static MOZ_CAN_RUN_SCRIPT nsEventStatus FireEvent(dom::Element* aTarget,
++                                                  EventMessage aPopupMessage) {
+   nsEventStatus status = nsEventStatus_eIgnore;
+   WidgetMouseEvent event(true, aPopupMessage, nullptr, WidgetMouseEvent::eReal);
+   EventDispatcher::Dispatch(aTarget, nullptr, &event, nullptr, &status);
++  return status;
+ }
+ 
+ static MOZ_CAN_RUN_SCRIPT void ChangeStateSignal(GSimpleAction* aAction,
+@@ -757,7 +759,15 @@
+     return false;
+   }
+   if (strcmp(name, "opened") == 0) {
+-    FireEvent(element, eXULPopupShowing);
++    // Unless popupshowing was canceled, give the items which have a <command>
++    // its label, access key and disabled state with UpdateMenuItems(), which
++    // the popup manager and the macOS menu bar call when they open a menu too.
++    if (FireEvent(element, eXULPopupShowing) !=
++        nsEventStatus_eConsumeNoDefault) {
++      if (nsXULPopupManager* pm = nsXULPopupManager::GetInstance()) {
++        pm->UpdateMenuItems(element);
++      }
++    }
+     FireEvent(element, eXULPopupShown);
+   } else if (strcmp(name, "closed") == 0) {
+     FireEvent(element, eXULPopupHiding);
