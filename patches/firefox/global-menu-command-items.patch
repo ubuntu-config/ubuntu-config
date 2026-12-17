@@ -7,8 +7,8 @@ Description: Update the items of a menu from their command elements when the des
  Such items kept the attributes which their elements were created with: after typing into the address bar, the top bar
  showed Redo of the Edit menu enabled although its command was disabled, and an item without a label of its own showed
  no label. 60 of the 101 items of Firefox's menu bar have a command attribute. The D-Bus menu model now calls
- UpdateMenuItems() for the popup after popupshowing, unless a handler canceled popupshowing, and exports the attributes
- which it changes.
+ UpdateMenuItems() for the popup after popupshowing, unless a handler canceled popupshowing, through the new
+ NativeMenu::DidFirePopupShowing(), and exports the attributes which it changes.
  .
  Firefox also updates its edit commands, such as Cut, Copy, Paste and Delete, only while updateEditUIVisibility() in
  browser.js finds the Edit menu open in the window, from the state of menu_EditPopup, and enables them otherwise, so
@@ -16,41 +16,37 @@ Description: Update the items of a menu from their command elements when the des
  items always enabled. With a native menu bar (Services.appinfo.nativeMenubar), updateEditUIVisibility() now returns at
  once, which it does on macOS too, so gEditUIVisible stays true and the edit commands follow the focus and the
  selection.
+ .
+ This is D353600 without its macOS part, which makes nsMenuX::DidFirePopupShowing() call
+ NativeMenu::DidFirePopupShowing() too, as the package is built for Linux.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2106804
 Forwarded: https://phabricator.services.mozilla.com/D353600
 Last-Update: 2026-12-17
 --- a/browser/base/content/browser.js
 +++ b/browser/base/content/browser.js
-@@ -1792,11 +1792,14 @@
+@@ -1790,13 +1790,13 @@
+  * still work and just lazily disable them as needed when the user presses a
+  * shortcut.
   *
-  * This doesn't work on Mac, since Mac menus flash when users press their
-  * keyboard shortcuts, so edit UI is essentially always visible on the Mac,
+- * This doesn't work on Mac, since Mac menus flash when users press their
+- * keyboard shortcuts, so edit UI is essentially always visible on the Mac,
 - * and we need to always update the edit commands.  Thus on Mac this function
 - * is a no op.
-+ * and we need to always update the edit commands.  It does not work with a
-+ * native menu bar on Linux either (widget.gtk.global-menu.enabled): the
-+ * desktop shows its Edit menu without opening menu_EditPopup, whose state
-+ * then does not tell whether the Edit menu is visible.  Thus with a native
-+ * menu bar this function is a no op.
++ * This does not work with a native menubar, whose Edit menu can show at any
++ * time without its popup opening (on Mac, its menus also flash when users
++ * press their keyboard shortcuts), so we need to always update the edit
++ * commands.  Thus with a native menubar this function is a no op.
   */
  function updateEditUIVisibility() {
 -  if (AppConstants.platform == "macosx") {
-+  if (AppConstants.platform == "macosx" || Services.appinfo.nativeMenubar) {
++  if (Services.appinfo.nativeMenubar) {
      return;
    }
  
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -41,6 +41,7 @@
- #include "nsThreadUtils.h"
- #include "nsUnicharUtils.h"
- #include "nsWindow.h"
-+#include "nsXULPopupManager.h"
- 
- #ifdef MOZ_WAYLAND
- #  include "nsWaylandDisplay.h"
-@@ -120,11 +121,12 @@
+@@ -120,11 +120,12 @@
    ActivateItem(*element);
  }
  
@@ -65,20 +61,41 @@ Last-Update: 2026-12-17
  }
  
  static MOZ_CAN_RUN_SCRIPT void ChangeStateSignal(GSimpleAction* aAction,
-@@ -815,7 +817,15 @@
+@@ -815,7 +816,10 @@
      return false;
    }
    if (strcmp(name, "opened") == 0) {
 -    FireEvent(element, eXULPopupShowing);
-+    // Unless popupshowing was canceled, give the items which have a <command>
-+    // its label, access key and disabled state with UpdateMenuItems(), which
-+    // the popup manager and the macOS menu bar call when they open a menu too.
 +    if (FireEvent(element, eXULPopupShowing) !=
 +        nsEventStatus_eConsumeNoDefault) {
-+      if (nsXULPopupManager* pm = nsXULPopupManager::GetInstance()) {
-+        pm->UpdateMenuItems(element);
-+      }
++      NativeMenu::DidFirePopupShowing(*element);
 +    }
      FireEvent(element, eXULPopupShown);
    } else if (strcmp(name, "closed") == 0) {
      FireEvent(element, eXULPopupHiding);
+--- a/widget/NativeMenu.cpp
++++ b/widget/NativeMenu.cpp
+@@ -100,4 +100,10 @@
+   return parent;
+ }
+ 
++void NativeMenu::DidFirePopupShowing(dom::Element& aPopup) {
++  if (nsXULPopupManager* pm = nsXULPopupManager::GetInstance()) {
++    pm->UpdateMenuItems(&aPopup);
++  }
++}
++
+ }  // namespace mozilla::widget
+--- a/widget/NativeMenu.h
++++ b/widget/NativeMenu.h
+@@ -43,6 +43,10 @@
+   // icon it is (see GetIcon()), or null if it is not the icon of one.
+   static dom::Element* GetIconOwner(const nsINode&);
+ 
++  // Updates the items of aPopup which have a command from their command
++  // element. Call it after popupshowing was fired on aPopup and not canceled.
++  static void DidFirePopupShowing(dom::Element& aPopup);
++
+   // Show this menu anchored to the specified rect and position.
+   // This call assumes that the popupshowing event for the root popup has
+   // already been sent and "approved", i.e. preventDefault() was not called.

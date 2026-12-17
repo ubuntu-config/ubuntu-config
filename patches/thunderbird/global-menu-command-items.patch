@@ -1,31 +1,24 @@
 Description: Update the items of a menu from their command elements when the desktop opens the menu.
  With the global menu bar (widget.gtk.global-menu.enabled), Thunderbird exports the menus of its menu bar with the
- dbusmenu protocol, and fires popupshowing and popupshown on the popup of a menu when the desktop sends the opened
- event for it. A menu item with a command attribute has the label, the access key and the disabled state of its
- command element only after nsXULPopupManager::UpdateMenuItems() copied them. The popup manager calls it when it opens
- a menu in the window, and the macOS menu bar when it opens a menu (nsMenuX::DidFirePopupShowing()), but the exported
- menus did not call it. Such items kept the attributes which their elements were created with: an item without a
- label of its own, such as the item which Nostalgy++ adds to the Tools menu, showed no label, and the other such items
- kept the disabled state of their elements, whatever their commands were. 123 of the 221 items of Thunderbird's menu
- bar have a command attribute. The D-Bus menu model now calls UpdateMenuItems() for the popup after popupshowing, unless
- a handler canceled popupshowing, and exports the attributes which it changes.
+ dbusmenu protocol, and fires popupshowing and popupshown on the popup of a menu when the desktop sends the opened event
+ for it. A menu item with a command attribute has the label, the access key and the disabled state of its command
+ element only after nsXULPopupManager::UpdateMenuItems() copied them. The popup manager calls it when it opens a menu in
+ the window, and the macOS menu bar when it opens a menu (nsMenuX::DidFirePopupShowing()), but the exported menus did
+ not call it. Such items kept the attributes which their elements were created with: an item without a label of its own,
+ such as the item which Nostalgy++ adds to the Tools menu, showed no label, and the other such items kept the disabled
+ state of their elements, whatever their commands were. 123 of the 221 items of Thunderbird's menu bar have a command
+ attribute. The D-Bus menu model now calls UpdateMenuItems() for the popup after popupshowing, unless a handler canceled
+ popupshowing, through the new NativeMenu::DidFirePopupShowing(), and exports the attributes which it changes.
  .
- This is global-menu-command-items.patch of patches/firefox/, backported to Gecko 153.
+ This is the widget part of global-menu-command-items.patch of patches/firefox/, backported to Gecko 153, whose
+ NativeMenu.cpp does not include nsXULPopupManager.h yet.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2106804
 Forwarded: https://phabricator.services.mozilla.com/D353600
 Last-Update: 2026-12-17
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
-@@ -25,6 +25,7 @@
- #include "nsIWidget.h"
- #include "nsImageToPixbuf.h"
- #include "nsWindow.h"
-+#include "nsXULPopupManager.h"
- #include "nsStubMutationObserver.h"
- #include "nsUnicharUtils.h"
- #include "mozilla/dom/Element.h"
-@@ -116,11 +117,12 @@
+@@ -116,11 +116,12 @@
    ActivateItem(*element);
  }
  
@@ -40,20 +33,49 @@ Last-Update: 2026-12-17
  }
  
  static MOZ_CAN_RUN_SCRIPT void ChangeStateSignal(GSimpleAction* aAction,
-@@ -757,7 +759,15 @@
+@@ -757,7 +758,10 @@
      return false;
    }
    if (strcmp(name, "opened") == 0) {
 -    FireEvent(element, eXULPopupShowing);
-+    // Unless popupshowing was canceled, give the items which have a <command>
-+    // its label, access key and disabled state with UpdateMenuItems(), which
-+    // the popup manager and the macOS menu bar call when they open a menu too.
 +    if (FireEvent(element, eXULPopupShowing) !=
 +        nsEventStatus_eConsumeNoDefault) {
-+      if (nsXULPopupManager* pm = nsXULPopupManager::GetInstance()) {
-+        pm->UpdateMenuItems(element);
-+      }
++      NativeMenu::DidFirePopupShowing(*element);
 +    }
      FireEvent(element, eXULPopupShown);
    } else if (strcmp(name, "closed") == 0) {
      FireEvent(element, eXULPopupHiding);
+--- a/widget/NativeMenu.cpp
++++ b/widget/NativeMenu.cpp
+@@ -8,6 +8,7 @@
+ #include "mozilla/dom/ResponsiveImageSelector.h"
+ #include "mozilla/ComputedStyle.h"
+ #include "nsComputedDOMStyle.h"
++#include "nsXULPopupManager.h"
+ 
+ namespace mozilla::widget {
+ 
+@@ -62,4 +63,10 @@
+   return parent;
+ }
+ 
++void NativeMenu::DidFirePopupShowing(dom::Element& aPopup) {
++  if (nsXULPopupManager* pm = nsXULPopupManager::GetInstance()) {
++    pm->UpdateMenuItems(&aPopup);
++  }
++}
++
+ }  // namespace mozilla::widget
+--- a/widget/NativeMenu.h
++++ b/widget/NativeMenu.h
+@@ -43,6 +43,10 @@
+   // icon it is (see GetIcon()), or null if it is not the icon of one.
+   static dom::Element* GetIconOwner(const nsINode&);
+ 
++  // Updates the items of aPopup which have a command from their command
++  // element. Call it after popupshowing was fired on aPopup and not canceled.
++  static void DidFirePopupShowing(dom::Element& aPopup);
++
+   // Show this menu anchored to the specified rect and position.
+   // This call assumes that the popupshowing event for the root popup has
+   // already been sent and "approved", i.e. preventDefault() was not called.
