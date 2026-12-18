@@ -15,7 +15,8 @@ Description: Update the items of a menu from their command elements when the des
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2106804
 Forwarded: https://phabricator.services.mozilla.com/D353600
-Last-Update: 2026-12-17
+Applied-Upstream: 164, https://github.com/mozilla-firefox/firefox/commit/38501fc74f61bf5208833984eb007d044fc20f2a
+Last-Update: 2026-12-18
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
 @@ -116,11 +116,12 @@

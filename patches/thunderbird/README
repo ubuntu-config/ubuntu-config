@@ -6,13 +6,13 @@ pinned by lockdown-apt-sources.sh below the APT repository of this repository. T
 the time of writing.
 
 Building
-    Launchpad builds the PPA's Thunderbird for Ubuntu 26.04, resolute, in resolute, against the same two PPAs as Firefox,
-    as the override-sources-list line at the top of its build logs shows, and extra-repositories adds them to the build
-    chroot the same way: ricotz/mozilla for the older cdbs whose makefile class the packaging includes with -include,
-    without which the build silently skips compiling Thunderbird, and rust-toolchain/staging for Rust 1.97, the first
-    alternative of the packaging's Rust build dependency. resolute-updates has the same Rust 1.97 at the time of
-    writing. The keys are the PPAs' signing keys as Launchpad lists them, the same as in patches/firefox/. The lines name
-    the release, resolute, so they have to be updated on a release upgrade.
+    Launchpad builds the PPA's Thunderbird for Ubuntu 26.04, resolute, in resolute, against the same two PPAs as
+    Firefox, as the override-sources-list line at the top of its build logs shows, and extra-repositories adds them to
+    the build chroot the same way: ricotz/mozilla for the older cdbs whose makefile class the packaging includes with
+    -include, without which the build silently skips compiling Thunderbird, and rust-toolchain/staging for Rust 1.97,
+    the first alternative of the packaging's Rust build dependency. resolute-updates has the same Rust 1.97 at the time
+    of writing. The keys are the PPAs' signing keys as Launchpad lists them, the same as in patches/firefox/. The lines
+    name the release, resolute, so they have to be updated on a release upgrade.
 
 global-menu-incremental-model.patch
 global-menu-reuse-items.patch
@@ -52,10 +52,11 @@ global-menu-command-items.patch
     The global-menu-command-items.patch of patches/firefox/, backported to Gecko 153: the items of a menu which the top
     bar opens have the label, the access key and the disabled state of their command elements. Without it, an item
     without a label of its own, such as the item which Nostalgy++ adds to the Tools menu, had no label in the top bar,
-    and the other such items kept the disabled state of their elements, whatever their commands were. The session test global-menu-thunderbird adds such an item
-    with a disabled command to the Tools menu and checks that the top bar shows its label and its disabled state when
-    Tools first opens, that it is enabled when Tools opens again after its command was enabled, and that a click runs
-    the command. Drop the patch together with its Firefox counterpart.
+    and the other such items kept the disabled state of their elements, whatever their commands were. The session test
+    global-menu-thunderbird adds such an item with a disabled command to the Tools menu and checks that the top bar
+    shows its label and its disabled state when Tools first opens, that it is enabled when Tools opens again after its
+    command was enabled, and that a click runs the command. The fix is in Gecko 164 (Mozilla bug 2106804), so drop the
+    patch once the PPA's Thunderbird is 164 or newer.
 
 collapse-menubar-toolbar-with-global-menu.patch
     Keeps the menu bar toolbar collapsed while the desktop shows the menus of the menu bar, as Firefox does

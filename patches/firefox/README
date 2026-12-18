@@ -174,7 +174,8 @@ global-menu-command-items.patch
     The session test global-menu-firefox checks that Edit shows Undo, Redo, Cut, Copy and Delete disabled in a new
     window, Undo, Cut and Copy enabled and Redo disabled after typing into the address bar and selecting the text,
     and Redo enabled once Undo in the top bar ran. global-menu-thunderbird checks the same for Thunderbird, which
-    updates its edit commands when its Edit menu opens. Proposed for Mozilla bug 2106804 as D353600.
+    updates its edit commands when its Edit menu opens. The patch is in Firefox 164, merged for Mozilla bug 2106804
+    from D353600. Drop it once the PPA's Firefox is 164 or newer.
 
 quit-action.patch
     Exports the action "quit" on the session bus, in an action group which every toplevel window and dialog announces
