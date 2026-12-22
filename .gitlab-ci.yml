@@ -351,6 +351,7 @@ test_session:
           - portal-inhibit
           - overview-thumbnails
           - restore-monitors
+          - session-file-memory
           - desktop-keyboard-monitors
           - desktop-click-and-arrows
           - desktop-selection

@@ -7,6 +7,7 @@ OUT_DIR receives the files the test writes, and result.json with its checks. The
 passed.
 """
 
+import functools
 import json
 import os
 import pathlib
@@ -787,6 +788,101 @@ def restore_monitors(session, checks, out_dir):
 # below the other, and two on the second monitor, right of the first ones. Desktop Icons NG places each icon in the
 # closest cell of its grid, so the first icon of each monitor is in its first row, which on the second monitor, without
 # the top bar, is higher.
+# GNOME Shell of the test session allocating from one arena, so that every thread reuses the memory another one freed.
+# The threads which write the session file otherwise each keep the memory they freed for themselves.
+ONE_ARENA = """[Service]
+Environment=MALLOC_ARENA_MAX=1
+"""
+
+
+def write_stored_sessions(path, sessions, windows):
+    """Writes a session file as mutter does, in the GVDB format, with the given number of stored sessions of the given
+    number of windows each. The sessions share one table in the file, which mutter reads for each of them."""
+    data = bytearray(24)
+
+    def add(content, alignment):
+        data.extend(bytes(-len(data) % alignment))
+        data.extend(content)
+        return len(data) - len(content), len(data)
+
+    def value(kind, content):
+        return b"v", *add(GLib.Variant("v", GLib.Variant(kind, content)).get_data_as_bytes().get_data(), 8)
+
+    def table(items):
+        """Adds a hash table without a bloom filter and with one bucket."""
+        rows = []
+        for name, (kind, start, end) in items.items():
+            key = name.encode()
+            hashed = functools.reduce(lambda h, byte: (h * 33 + byte) & 0xffffffff, key, 5381)
+            rows.append(struct.pack("<IIIHcxII", hashed, 0xffffffff, add(key, 1)[0], len(key), kind, start, end))
+        return b"H", *add(struct.pack("<III", 0, 1, 0) + b"".join(rows), 4)
+
+    window = table({"state": value("u", 1), "floating-rect": value("(iiii)", (100, 100, 800, 600)),
+                    "is-minimized": value("b", False), "workspace": value("i", 0)})
+    session = table({"version": value("i", 1), "last-used": value("x", time.time_ns() // 1000),
+                     "toplevels": table({f"window-{i}": window for i in range(windows)})})
+    _kind, start, end = table({f"stored-session-{i}": session for i in range(sessions)})
+    data[:24] = struct.pack("<8sIIII", b"GVariant", 0, 0, start, end)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def count_stored_sessions(path):
+    """Returns the number of sessions stored in a session file."""
+    data = path.read_bytes()
+    start, end = struct.unpack_from("<II", data, 16)
+    bloom_words, buckets = struct.unpack_from("<II", data, start)
+    return (end - start - 8 - 4 * (bloom_words & 0x7ffffff) - 4 * buckets) // 24
+
+
+@test
+def session_file_memory(session, checks, out_dir):
+    """Writing the session file, in which mutter stores the places of windows, leaves no memory behind, which needs
+    patches/mutter/session-save-table-leak.patch. Each write copies the stored sessions which no application has used,
+    here many of them. A Text Editor window is moved again and again, and mutter writes the file 3 seconds after each
+    move."""
+    dropin = pathlib.Path.home() / ".config/systemd/user/org.gnome.Shell@ubuntu.service.d"
+    dropin.mkdir(parents=True, exist_ok=True)
+    (dropin / "95-one-arena.conf").write_text(ONE_ARENA)
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    session_file = pathlib.Path.home() / ".local/share/gnome-shell/session.gvdb"
+    stored = 2000
+    write_stored_sessions(session_file, stored, 4)
+    session.login()
+    pid = session.eval("new imports.gi.Gio.Credentials().get_unix_pid()")
+    environment = pathlib.Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    checks.check("GNOME Shell allocates from one arena", b"MALLOC_ARENA_MAX=1" in environment, str(pid))
+    session.call("spawnCommandLine", "gnome-text-editor")
+    window = shown_window(session, TEXT_EDITOR, lambda w: True)
+    checks.check("Text Editor opened a window", bool(window), str(window_summary(window)))
+    if not window:
+        return {}
+
+    def memory():
+        """Returns the memory of GNOME Shell without its mapped files, in MB."""
+        session.eval("(() => { imports.system.gc(); return true; })()")
+        status = pathlib.Path(f"/proc/{pid}/status").read_text()
+        return int(re.search(r"^RssAnon:\s+(\d+) kB", status, re.MULTILINE)[1]) / 1024
+
+    # The first writes make room for the copy, which the next ones reuse.
+    warm_up, measured = 2, 6
+    used = []
+    for i in range(warm_up + measured):
+        written = session_file.stat().st_mtime_ns
+        session.call("moveResizeWindow", window["id"], 100 + 20 * i, 100, 800, 600)
+        if not wait_for(lambda written=written: session_file.stat().st_mtime_ns != written, 10):
+            break
+        time.sleep(0.5)
+        used.append(round(memory(), 1))
+    kept = count_stored_sessions(session_file)
+    checks.check(f"mutter wrote the session file after each of {warm_up + measured} moves, with the stored sessions and "
+                 "the one of Text Editor", len(used) == warm_up + measured and kept == stored + 1, str([len(used), kept]))
+    growth = (used[-1] - used[warm_up - 1]) / measured if len(used) == warm_up + measured else None
+    checks.check("a write leaves less than 3 MB in GNOME Shell", growth is not None and growth < 3, str([growth, used]))
+    session.logout()
+    return {"memory": used}
+
+
 DESKTOP_ICONS = {"left-1": (80, 40), "left-2": (80, 600), "right-1": (1930, 10), "right-2": (1930, 600)}
 
 

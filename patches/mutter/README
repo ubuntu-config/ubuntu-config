@@ -153,7 +153,8 @@ session-save-table-leak.patch
     with 2,000 sessions stored each write leaves about 13 MB. Drop the patch once Ubuntu ships mutter
     50.5 or newer.
 
-    No test covers it. Upstream has none, and the build's tests pass without the patch.
+    The build's tests pass without the patch, the session test session-file-memory (tests/session/)
+    fails without it.
 
 wayland-keyboard-test-sync-point.patch
     Upstream's commit c6a16523f, which fixes a race in the keyboard tests of the build's test suite.

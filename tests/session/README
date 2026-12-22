@@ -108,6 +108,12 @@ The tests:
                   drop-in the test writes for the test user, and the test tiles with mutter's keybindings, with
                   tiling-assistant disabled as configure-gnome-desktop.sh disables it, since tiling-assistant leaves
                   a tiled window floating.
+  session-file-memory
+                  Writing the session file, in which mutter stores the places of windows, leaves less than 3 MB in GNOME
+                  Shell. The test starts with a file of 2,000 stored sessions, each of which mutter copies at every
+                  write, and moves a Text Editor window 8 times, after which the file has to have all of them still.
+                  Without patches/mutter/session-save-table-leak.patch, each write leaves about 13 MB. GNOME Shell runs
+                  with MALLOC_ARENA_MAX=1, as the threads which write the file otherwise each keep the memory they freed.
   desktop-keyboard-monitors
                   With a second monitor, selecting an icon of the other monitor with the arrow keys, Home or End moves
                   the keyboard focus to the desktop window of that monitor, which Desktop Icons NG has for each monitor,
