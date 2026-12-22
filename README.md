@@ -130,23 +130,21 @@ when run with `--apply`. They are idempotent, so they can be rerun at any time t
 configuration or to see how it has drifted from it.
 
 Where a setting is not enough, Ubuntu's own packages are patched. `patches/<source-package>/` contains patches which are
-applied on top of Ubuntu's source package, for Firefox the Mozilla Team PPA's, and for FastFlowLM, which publishes no
-source package, its newest release in its git repository, together with tests for the patched behavior which run during
-the build where the package has a test suite to add them to. The PPA publishes the source to rebuild Firefox with,
-unlike Mozilla's own repository (requested in [Mozilla bug
+applied on top of Ubuntu's source package, or for Firefox the Mozilla Team PPA's, together with tests for the patched
+behavior which run during the build where the package has a test suite to add them to. The PPA publishes the source to
+rebuild Firefox with, unlike Mozilla's own repository (requested in [Mozilla bug
 2087959](https://bugzilla.mozilla.org/show_bug.cgi?id=2087959)).
 
 GitLab CI builds the patched packages, runs the tests in `tests/<source-package>/` against them, and publishes them in
 an APT repository at `https://ubuntu-config.gitlab.io/ubuntu-config` (`.gitlab-ci.yml`, `ci/apt-repository.py`).
 `rebuild-patched-packages.sh` fetches the source of each package and applies its patches for the build, which runs as an
 unprivileged user and builds the source package too. On the default branch, after every build and test passed, the
-builds which differ from the published ones, because Ubuntu (or FastFlowLM) published a new version or the patches
-changed, are added to the repository, with their source packages and debug symbols. Every published version stays in
-the repository. A daily pipeline schedule runs the whole pipeline, which publishes the builds of what Ubuntu published
-since. The package files are kept in the
-generic package registry of the GitLab project, and the index is signed and published with GitLab Pages, which redirects
-requests for package files to the registry. Processes which crash in a CI job leave their core files in the artifacts of
-the job, with a backtrace of each (`tests/backtrace-cores.sh`).
+builds which differ from the published ones, because Ubuntu published a new version or the patches changed, are added to
+the repository, with their source packages and debug symbols. Every published version stays in the repository. A daily
+pipeline schedule runs the whole pipeline, which publishes the builds of what Ubuntu published since. The package files
+are kept in the generic package registry of the GitLab project, and the index is signed and published with GitLab Pages,
+which redirects requests for package files to the registry. Processes which crash in a CI job leave their core files in
+the artifacts of the job, with a backtrace of each (`tests/backtrace-cores.sh`).
 
 The repository is pinned above the Ubuntu archive (`lockdown-apt-sources.sh`, `sources.list.d/ubuntu-config.sources`),
 so the next ordinary `apt upgrade` installs the patched build. unattended-upgrades installs it only when it would
@@ -705,18 +703,15 @@ and the temperature.
 ### FastFlowLM runs language models on the GPU too
 
 FastFlowLM runs language models on the NPU of the Ryzen AI processor, and with its oga-hipep backend on the GPU,
-through AMD's hip-ep. FastFlowLM's own Linux packages are built without that backend, so FastFlowLM is rebuilt with it
-(`patches/fastflowlm/`, merged upstream after 1.0.16 in [pull request
-1365](https://github.com/ROCm/FastFlowLM/pull/1365)), and runs its GPU models, like `qwen3.5-oga-hipep:9b` and
-`qwen3.8-oga-hipep:27b`, on the Radeon 890M too. When a GPU model starts, the backend loads HIP and hipBLASLt from
-Ubuntu (`libamdhip64-7` and `libhipblaslt1`), which the package recommends, and requests with images need a hipBLASLt
-built for this GPU ([hipBLASLt has kernels for the Radeon 890M](#hipblaslt-has-kernels-for-the-radeon-890m)). The
-first start of a GPU model downloads hip-ep, 1.5 GB unpacked, into `~/.local/share/hip-ep`. On the GPU, Qwen3.5-9B
-writes about 14.7 tokens per second, against 9.5 on the NPU.
+through AMD's hip-ep. Its GPU models, like `qwen3.5-oga-hipep:9b` and `qwen3.8-oga-hipep:27b`, run on the Radeon 890M
+too. When a GPU model starts, the backend loads HIP and hipBLASLt from Ubuntu (`libamdhip64-7` and `libhipblaslt1`),
+which the package recommends, and requests with images need a hipBLASLt built for this GPU ([hipBLASLt has kernels for
+the Radeon 890M](#hipblaslt-has-kernels-for-the-radeon-890m)). The first start of a GPU model downloads hip-ep, 2.3 GB
+unpacked, into `~/.local/share/hip-ep`. On the GPU, Qwen3.5-9B writes about 14.7 tokens per second, against 9.5 on the
+NPU.
 
-FastFlowLM publishes its releases as `.deb` files on GitHub, but no source package, so `rebuild-patched-packages.sh`
-builds it from the newest release in its git repository, instead of `fetch-vendor-debs.py` downloading its `.deb`. Its
-build downloads the Rust crates and codec sources it needs.
+FastFlowLM publishes its releases as `.deb` files on GitHub, which `fetch-vendor-debs.py` adds to the APT repository
+(see [Packages without an APT repository kept up to date](#packages-without-an-apt-repository-kept-up-to-date)).
 
 ## Fixes
 

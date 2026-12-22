@@ -56,8 +56,8 @@
 #                        script does not enable for it (see ensure_deb_src). Without the file, the highest version
 #                        any deb-src entry offers is rebuilt, which in practice is Ubuntu's.
 #   source-git           the URL of a git repository the source comes from instead of apt, for software which
-#                        publishes no source package, like FastFlowLM. Its newest tag named like a version, 1.2.3 or
-#                        v1.2.3, is rebuilt, cloned with its submodules, and the version is the tag's without the v.
+#                        publishes no source package. Its newest tag named like a version, 1.2.3 or v1.2.3, is
+#                        rebuilt, cloned with its submodules, and the version is the tag's without the v.
 #                        The repository has to carry its own debian/, for a source package named like the patch
 #                        directory, and when it has no debian/changelog, one is written for that version. A tag which
 #                        moved to another commit since its version was published is refused.

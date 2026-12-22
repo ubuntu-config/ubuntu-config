@@ -165,7 +165,6 @@ build:
     matrix:
       - PACKAGE:
           - at-spi2-core
-          - fastflowlm
           - glib2.0
           - gnome-session
           - gnome-settings-daemon
