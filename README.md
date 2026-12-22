@@ -704,11 +704,9 @@ and the temperature.
 
 FastFlowLM runs language models on the NPU of the Ryzen AI processor, and with its oga-hipep backend on the GPU,
 through AMD's hip-ep. Its GPU models, like `qwen3.5-oga-hipep:9b` and `qwen3.8-oga-hipep:27b`, run on the Radeon 890M
-too. When a GPU model starts, the backend loads HIP and hipBLASLt from Ubuntu (`libamdhip64-7` and `libhipblaslt1`),
-which the package recommends, and requests with images need a hipBLASLt built for this GPU ([hipBLASLt has kernels for
-the Radeon 890M](#hipblaslt-has-kernels-for-the-radeon-890m)). The first start of a GPU model downloads hip-ep, 2.3 GB
-unpacked, into `~/.local/share/hip-ep`. On the GPU, Qwen3.5-9B writes about 14.7 tokens per second, against 9.5 on the
-NPU.
+too, also for requests with images. When a GPU model starts, the backend loads HIP from Ubuntu (`libamdhip64-7`), which
+the package recommends. The first start of a GPU model downloads hip-ep, 2.3 GB unpacked, into `~/.local/share/hip-ep`.
+On the GPU, Qwen3.5-9B writes about 14.7 tokens per second, against 9.5 on the NPU.
 
 FastFlowLM publishes its releases as `.deb` files on GitHub, which `fetch-vendor-debs.py` adds to the APT repository
 (see [Packages without an APT repository kept up to date](#packages-without-an-apt-repository-kept-up-to-date)).
@@ -1077,17 +1075,6 @@ had already freed the fence, which corrupted the object allocated in its place, 
 (`patches/mesa/`). The fix is proposed upstream in [Mesa merge request
 46712](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46712), and the patch can be dropped once Ubuntu ships
 a Mesa which includes it.
-
-### hipBLASLt has kernels for the Radeon 890M
-
-Ubuntu builds its ROCm libraries for the GPUs in one list per release, and for 26.04 the list has the Radeon 8060S of
-Strix Halo (gfx1151) but not the Radeon 880M and 890M of Strix Point (gfx1150), which this laptop has. hipBLASLt
-supports gfx1150, but it looks up its kernels in a file for the GPU, which is missing then, so matrix multiplications
-which a program passes to hipBLASLt fail on this GPU, like the one of the image encoder of FastFlowLM's models which run
-on the GPU through hip-ep. hipBLASLt is rebuilt for gfx1150 as well (`patches/hipblaslt/`). The missing GPU is reported
-for rocBLAS in [Ubuntu bug 2162810](https://bugs.launchpad.net/ubuntu/+source/pkg-rocm-tools/+bug/2162810), which
-proposes to add gfx1150 to the list, and the patch can be dropped once Ubuntu's hipBLASLt is built from a list which has
-it.
 
 ### The ROCm runtime does not print debug messages
 

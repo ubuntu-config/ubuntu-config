@@ -194,7 +194,6 @@ build_large:
           - firefox
           - gtk+3.0
           - gtk4
-          - hipblaslt
           - mesa
           - mutter
           - thunderbird
