@@ -346,6 +346,12 @@ and V-Shell has closed the dialog it opens meanwhile:
                   Shell keeps none of the buttons and menus of the global menu which are gone, and of the closed windows
                   at most the last one, which it keeps also without the extension. tiling-assistant, which keeps every
                   closed window, is disabled, as configure-gnome-desktop.sh disables it.
+  global-menu-registrar
+                  apps/registrarapp.py registers the menus of its windows as Electron does, each when the test asks for
+                  it. The top bar shows the menu of the first window, registered after the window was shown, as Visual
+                  Studio Code does when it registers its first window again, and still shows it once the application
+                  registered the menu of a second window which it did not open yet. Once the second window is open, the
+                  top bar shows the menu of the one of the two windows which has the focus.
   global-menu-lock
                   Locking the screen hides the global menu and unlocking shows it again, right after the Activities
                   button, which GNOME Shell adds to the end of the left box of the top bar again at the unlock, while
@@ -382,8 +388,9 @@ prepare-container.sh installs the session and the patched packages, so it needs 
 from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
 SESSION_TEST_APPS names them: signal for global-menu-login, global-menu-signal and global-menu-reenable, gtk for
 looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar, global-menu-activities,
-global-menu-overflow and global-menu-memory, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and
-thunderbird, which installs Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
+global-menu-lock, global-menu-overflow, global-menu-memory and global-menu-registrar, gtk and ibus for
+global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the .deb files
+built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

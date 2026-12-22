@@ -5091,6 +5091,67 @@ def global_menu_memory(session, checks, out_dir):
 
 
 @test
+def global_menu_registrar(session, checks, out_dir):
+    """A window whose menu was registered with global-menu-registrar only after the window was shown keeps its menu in
+    the top bar while the application registers the menu of a further window which it did not open yet, and once that
+    window is open, each of the two has its own menu. Electron registers a window before mutter shows it, but Visual
+    Studio Code ends the registration of its first window shortly after it starts and makes it again while the window is
+    shown. The windows are those of apps/registrarapp.py, which registers a menu when the test asks for it, so the order
+    does not depend on the speed of the computer."""
+    install_global_menu(session)
+    session.login()
+    session.call("spawnCommandLine", f"python3 {APPS_DIR}/registrarapp.py")
+
+    def app(method, number):
+        session.bus.call_sync("local.RegistrarApp", "/local/RegistrarApp", "local.RegistrarApp", method,
+                              GLib.Variant("(u)", (number,)), None, Gio.DBusCallFlags.NONE, 10000, None)
+
+    def usable_menus():
+        """Returns the numbers of the menus which the global menu can use, as the application answered for them."""
+        return session.eval(f"Main.extensionManager.lookup('{GLOBAL_MENU}').stateObj._registrar._registrations"
+                            ".filter(r => r.verified).map(r => r.windowId)")
+
+    def check_menu(description, window, number):
+        """Checks that a window has the focus and the top bar shows the menu with the given number."""
+        def shown(state):
+            return (state["menuKey"] or "").endswith(f"/menu/{number}") and state["titles"][1:] == [f"Menu {number}"]
+        state = wait_menu(session, shown)
+        focus = find(session.windows(), lambda w: w["focused"])
+        checks.check(description, shown(state) and bool(focus) and focus["id"] == window["id"],
+                     str([state, window_summary(focus), usable_menus()]))
+
+    first = shown_window(session, None, lambda w: w["title"] == "registrar-window-1", 30)
+    state = menu_state(session)
+    checks.check("the first window opened, focused, without a menu in the top bar",
+                 bool(first) and first["focused"] and state["shown"] and not state["titles"][1:],
+                 str([window_summary(first), state]))
+    if not first:
+        return {}
+
+    app("RegisterMenu", 1)
+    check_menu("the top bar shows the menu of the first window, registered after the window was shown", first, 1)
+
+    # The global menu chooses the menu of the focused window again at the moment it can use a further menu.
+    app("RegisterMenu", 2)
+    checks.check("the global menu can use the menu of a second window, which is not open yet",
+                 bool(wait_for(lambda: usable_menus() == [1, 2], 10)), str(usable_menus()))
+    check_menu("the top bar still shows the menu of the first window", first, 1)
+
+    app("OpenWindow", 2)
+    second = wait_for(lambda: find(session.windows(),
+                                   lambda w: w["title"] == "registrar-window-2" and w["width"] > 0), 30)
+    checks.check("the second window opened", bool(second), str(session.windows()))
+    if not second:
+        return {}
+    session.call("activateWindow", second["id"])
+    check_menu("the top bar shows the menu of the second window once it has the focus", second, 2)
+    session.call("activateWindow", first["id"])
+    check_menu("the top bar shows the menu of the first window again once it has the focus again", first, 1)
+    session.logout()
+    return {}
+
+
+@test
 def fixed_size_window_centered(session, checks, out_dir):
     """With center-new-windows off, as configure-gnome-desktop.sh sets it, a window which can be resized opens in the
     first free spot, and a window of a fixed size without a parent opens in the middle of the work area, as Claude
