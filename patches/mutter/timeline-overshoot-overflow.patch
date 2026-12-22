@@ -1,0 +1,184 @@
+Description: Keep the overshoot of a timeline signed, so that a stalled animation still ends.
+ When a frame ends a repeat of a timeline, clutter_timeline_do_frame() carries the time beyond the end of the repeat
+ over into the next one. It stored that time, a signed 64-bit number, in an unsigned 32-bit variable. The time of a
+ timeline running backward is negative there. When the frame was late by more than the duration of the timeline, the
+ elapsed time calculated from it was wrong by 2^32 milliseconds, and the timeline ended only after 49.7 days.
+ .
+ The flash of the visual bell is such a timeline, 50 ms long, with auto-reverse, and with two repeats when the previous
+ bell was more than 3 seconds ago. A stall of GNOME Shell while such a flash ran backward left the flash running,
+ invisible, at an elapsed time of about -2^32 ms.
+ .
+ The variable is now signed and has 64 bits. In both directions, a late frame then ends one repeat, and each frame
+ after it ends one more, until the timeline caught up.
+ .
+ The test /frame-clock/timeline/stall runs timelines in both directions, with and without auto-reverse, with made-up
+ frame times and one late frame, and checks that they report only times within their duration and end. It fails
+ without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-22
+
+diff --git a/clutter/clutter/clutter-timeline.c b/clutter/clutter/clutter-timeline.c
+index b6454ba..fe8da4d 100644
+--- a/clutter/clutter/clutter-timeline.c
++++ b/clutter/clutter/clutter-timeline.c
+@@ -1097,7 +1097,7 @@ clutter_timeline_do_frame (ClutterTimeline *timeline)
+       /* Handle loop or stop */
+       ClutterTimelineDirection saved_direction = priv->direction;
+       gint elapsed_time_delta = priv->msecs_delta;
+-      guint overflow_msecs = priv->elapsed_time;
++      gint64 overflow_msecs = priv->elapsed_time;
+       gint end_msecs;
+ 
+       /* Update the current elapsed time in case the signal handlers
+diff --git a/src/tests/clutter/conform/frame-clock-timeline.c b/src/tests/clutter/conform/frame-clock-timeline.c
+index 8abbddd..eb1a09b 100644
+--- a/src/tests/clutter/conform/frame-clock-timeline.c
++++ b/src/tests/clutter/conform/frame-clock-timeline.c
+@@ -219,7 +219,146 @@ frame_clock_timeline_switch (void)
+   g_assert_null (frame_clock2);
+ }
+ 
++struct _ManualDriver
++{
++  GObject parent;
++};
++
++G_DECLARE_FINAL_TYPE (ManualDriver, manual_driver, MANUAL, DRIVER,
++                      ClutterFrameClockDriver)
++G_DEFINE_TYPE (ManualDriver, manual_driver, CLUTTER_TYPE_FRAME_CLOCK_DRIVER)
++
++static void
++manual_driver_schedule_update (ClutterFrameClockDriver *driver)
++{
++}
++
++static void
++manual_driver_class_init (ManualDriverClass *klass)
++{
++  ClutterFrameClockDriverClass *driver_class =
++    CLUTTER_FRAME_CLOCK_DRIVER_CLASS (klass);
++
++  driver_class->schedule_update = manual_driver_schedule_update;
++}
++
++static void
++manual_driver_init (ManualDriver *manual_driver)
++{
++}
++
++static ClutterFrameResult
++idle_frame_clock_frame (ClutterFrameClock *frame_clock,
++                        ClutterFrame      *frame,
++                        gpointer           user_data)
++{
++  return CLUTTER_FRAME_RESULT_IDLE;
++}
++
++static const ClutterFrameListenerIface idle_frame_listener_iface = {
++  .frame = idle_frame_clock_frame,
++};
++
++static void
++on_stalled_timeline_new_frame (ClutterTimeline *timeline,
++                               int              time_ms,
++                               gpointer         user_data)
++{
++  g_assert_cmpint (time_ms, >=, 0);
++  g_assert_cmpint (time_ms, <=, clutter_timeline_get_duration (timeline));
++}
++
++static void
++test_timeline_stall (ClutterTimelineDirection direction,
++                     gboolean                 auto_reverse,
++                     int                      n_frames_before_stall,
++                     int                      stall_ms)
++{
++  const int duration_ms = 50;
++  const int repeat_count = 2;
++  const int frame_interval_ms = 10;
++  g_autoptr (ClutterFrameClock) frame_clock = NULL;
++  g_autoptr (ManualDriver) driver = NULL;
++  g_autoptr (ClutterTimeline) timeline = NULL;
++  int64_t time_ms = 1000;
++  int64_t end_ms;
++  int i;
++
++  g_test_message ("%s%s, stalled for %d ms after %d frames",
++                  direction == CLUTTER_TIMELINE_FORWARD ? "forward" : "backward",
++                  auto_reverse ? " with auto-reverse" : "",
++                  stall_ms, n_frames_before_stall);
++
++  driver = g_object_new (manual_driver_get_type (), NULL);
++  frame_clock = clutter_frame_clock_new (refresh_rate, 0, NULL,
++                                         &idle_frame_listener_iface,
++                                         NULL);
++  clutter_frame_clock_set_passive (frame_clock,
++                                   CLUTTER_FRAME_CLOCK_DRIVER (driver));
++
++  timeline = g_object_new (CLUTTER_TYPE_TIMELINE,
++                           "duration", duration_ms,
++                           "direction", direction,
++                           "auto-reverse", auto_reverse,
++                           "repeat-count", repeat_count,
++                           "frame-clock", frame_clock,
++                           NULL);
++  g_signal_connect (timeline, "new-frame",
++                    G_CALLBACK (on_stalled_timeline_new_frame),
++                    NULL);
++  clutter_timeline_start (timeline);
++
++  /* The time at which the timeline ends without a stall */
++  end_ms = time_ms + duration_ms * (repeat_count + 1);
++
++  for (i = 0; i < n_frames_before_stall; i++)
++    {
++      clutter_frame_clock_dispatch (frame_clock, ms2us (time_ms));
++      time_ms += frame_interval_ms;
++    }
++
++  g_assert_true (clutter_timeline_is_playing (timeline));
++
++  time_ms += stall_ms;
++
++  /* A timeline handles at most one repeat in a frame, so one which ended during
++   * the stall needs a frame for each repeat to catch up.
++   */
++  end_ms = MAX (end_ms, time_ms) + (repeat_count + 1) * frame_interval_ms;
++
++  while (time_ms <= end_ms)
++    {
++      clutter_frame_clock_dispatch (frame_clock, ms2us (time_ms));
++      time_ms += frame_interval_ms;
++    }
++
++  g_assert_false (clutter_timeline_is_playing (timeline));
++}
++
++static void
++frame_clock_timeline_stall (void)
++{
++  const int stalls_ms[] = { 0, 30, 60, 120, 170, 1000 };
++  int i, n_frames;
++
++  for (i = 0; i < G_N_ELEMENTS (stalls_ms); i++)
++    {
++      for (n_frames = 1; n_frames <= 15; n_frames++)
++        {
++          test_timeline_stall (CLUTTER_TIMELINE_FORWARD, FALSE,
++                               n_frames, stalls_ms[i]);
++          test_timeline_stall (CLUTTER_TIMELINE_FORWARD, TRUE,
++                               n_frames, stalls_ms[i]);
++          test_timeline_stall (CLUTTER_TIMELINE_BACKWARD, FALSE,
++                               n_frames, stalls_ms[i]);
++          test_timeline_stall (CLUTTER_TIMELINE_BACKWARD, TRUE,
++                               n_frames, stalls_ms[i]);
++        }
++    }
++}
++
+ CLUTTER_TEST_SUITE (
+   CLUTTER_TEST_UNIT ("/frame-clock/timeline/basic", frame_clock_timeline_basic)
+   CLUTTER_TEST_UNIT ("/frame-clock/timeline/switch", frame_clock_timeline_switch)
++  CLUTTER_TEST_UNIT ("/frame-clock/timeline/stall", frame_clock_timeline_stall)
+ )

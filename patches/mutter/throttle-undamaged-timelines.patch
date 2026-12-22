@@ -1,0 +1,348 @@
+Description: Dispatch a timeline which paints nothing at most once in a refresh cycle.
+ A frame which paints nothing is not presented, and the frame clock calculates the time of the next frame from the last
+ presented one. With a timeline running and nothing painted for longer than a refresh cycle, the frame clock
+ assumed an idle period and dispatched the next frame at once, over and over, which used a whole CPU core.
+ .
+ This is a backport of three commits of mutter 51.0. After a presented frame, the frame clock dispatches one frame as
+ soon as possible, and further frames of a timeline wait for the next refresh cycle until another frame is presented.
+ Differences to upstream:
+ .
+  - The calculation of the time of a throttled frame is adapted to mutter 50, which estimates the duration of an update
+    differently.
+  - throttle_timelines is reset in clutter_frame_clock_dispatch(), as mutter 50 has no update_timelines_playing().
+  - clutter_frame_clock_schedule_update_throttled() is static, as nothing else calls it here, so libmutter exports no
+    new symbol.
+ .
+ The tests are not from upstream. /frame-clock/timeline-no-damage presents two frames of a timeline and then paints
+ nothing, and checks that at most one frame is dispatched in a refresh cycle. It fails without the change.
+ /frame-clock/timeline-damage checks that a timeline which paints every frame is still presented in every refresh cycle.
+Author: Michel Dänzer <mdaenzer@redhat.com>
+Origin: backport, https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5252
+ https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5310
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/4979
+Applied-Upstream: 51.0
+Last-Update: 2026-12-22
+
+diff --git a/clutter/clutter/clutter-frame-clock.c b/clutter/clutter/clutter-frame-clock.c
+index 895b46d..66ce205 100644
+--- a/clutter/clutter/clutter-frame-clock.c
++++ b/clutter/clutter/clutter-frame-clock.c
+@@ -151,6 +151,7 @@ struct _ClutterFrameClock
+ 
+   gboolean pending_reschedule;
+   gboolean pending_reschedule_now;
++  gboolean throttle_timelines;
+ 
+   int inhibit_count;
+ 
+@@ -170,6 +171,9 @@ struct _ClutterFrameClock
+ G_DEFINE_TYPE (ClutterFrameClock, clutter_frame_clock,
+                G_TYPE_OBJECT)
+ 
++static void
++clutter_frame_clock_schedule_update_throttled (ClutterFrameClock *frame_clock);
++
+ static void
+ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
+                                            int64_t            target_us);
+@@ -385,17 +389,24 @@ maybe_reschedule_update (ClutterFrameClock *frame_clock)
+   if (frame_clock->pending_reschedule ||
+       frame_clock->timelines)
+     {
+-      frame_clock->pending_reschedule = FALSE;
+-
+       if (frame_clock->pending_reschedule_now)
+         {
++          frame_clock->pending_reschedule = FALSE;
+           frame_clock->pending_reschedule_now = FALSE;
+           clutter_frame_clock_schedule_update_now (frame_clock);
+         }
+-      else
++      else if (frame_clock->pending_reschedule ||
++               !frame_clock->throttle_timelines)
+         {
++          frame_clock->pending_reschedule = FALSE;
++          frame_clock->throttle_timelines = TRUE;
+           clutter_frame_clock_schedule_update (frame_clock);
+         }
++      else
++        {
++          clutter_frame_clock_schedule_update_throttled (frame_clock);
++        }
++
+       return;
+     }
+ 
+@@ -861,6 +872,7 @@ should_update_now (ClutterFrameClock *frame_clock,
+ 
+ static void
+ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
++                               gboolean           throttle,
+                                int64_t           *out_next_update_time_us,
+                                int64_t           *out_next_presentation_time_us,
+                                gboolean          *out_is_target_presentation_time,
+@@ -984,7 +996,8 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+                                                  now_us),
+                                             refresh_interval_us);
+ 
+-  if (should_update_now (frame_clock,
++  if (!throttle &&
++      should_update_now (frame_clock,
+                          next_presentation_time_us,
+                          next_smooth_presentation_time_us))
+     {
+@@ -997,6 +1010,16 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+     {
+       if (next_presentation_time_us - max_update_time_estimate_us < now_us)
+         {
++          if (throttle)
++            {
++              next_presentation_time_us =
++                mtk_extrapolate_next_interval_boundary (next_presentation_time_us -
++                                                        max_update_time_estimate_us,
++                                                        now_us,
++                                                        refresh_interval_us) +
++                max_update_time_estimate_us;
++            }
++
+           while (next_presentation_time_us < now_us)
+             next_presentation_time_us += refresh_interval_us;
+         }
+@@ -1222,8 +1245,9 @@ clutter_frame_clock_schedule_update_now (ClutterFrameClock *frame_clock)
+     }
+ }
+ 
+-void
+-clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
++static void
++schedule_update (ClutterFrameClock *frame_clock,
++                 gboolean           throttle)
+ {
+   int64_t next_update_time_us = -1;
+ 
+@@ -1279,6 +1303,7 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
+     {
+     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
+       calculate_next_update_time_us (frame_clock,
++                                     throttle,
+                                      &next_update_time_us,
+                                      &frame_clock->next_presentation_time_us,
+                                      &frame_clock->is_target_presentation_time,
+@@ -1310,6 +1335,30 @@ clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
+   g_source_set_ready_time (frame_clock->source, next_update_time_us);
+ }
+ 
++void
++clutter_frame_clock_schedule_update (ClutterFrameClock *frame_clock)
++{
++  schedule_update (frame_clock, FALSE);
++}
++
++/*
++ * clutter_frame_clock_schedule_update_throttled:
++ * @frame_clock: A #ClutterFrameClock
++ *
++ * This is a variant of clutter_frame_clock_schedule_update which doesn't allow
++ * starting dispatch ASAP to try and hit the earliest possible next presentation
++ * time.
++ *
++ * It should only be used in cases where starting dispatch ASAP could result
++ * in pathological behaviour such as dispatch running over and over multiple
++ * times in the same display refresh cycle.
++ */
++static void
++clutter_frame_clock_schedule_update_throttled (ClutterFrameClock *frame_clock)
++{
++  schedule_update (frame_clock, TRUE);
++}
++
+ static void
+ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
+                                            int64_t            target_us)
+@@ -1370,6 +1419,7 @@ clutter_frame_clock_schedule_update_later (ClutterFrameClock *frame_clock,
+     {
+     case CLUTTER_FRAME_CLOCK_MODE_FIXED:
+       calculate_next_update_time_us (frame_clock,
++                                     FALSE,
+                                      &next_update_time_us,
+                                      &next_presentation_time_us,
+                                      NULL,
+@@ -1701,6 +1751,8 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
+   switch (result)
+     {
+     case CLUTTER_FRAME_RESULT_PENDING_PRESENTED:
++      if (frame_clock->timelines)
++        frame_clock->throttle_timelines = FALSE;
+       break;
+     case CLUTTER_FRAME_RESULT_IDLE:
+       /* The frame was aborted; nothing to paint/present */
+diff --git a/src/tests/clutter/conform/frame-clock.c b/src/tests/clutter/conform/frame-clock.c
+index 3e89e9c..7af432e 100644
+--- a/src/tests/clutter/conform/frame-clock.c
++++ b/src/tests/clutter/conform/frame-clock.c
+@@ -17,6 +17,12 @@ typedef struct _FakeHwClock
+ 
+   int64_t next_presentation_time_us;
+   gboolean has_pending_present;
++
++  /* Report the presentation time and flags of a page flip at a vblank */
++  gboolean is_vsynced;
++  int64_t kms_ready_time_us;
++  int n_vblanks;
++  int n_presented;
+ } FakeHwClock;
+ 
+ typedef struct _FrameClockTest
+@@ -52,11 +58,19 @@ fake_hw_clock_source_dispatch (GSource     *source,
+ 
+       fake_hw_clock->has_pending_present = FALSE;
+       init_frame_info (&frame_info, g_source_get_time (source));
++      if (fake_hw_clock->is_vsynced)
++        {
++          frame_info.presentation_time = fake_hw_clock->next_presentation_time_us;
++          frame_info.flags = CLUTTER_FRAME_INFO_FLAG_VSYNC;
++          frame_info.kms_ready_time_us = fake_hw_clock->kms_ready_time_us;
++        }
++      fake_hw_clock->n_presented++;
+       clutter_frame_clock_notify_presented (frame_clock, &frame_info);
+       if (callback)
+         callback (user_data);
+     }
+ 
++  fake_hw_clock->n_vblanks++;
+   fake_hw_clock->next_presentation_time_us += refresh_interval_us;
+   g_source_set_ready_time (source, fake_hw_clock->next_presentation_time_us);
+ 
+@@ -838,11 +852,132 @@ frame_clock_notify_ready (void)
+   clutter_frame_clock_destroy (frame_clock);
+ }
+ 
++typedef struct _VsyncTimelineTest
++{
++  FakeHwClock *fake_hw_clock;
++
++  /* The number of frames which still paint something, or -1 for all */
++  int n_damaged_frames;
++  int n_dispatched;
++} VsyncTimelineTest;
++
++static ClutterFrameResult
++vsync_timeline_frame_clock_frame (ClutterFrameClock *frame_clock,
++                                  ClutterFrame      *frame,
++                                  gpointer           user_data)
++{
++  VsyncTimelineTest *test = user_data;
++
++  test->n_dispatched++;
++
++  if (test->n_damaged_frames == 0)
++    return CLUTTER_FRAME_RESULT_IDLE;
++
++  if (test->n_damaged_frames > 0)
++    test->n_damaged_frames--;
++
++  test->fake_hw_clock->kms_ready_time_us = g_get_monotonic_time () + 2000;
++  test->fake_hw_clock->has_pending_present = TRUE;
++
++  return CLUTTER_FRAME_RESULT_PENDING_PRESENTED;
++}
++
++static const ClutterFrameListenerIface vsync_timeline_frame_listener_iface = {
++  .frame = vsync_timeline_frame_clock_frame,
++};
++
++static void
++run_vsync_timeline_test (VsyncTimelineTest *test,
++                         int                n_damaged_frames,
++                         int               *n_vblanks,
++                         int               *n_presented)
++{
++  GMainLoop *main_loop;
++  ClutterFrameClock *frame_clock;
++  ClutterTimeline *timeline;
++  GSource *source;
++
++  *test = (VsyncTimelineTest) {
++    .n_damaged_frames = n_damaged_frames,
++  };
++
++  main_loop = g_main_loop_new (NULL, FALSE);
++  frame_clock = clutter_frame_clock_new (refresh_rate,
++                                         0,
++                                         NULL,
++                                         &vsync_timeline_frame_listener_iface,
++                                         test);
++
++  test->fake_hw_clock = fake_hw_clock_new (frame_clock, NULL, NULL);
++  test->fake_hw_clock->is_vsynced = TRUE;
++  source = &test->fake_hw_clock->source;
++  g_source_attach (source, NULL);
++
++  timeline = g_object_new (CLUTTER_TYPE_TIMELINE,
++                           "duration", 10000,
++                           "frame-clock", frame_clock,
++                           NULL);
++  clutter_timeline_start (timeline);
++
++  g_timeout_add (500, quit_main_loop_idle, main_loop);
++  g_main_loop_run (main_loop);
++
++  g_assert_true (clutter_timeline_is_playing (timeline));
++
++  *n_vblanks = test->fake_hw_clock->n_vblanks;
++  *n_presented = test->fake_hw_clock->n_presented;
++
++  clutter_timeline_stop (timeline);
++  g_object_unref (timeline);
++  g_main_loop_unref (main_loop);
++  clutter_frame_clock_destroy (frame_clock);
++  g_source_destroy (source);
++  g_source_unref (source);
++}
++
++static void
++frame_clock_timeline_no_damage (void)
++{
++  VsyncTimelineTest test;
++  int n_vblanks, n_presented;
++
++  /* Frames which paint nothing are not presented, so the clock has to pace the
++   * timeline by the last frame which was.
++   */
++  run_vsync_timeline_test (&test, 2, &n_vblanks, &n_presented);
++
++  g_test_message ("%d dispatches in %d refresh cycles",
++                  test.n_dispatched, n_vblanks);
++
++  g_assert_cmpint (n_presented, ==, 2);
++  g_assert_cmpint (test.n_dispatched, >, 5);
++  g_assert_cmpint (test.n_dispatched, <=, n_vblanks + 5);
++}
++
++static void
++frame_clock_timeline_damage (void)
++{
++  VsyncTimelineTest test;
++  int n_vblanks, n_presented;
++
++  run_vsync_timeline_test (&test, -1, &n_vblanks, &n_presented);
++
++  g_test_message ("%d frames presented in %d refresh cycles",
++                  n_presented, n_vblanks);
++
++  /* Presenting a frame only every second refresh cycle would be half. The margin
++   * is for frames missed on a busy machine.
++   */
++  g_assert_cmpint (n_presented * 10, >, n_vblanks * 6);
++}
++
+ CLUTTER_TEST_SUITE (
+   CLUTTER_TEST_UNIT ("/frame-clock/schedule-update", frame_clock_schedule_update)
+   CLUTTER_TEST_UNIT ("/frame-clock/immediate-present", frame_clock_immediate_present)
+   CLUTTER_TEST_UNIT ("/frame-clock/delayed-damage", frame_clock_delayed_damage)
+   CLUTTER_TEST_UNIT ("/frame-clock/no-damage", frame_clock_no_damage)
++  CLUTTER_TEST_UNIT ("/frame-clock/timeline-no-damage", frame_clock_timeline_no_damage)
++  CLUTTER_TEST_UNIT ("/frame-clock/timeline-damage", frame_clock_timeline_damage)
+   CLUTTER_TEST_UNIT ("/frame-clock/schedule-update-now", frame_clock_schedule_update_now)
+   CLUTTER_TEST_UNIT ("/frame-clock/before-frame", frame_clock_before_frame)
+   CLUTTER_TEST_UNIT ("/frame-clock/inhibit", frame_clock_inhibit)

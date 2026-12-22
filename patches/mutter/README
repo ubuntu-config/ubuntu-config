@@ -392,6 +392,44 @@ center-fixed-size-windows.patch
 
       open Claude's Quick Entry          it should open in the middle of the monitor
 
+timeline-overshoot-overflow.patch
+    Lets an animation which runs backward end also when a frame is late by more than the animation's
+    duration. Mutter kept the time beyond the end of a repeat in an unsigned 32-bit variable, so a
+    negative time became one of about 49.7 days, and the animation ran that long. The flash of the
+    visual bell, which configure-gnome-desktop.sh enables, is such an animation when the previous bell
+    was more than 3 seconds ago: it runs forward, backward and forward again, for 50 ms each. A stall of
+    GNOME Shell of about 100 ms while it ran backward left it running, invisible, until the end of the
+    session.
+
+    The test /frame-clock/timeline/stall is added to src/tests/clutter/conform/frame-clock-timeline.c,
+    which runs during the build, and fails without the patch.
+
+    Not proposed upstream yet: upstream's main has the same code (checked on 2026-12-22). After a version
+    bump, check the type of overflow_msecs in clutter_timeline_do_frame().
+
+throttle-undamaged-timelines.patch
+    Backport of https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5252 and
+    https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5310 from mutter 51.0. While an animation runs
+    without painting anything, mutter dispatched its frames without waiting for the display, thousands in
+    a second, which used a whole CPU core. The endless flash which timeline-overshoot-overflow.patch
+    prevents did so, and so does GNOME Shell's slow fade to black before the screen locks, in which many
+    frames do not change the opacity (https://gitlab.gnome.org/GNOME/mutter/-/issues/4979). With the
+    patch, such an animation has at most one frame in a refresh cycle. Drop the patch once Ubuntu ships
+    mutter 51 or newer. The 50.x releases do not have the change (checked up to 50.7).
+
+    The tests /frame-clock/timeline-no-damage, which fails without the patch, and
+    /frame-clock/timeline-damage are added to src/tests/clutter/conform/frame-clock.c, which runs during
+    the build. They are not from upstream, which has none for the change.
+
+    A monitor with a variable refresh rate is not covered while mutter varies the rate, which it does for
+    a fullscreen window. Upstream's main does not cover it either.
+
+    Check by hand after a rebuild and a new login, as the virtual monitor of a headless GNOME Shell does
+    not report the vblanks which the bug needs:
+
+      leave the computer idle            GNOME Shell should not use a whole CPU core during the fade to
+                                         black, for example in "top -b -d 1" written to a file
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu

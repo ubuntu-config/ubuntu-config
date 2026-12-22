@@ -18,3 +18,5 @@ shell-shows-menubar.patch
 watched-modifiers.patch
 forward-key-event.patch
 center-fixed-size-windows.patch
+timeline-overshoot-overflow.patch
+throttle-undamaged-timelines.patch
