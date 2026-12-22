@@ -205,7 +205,12 @@ class SessionTest {
     }
 
     _watchWindow(window) {
-        window.connectObject('raised', () => this._recordWindowEvent('raised', window, signalCaller()), this);
+        // GNOME Shell keeps a window with a handler of connectObject() until the handler is disconnected, also once the
+        // window is gone. It disconnects only the handlers of actors itself.
+        window.connectObject(
+            'raised', () => this._recordWindowEvent('raised', window, signalCaller()),
+            'unmanaged', () => window.disconnectObject(this),
+            this);
     }
 
     _recordWindowEvent(event, window, caller) {

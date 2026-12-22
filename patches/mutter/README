@@ -145,6 +145,16 @@ save-toplevels-on-change.patch
     mutter issue 5181 and proposed as mutter merge request 5455. Drop the patch once mutter stores
     a toplevel's state when it changes.
 
+session-save-table-leak.patch
+    Upstream's commit fd613e79 from mutter 50.5, which frees the copies of the stored sessions mutter
+    makes whenever it writes session.gvdb. Each write copies every stored session which no client has
+    used since GNOME Shell started, and without the patch the copies stay in memory, about 7 KB for
+    each stored session. save-toplevels-on-change.patch makes mutter write the file more often, and
+    with 2,000 sessions stored each write leaves about 13 MB. Drop the patch once Ubuntu ships mutter
+    50.5 or newer.
+
+    No test covers it. Upstream has none, and the build's tests pass without the patch.
+
 wayland-keyboard-test-sync-point.patch
     Upstream's commit c6a16523f, which fixes a race in the keyboard tests of the build's test suite.
     A test waited for the test client's window and then for its sync point, and waiting for the

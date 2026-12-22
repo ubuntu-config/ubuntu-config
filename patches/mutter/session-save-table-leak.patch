@@ -1,0 +1,21 @@
+Description: Free the copies of the stored sessions which saving the session file makes.
+ Every save of the session file copies each stored session no client has used since GNOME Shell started, to write it
+ again. gvdb_hash_table_new() returns a reference to each new table which snapshot_gvdb_recursively() never dropped, so
+ the copies stayed in memory after the save. Upstream commit fd613e79, cherry-picked unchanged.
+Author: Sebastian Keller <skeller@gnome.org>
+Origin: upstream, https://gitlab.gnome.org/GNOME/mutter/-/commit/fd613e79b8d35880aa8c134088d822eec4de11a1
+Applied-Upstream: 50.5
+Last-Update: 2026-12-22
+diff --git a/src/core/meta-session-manager.c b/src/core/meta-session-manager.c
+index eb9bfa350b2..af8efc27683 100644
+--- a/src/core/meta-session-manager.c
++++ b/src/core/meta-session-manager.c
+@@ -361,7 +361,7 @@ snapshot_gvdb_recursively (GvdbTable   *table,
+   else
+     {
+       GvdbTable *subtable;
+-      GHashTable *dest_subtable;
++      g_autoptr (GHashTable) dest_subtable = NULL;
+       g_auto (GStrv) names;
+       size_t len, i;
+ 

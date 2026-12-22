@@ -334,6 +334,11 @@ and V-Shell has closed the dialog it opens meanwhile:
                   menu opens its submenu there, and its item acts when clicked. With an actor of 300 pixels added to the
                   top bar before the menus, or an indicator of 300 pixels added to the status area, more of them move
                   into the overflow button, and back once it is gone.
+  global-menu-memory
+                  The GTK 4 window of apps/menuapp.py opens, has its File menu opened and closes, 8 times, and GNOME
+                  Shell keeps none of the buttons and menus of the global menu which are gone, and of the closed windows
+                  at most the last one, which it keeps also without the extension. tiling-assistant, which keeps every
+                  closed window, is disabled, as configure-gnome-desktop.sh disables it.
   global-menu-lock
                   Locking the screen hides the global menu and unlocking shows it again, right after the Activities
                   button, which GNOME Shell adds to the end of the left box of the top bar again at the unlock, while
@@ -369,9 +374,9 @@ serve their pages from a web server on localhost, and set Firefox as the default
 prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and Chromium
 from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
 SESSION_TEST_APPS names them: signal for global-menu-login, global-menu-signal and global-menu-reenable, gtk for
-looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar, global-menu-activities and
-global-menu-overflow, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which
-installs Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
+looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar, global-menu-activities,
+global-menu-overflow and global-menu-memory, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and
+thunderbird, which installs Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

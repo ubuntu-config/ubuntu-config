@@ -259,7 +259,7 @@ export class MenuBar extends Signals.EventEmitter {
             else if (!open)
                 this._rebuildIfPending();
             this._onMenuOpenStateChanged(this._appButton, open);
-        }, this);
+        }, this._appButton);
         this._box.add_child(this._appButton.container);
 
         this._overflowButton = new MenuButton('\u00bb', 'global-menu-title', menu => this._fillOverflow(menu), null,
@@ -267,7 +267,7 @@ export class MenuBar extends Signals.EventEmitter {
         this._overflowButton.add_style_class_name('global-menu-overflow');
         this._overflowButton.connect('key-press-event', (actor, event) => this._onTitleKeyPress(event));
         this._overflowButton.menu.connectObject('open-state-changed',
-            (menu, open) => this._onOverflowOpenStateChanged(open), this);
+            (menu, open) => this._onOverflowOpenStateChanged(open), this._overflowButton);
         this._box.add_child(this._overflowButton.container);
 
         global.display.connectObject('notify::focus-window', () => this._sync(), this);
@@ -915,8 +915,11 @@ export class MenuBar extends Signals.EventEmitter {
             event => this._onMenuEvent(button, event));
         setLabelMnemonic(button.label, text, mnemonicIndex);
         setMnemonicShown(button.label, this._mnemonicsShown);
+        // GNOME Shell keeps a menu with a handler of connectObject() until the handler is disconnected. It disconnects
+        // the handler itself when the button is destroyed, as the button is an actor, which the menu and the menu bar
+        // are not.
         button.menu.connectObject('open-state-changed',
-            (menu, open) => this._onOpenStateChanged(this._buttons.indexOf(button), open), this);
+            (menu, open) => this._onOpenStateChanged(this._buttons.indexOf(button), open), button);
         button.connect('key-press-event', (actor, event) => this._onTitleKeyPress(event));
         this._box.insert_child_below(button.container, this._overflowButton.container);
         return button;

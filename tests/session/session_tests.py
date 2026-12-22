@@ -4896,6 +4896,85 @@ def global_menu_overflow(session, checks, out_dir):
     return {"overflowed": overflowed, "narrower": narrower["overflowed"], "with_indicator": with_indicator["overflowed"]}
 
 
+# Follows with weak references, which do not keep an object, every window created and, each time the menus of the global
+# menu change, its buttons with their menus.
+FOLLOW_OBJECTS = """(() => {
+    const bar = Main.extensionManager.lookup('global-menu@mitar.tnode.com').stateObj._menuBar;
+    const seen = new WeakSet();
+    const followed = {buttons: [], menus: [], windows: []};
+    const follow = (kind, object) => {
+        if (!seen.has(object))
+            followed[kind].push(new WeakRef(object));
+        seen.add(object);
+    };
+    global.display.connect('window-created', (_display, window) => follow('windows', window));
+    bar.connect('changed', () => {
+        for (const button of bar._buttons) {
+            follow('buttons', button);
+            follow('menus', button.menu);
+        }
+    });
+    global.followedObjects = followed;
+    return true;
+})()"""
+
+# The number of the objects FOLLOW_OBJECTS followed, and of those GNOME Shell still has after a garbage collection.
+KEPT_OBJECTS = """(() => {
+    imports.system.gc();
+    return Object.fromEntries(Object.entries(global.followedObjects).map(([kind, references]) =>
+        [kind, {followed: references.length, kept: references.filter(reference => reference.deref()).length}]));
+})()"""
+
+
+@test
+def global_menu_memory(session, checks, out_dir):
+    """GNOME Shell releases the buttons of the global menu, their menus and the windows once they are gone. The GTK 4
+    window of apps/menuapp.py opens, has its File menu opened and closes, several times. A handler connected with
+    GNOME Shell's connectObject() keeps the object it is connected to until it is disconnected, which GNOME Shell does
+    by itself only when that object, or the one the handler is for, is an actor which is destroyed. A menu, a window and
+    the menu bar are not actors. GNOME Shell itself keeps the last window which closed. tiling-assistant, which
+    configure-gnome-desktop.sh disables, keeps every window with such a handler and is disabled here too."""
+    install_global_menu(session)
+    session.gsettings("org.gnome.shell", "disabled-extensions", "['tiling-assistant@ubuntu.com']")
+    log = out_dir / "menuapp-gtk4.log"
+    session.login()
+    session.eval(FOLLOW_OBJECTS)
+    titles = ["File", "Edit", "View"]
+    rounds, shown = 8, 0
+    for _ in range(rounds):
+        session.call("spawnCommandLine", f"python3 {APPS_DIR}/menuapp.py gtk4 {log}")
+        window = shown_window(session, None, lambda w: w["title"] == "menu-test-gtk4", 30)
+        state = wait_menu(session, lambda s: s["titles"][1:] == titles, 30)
+        if not window or state["titles"][1:] != titles:
+            break
+        click_path(session, ["File"])
+        close_menus(session)
+        session.eval(f"(() => {{ global.display.list_all_windows().find(w => w.get_id() === {window['id']})"
+                     ".delete(global.get_current_time()); return true; })()")
+        state = wait_menu(session, lambda s: not s["titles"][1:])
+        if session.windows() or state["titles"][1:]:
+            break
+        shown += 1
+    checks.check(f"{rounds} times, a window opened with its menus in the top bar, which were gone once it closed",
+                 shown == rounds, str([shown, state, session.windows()]))
+
+    # A garbage collection can leave objects which the next one frees.
+    limits = {"buttons": 0, "menus": 0, "windows": 1}
+    kept = {}
+
+    def released():
+        kept.update(session.eval(KEPT_OBJECTS))
+        return all(kept[kind]["kept"] <= limit for kind, limit in limits.items())
+
+    wait_for(released, 20, 0.5)
+    for kind, limit in limits.items():
+        least = rounds if kind == "windows" else rounds * len(titles)
+        checks.check(f"GNOME Shell keeps at most {limit} of the {kind} which are gone",
+                     kept[kind]["followed"] >= least and kept[kind]["kept"] <= limit, str(kept[kind]))
+    session.logout()
+    return {"kept": kept}
+
+
 @test
 def fixed_size_window_centered(session, checks, out_dir):
     """With center-new-windows off, as configure-gnome-desktop.sh sets it, a window which can be resized opens in the

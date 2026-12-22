@@ -406,6 +406,7 @@ test_global_menu:
           - global-menu-activities
           - global-menu-lock
           - global-menu-overflow
+          - global-menu-memory
         SESSION_TEST_APPS: gtk
       - TEST: global-menu-qt
         SESSION_TEST_APPS: qt

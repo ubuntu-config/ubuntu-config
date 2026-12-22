@@ -66,10 +66,15 @@ export class RegistrarClient extends Signals.EventEmitter {
         for (const window of global.display.list_all_windows())
             this._shownTimes.set(window, this._startTime);
         global.display.connectObject('window-created', (_display, window) => {
-            window.connectObject('shown', () => {
-                if (!this._shownTimes.has(window))
+            // GNOME Shell keeps a window with a handler of connectObject() until the handler is disconnected, also once
+            // the window is gone. It disconnects only the handlers of actors itself.
+            window.connectObject(
+                'shown', () => {
                     this._shownTimes.set(window, GLib.get_monotonic_time() / 1000);
-            }, this);
+                    window.disconnectObject(this);
+                },
+                'unmanaged', () => window.disconnectObject(this),
+                this);
         }, this);
         // The timeout which drops each registration which ended, by its sender and window ID.
         this._ending = new Map();
