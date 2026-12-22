@@ -417,9 +417,10 @@ throttle-undamaged-timelines.patch
     patch, such an animation has at most one frame in a refresh cycle. Drop the patch once Ubuntu ships
     mutter 51 or newer. The 50.x releases do not have the change (checked up to 50.7).
 
-    The tests /frame-clock/timeline-no-damage, which fails without the patch, and
-    /frame-clock/timeline-damage are added to src/tests/clutter/conform/frame-clock.c, which runs during
-    the build. They are not from upstream, which has none for the change.
+    Two tests are added to src/tests/clutter/conform/frame-clock.c, which runs during the build. They are
+    not from upstream, which has none for the change. /frame-clock/timeline-no-damage fails without the
+    patch. /frame-clock/timeline-damage checks that an animation which paints every frame keeps the full
+    frame rate, and fails when all its frames are throttled.
 
     A monitor with a variable refresh rate is not covered while mutter varies the rate, which it does for
     a fullscreen window. Upstream's main does not cover it either.
@@ -429,6 +430,7 @@ throttle-undamaged-timelines.patch
 
       leave the computer idle            GNOME Shell should not use a whole CPU core during the fade to
                                          black, for example in "top -b -d 1" written to a file
+      open and close the overview        should be as smooth as before
 
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,

@@ -15,7 +15,8 @@ Description: Dispatch a timeline which paints nothing at most once in a refresh 
  .
  The tests are not from upstream. /frame-clock/timeline-no-damage presents two frames of a timeline and then paints
  nothing, and checks that at most one frame is dispatched in a refresh cycle. It fails without the change.
- /frame-clock/timeline-damage checks that a timeline which paints every frame is still presented in every refresh cycle.
+ /frame-clock/timeline-damage paints every frame of a timeline after a slow first one, and checks that the frames are
+ still presented in every refresh cycle. It fails when all frames of a timeline are throttled.
 Author: Michel Dänzer <mdaenzer@redhat.com>
 Origin: backport, https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5252
  https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5310
@@ -177,7 +178,7 @@ index 895b46d..66ce205 100644
      case CLUTTER_FRAME_RESULT_IDLE:
        /* The frame was aborted; nothing to paint/present */
 diff --git a/src/tests/clutter/conform/frame-clock.c b/src/tests/clutter/conform/frame-clock.c
-index 3e89e9c..7af432e 100644
+index 3e89e9c..b7df1ad 100644
 --- a/src/tests/clutter/conform/frame-clock.c
 +++ b/src/tests/clutter/conform/frame-clock.c
 @@ -17,6 +17,12 @@ typedef struct _FakeHwClock
@@ -193,7 +194,17 @@ index 3e89e9c..7af432e 100644
  } FakeHwClock;
  
  typedef struct _FrameClockTest
-@@ -52,11 +58,19 @@ fake_hw_clock_source_dispatch (GSource     *source,
+@@ -46,17 +52,28 @@ fake_hw_clock_source_dispatch (GSource     *source,
+   FakeHwClock *fake_hw_clock = (FakeHwClock *) source;
+   ClutterFrameClock *frame_clock = fake_hw_clock->frame_clock;
+ 
+-  if (fake_hw_clock->has_pending_present)
++  if (fake_hw_clock->has_pending_present &&
++      (!fake_hw_clock->is_vsynced ||
++       fake_hw_clock->kms_ready_time_us <=
++       fake_hw_clock->next_presentation_time_us))
+     {
+       ClutterFrameInfo frame_info;
  
        fake_hw_clock->has_pending_present = FALSE;
        init_frame_info (&frame_info, g_source_get_time (source));
@@ -213,7 +224,7 @@ index 3e89e9c..7af432e 100644
    fake_hw_clock->next_presentation_time_us += refresh_interval_us;
    g_source_set_ready_time (source, fake_hw_clock->next_presentation_time_us);
  
-@@ -838,11 +852,132 @@ frame_clock_notify_ready (void)
+@@ -838,11 +855,145 @@ frame_clock_notify_ready (void)
    clutter_frame_clock_destroy (frame_clock);
  }
  
@@ -223,6 +234,8 @@ index 3e89e9c..7af432e 100644
 +
 +  /* The number of frames which still paint something, or -1 for all */
 +  int n_damaged_frames;
++  /* The time from dispatching the first frame until it is ready */
++  int64_t first_update_duration_us;
 +  int n_dispatched;
 +} VsyncTimelineTest;
 +
@@ -232,6 +245,7 @@ index 3e89e9c..7af432e 100644
 +                                  gpointer           user_data)
 +{
 +  VsyncTimelineTest *test = user_data;
++  int64_t update_duration_us;
 +
 +  test->n_dispatched++;
 +
@@ -241,7 +255,10 @@ index 3e89e9c..7af432e 100644
 +  if (test->n_damaged_frames > 0)
 +    test->n_damaged_frames--;
 +
-+  test->fake_hw_clock->kms_ready_time_us = g_get_monotonic_time () + 2000;
++  update_duration_us =
++    test->n_dispatched == 1 ? test->first_update_duration_us : 2000;
++  test->fake_hw_clock->kms_ready_time_us =
++    g_get_monotonic_time () + update_duration_us;
 +  test->fake_hw_clock->has_pending_present = TRUE;
 +
 +  return CLUTTER_FRAME_RESULT_PENDING_PRESENTED;
@@ -254,6 +271,7 @@ index 3e89e9c..7af432e 100644
 +static void
 +run_vsync_timeline_test (VsyncTimelineTest *test,
 +                         int                n_damaged_frames,
++                         int64_t            first_update_duration_us,
 +                         int               *n_vblanks,
 +                         int               *n_presented)
 +{
@@ -264,6 +282,7 @@ index 3e89e9c..7af432e 100644
 +
 +  *test = (VsyncTimelineTest) {
 +    .n_damaged_frames = n_damaged_frames,
++    .first_update_duration_us = first_update_duration_us,
 +  };
 +
 +  main_loop = g_main_loop_new (NULL, FALSE);
@@ -309,7 +328,7 @@ index 3e89e9c..7af432e 100644
 +  /* Frames which paint nothing are not presented, so the clock has to pace the
 +   * timeline by the last frame which was.
 +   */
-+  run_vsync_timeline_test (&test, 2, &n_vblanks, &n_presented);
++  run_vsync_timeline_test (&test, 2, 2000, &n_vblanks, &n_presented);
 +
 +  g_test_message ("%d dispatches in %d refresh cycles",
 +                  test.n_dispatched, n_vblanks);
@@ -325,13 +344,18 @@ index 3e89e9c..7af432e 100644
 +  VsyncTimelineTest test;
 +  int n_vblanks, n_presented;
 +
-+  run_vsync_timeline_test (&test, -1, &n_vblanks, &n_presented);
++  /* After an update this long, the frame clock expects the next ones to need a
++   * whole refresh cycle too. They reach the next refresh cycle only when they
++   * are dispatched right after the previous frame was presented.
++   */
++  run_vsync_timeline_test (&test, -1, refresh_interval_us,
++                           &n_vblanks, &n_presented);
 +
 +  g_test_message ("%d frames presented in %d refresh cycles",
 +                  n_presented, n_vblanks);
 +
-+  /* Presenting a frame only every second refresh cycle would be half. The margin
-+   * is for frames missed on a busy machine.
++  /* Presenting a frame only every second refresh cycle would be half. The
++   * margin is for frames missed on a busy machine.
 +   */
 +  g_assert_cmpint (n_presented * 10, >, n_vblanks * 6);
 +}
