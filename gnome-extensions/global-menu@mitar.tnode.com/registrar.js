@@ -247,16 +247,20 @@ export class RegistrarClient extends Signals.EventEmitter {
                 w.get_client_type() === Meta.WindowClientType.WAYLAND)
             .sort((a, b) => Number(a.get_id() - b.get_id()));
         const index = windows.indexOf(window);
-        // More registrations than windows come from a window which Electron registered and mutter does not show yet,
-        // whose registration appeared after mutter showed the last window it shows, as Electron registers a window
-        // before mutter shows it, and from a window which is gone, whose registration ended. These are left out then.
-        let candidates = matches;
-        if (matches.length > windows.length) {
+        // More registrations than windows come from a window which is gone, whose registration ended, and from a window
+        // which Electron registered and mutter does not show yet, which has the highest number and whose registration
+        // appeared after mutter showed the last window it shows. These are left out then, the latter only while there
+        // are more registrations than windows: Electron can also register a window which mutter shows already, as when
+        // it makes the registration of a window again after ENDED_GRACE_MS, or when the registrar starts later.
+        let candidates = [...matches].sort((a, b) => a.windowId - b.windowId);
+        if (candidates.length > windows.length) {
+            candidates = candidates.filter(r => !r.ended);
             const lastShown = Math.max(0, ...windows.map(w => this._shownTimes.get(w) ?? 0));
-            candidates = matches.filter(r => !r.ended && r.since <= lastShown);
+            while (candidates.length > windows.length && candidates[candidates.length - 1].since > lastShown)
+                candidates.pop();
         }
-        if (candidates.length > 0 && windows.length === candidates.length && index >= 0)
-            return [...candidates].sort((a, b) => a.windowId - b.windowId)[index];
+        if (windows.length === candidates.length && index >= 0)
+            return candidates[index];
         return matches[matches.length - 1] ?? null;
     }
 }

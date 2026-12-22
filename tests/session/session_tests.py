@@ -3650,11 +3650,12 @@ def global_menu_vscode(session, checks, out_dir):
     top bar shows the menu of each new window once it has the focus, and the menu of the first window again once it is
     activated, with all its titles at once, as the global menu keeps the menu of each window while the window exists.
     While the windows open, the top bar shows the menu of the window which has the focus, also while Electron registered
-    a new window which mutter does not show yet, see RegistrarClient.lookup() of the global menu. Full Screen in its
-    View menu acts only when Electron has a focused window. It comes last, as a fullscreen window hides the top bar,
-    with the first window focused again, so that the click reaches the focused one of four windows, and the other three
-    stay as they are. Visual Studio Code sets its whole menu again whenever one of its menus opens, which must not
-    replace the items under the pointer."""
+    a new window which mutter does not show yet, see RegistrarClient.lookup() of the global menu. A new window can have
+    the focus before Visual Studio Code answers for its menu, see PROBE_RETRY_MS in registrar.js of the global menu, and
+    the top bar keeps the menu it showed before until then. Full Screen in its View menu acts only when Electron has a
+    focused window. It comes last, as a fullscreen window hides the top bar, with the first window focused again, so
+    that the click reaches the focused one of four windows, and the other three stay as they are. Visual Studio Code
+    sets its whole menu again whenever one of its menus opens, which must not replace the items under the pointer."""
     settings = pathlib.Path.home() / ".config/Code/User/settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
@@ -3706,15 +3707,32 @@ def global_menu_vscode(session, checks, out_dir):
         states = [state for state in shown if state["menuKey"] == menu_keys.get(window["id"])]
         return bool(states) and all(state["titles"] == titles for state in states)
 
+    def other_menus():
+        """Returns the recorded states in which the top bar showed the menu of another window than the focused one,
+        without those of a new window whose own menu it did not show yet and for which it kept the menu it showed for
+        the window which had the focus before."""
+        others = []
+        seen = set()
+        focus = kept = last = None
+        for state in shown:
+            if state["focus"] not in menu_keys:
+                continue
+            if state["focus"] != focus:
+                focus, kept = state["focus"], last
+            last = state["menuKey"]
+            if state["menuKey"] == menu_keys[focus]:
+                seen.add(focus)
+            elif focus in seen or not state["menuKey"] or state["menuKey"] != kept:
+                others.append(state)
+        return others
+
     def own_menus(window):
-        states = [state for state in shown if state["focus"] in menu_keys]
-        return bool(states) and all(state["menuKey"] == menu_keys[state["focus"]] for state in states)
+        return any(state["focus"] in menu_keys for state in shown) and not other_menus()
 
     def print_other_menus(window):
-        for state in shown:
-            if state["focus"] in menu_keys and state["menuKey"] != menu_keys[state["focus"]]:
-                print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
-                      f"{state['menuKey']} instead of {menu_keys[state['focus']]}", flush=True)
+        for state in other_menus():
+            print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
+                  f"{state['menuKey']} instead of {menu_keys[state['focus']]} at {state['time']:.1f} ms", flush=True)
 
     return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
                                titles, "f",
@@ -3737,7 +3755,8 @@ def global_menu_vscode(session, checks, out_dir):
                                  titles_at_once),
                                 (print_other_menus, "the top bar showed the menu of the window which had the focus "
                                  "while the windows opened, also while Electron registered a window which mutter did "
-                                 "not show yet", own_menus),
+                                 "not show yet, and for a new window the menu shown before until Visual Studio "
+                                 "Code answered for its own", own_menus),
                                 (["View", "Appearance", "Full Screen"], "makes the first window fullscreen",
                                  fullscreen(session)),
                                 (lambda window: time.sleep(1), "the other three windows stay out of fullscreen",
