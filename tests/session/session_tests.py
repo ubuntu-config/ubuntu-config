@@ -2420,6 +2420,38 @@ def submenus_without_placeholders(snapshot, paths):
         items.get(path, {}).get("children-display") == "submenu" for path in paths)
 
 
+def toggle_marks(session, menus, expected, read_window=None):
+    """Reads the marks of the check and radio items with the labels of expected, {label: checked}, in the menu of the
+    global menu at the path menus, as {"window": marks, "exported": marks, "shown": marks}: the marks of the elements in
+    the application's window, which read_window returns, when it is given, the marks which the application exports, read
+    before the menu opens, as an application can export its menu anew when one of its menus opens, and the marks which
+    the open menu shows. Waits for the marks of each to be the expected ones, and closes the menu."""
+    def exported():
+        items = snapshot_properties(exported_snapshot(session))
+        return {label: items.get((*menus, label), {}).get("toggle-state") for label in expected}
+
+    def shown(state):
+        items = state["items"] if len(menus) == 1 else open_submenu_items(state["items"], menus[-1])
+        return {item_label(item): item.startswith("[x] ") for item in items or []
+                if isinstance(item, str) and item_label(item) in expected}
+
+    found = {}
+    if read_window:
+        wait_for(lambda: read_window() == expected, 5)
+        found["window"] = read_window()
+    wait_for(lambda: exported() == expected, 3)
+    found["exported"] = exported()
+    click_path(session, menus)
+    found["shown"] = shown(wait_menu(session, lambda s: shown(s) == expected, 5))
+    close_menus(session)
+    return found
+
+
+def toggled(steps):
+    """Returns whether each of steps, (expected, found) with found from toggle_marks(), found the expected marks."""
+    return bool(steps) and all(marks == expected for expected, found in steps for marks in found.values())
+
+
 def changed_ids(start, end, menus):
     """Compares the IDs of the labeled items of the given top-level menus in two snapshots of exported_snapshot(), and
     returns how many items both have and the paths of those whose ID differs, or None when the snapshots are not of the
@@ -3936,7 +3968,11 @@ def global_menu_firefox(session, checks, out_dir):
     their command elements when the top bar opens the menu, and Firefox keeps its edit commands up to date with the
     menu bar exported, as the top bar opens the Edit menu without its popup: in a new window, Edit shows Undo, Redo,
     Cut, Copy and Delete disabled, after typing into the address bar and selecting the text Undo, Cut and Copy enabled
-    and Redo disabled, and once Undo in the top bar ran, Redo enabled."""
+    and Redo disabled, and once Undo in the top bar ran, Redo enabled.
+
+    With global-menu-toggle-state.patch, the marks of the check and radio items follow their elements also when nothing
+    else of the menus changes: a click on Zoom Text Only in View > Zoom gives it a check mark, and another click removes
+    it, and a click on Basic Page Style in View > Page Style, which has the radio mark, leaves the mark there."""
     pages = pathlib.Path.home() / "pages"
     pages.mkdir(parents=True, exist_ok=True)
     write_png(pages / "icon.png")
@@ -4114,6 +4150,21 @@ def global_menu_firefox(session, checks, out_dir):
         session.press("Escape")
         time.sleep(0.5)
 
+    def click_toggles(key, menus, steps):
+        # Clicks an item of the menu at the path menus for each of steps, (label, expected), see toggle_marks().
+        for label, expected in steps:
+            click_path(session, [*menus, label])
+            close_menus(session)
+            history.setdefault(key, []).append((expected, toggle_marks(session, menus, expected)))
+
+    def zoom_text_only(window):
+        click_toggles("zoom", ["View", "Zoom"], [("Zoom Text Only", {"Zoom Text Only": True}),
+                                                 ("Zoom Text Only", {"Zoom Text Only": False})])
+
+    def basic_page_style(window):
+        click_toggles("page_style", ["View", "Page Style"],
+                      [("Basic Page Style", {"No Style": False, "Basic Page Style": True})])
+
     def undone():
         return edit_typed(history.get("edit_typed", {})) and history.get("edit_undone", {}).get("Redo") is False
 
@@ -4151,6 +4202,11 @@ def global_menu_firefox(session, checks, out_dir):
                                     (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs "
                                      "while History and Bookmarks list their entries and their submenus open",
                                      lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
+                                    (zoom_text_only, "clicks on Zoom Text Only in View > Zoom give it a check mark and "
+                                     "remove it (global-menu-toggle-state.patch)",
+                                     lambda window: toggled(history.get("zoom"))),
+                                    (basic_page_style, "a click on Basic Page Style in View > Page Style, which has the "
+                                     "radio mark, leaves the mark there", lambda window: toggled(history.get("page_style"))),
                                     (["File", "New Window"], "opens a second window", more_windows(session)),
                                     (open_history_in_new_window, "in the new window, a click opens the History menu with "
                                      "no item selected", lambda window: nothing_selected_in_new_window())])
@@ -4181,6 +4237,9 @@ def global_menu_firefox(session, checks, out_dir):
         for key in ("edit_start", "edit_typed", "edit_undone"):
             if key in history and not (edit_start() and undone()):
                 checks.check(f"Edit showed the items, True for disabled, {history[key]} at {key}", False)
+        for key in ("zoom", "page_style"):
+            if key in history and not toggled(history[key]):
+                checks.check(f"the expected marks and the ones found after each step of {key} were {history[key]}", False)
         if "end" in exported and not kept_ids(start, exported["end"], static):
             checks.check(f"the items which both menus had and the items with a new ID were "
                          f"{changed_ids(start, exported['end'], static)}", False)
@@ -4274,6 +4333,19 @@ document.getElementById("taskPopup").appendChild(item);
 """ % COMMAND_ITEM_LABEL
 
 
+# The label of the check item which global_menu_thunderbird adds to the Tools menu with THUNDERBIRD_CHECK_ITEM.
+CHECK_ITEM_LABEL = "Session Test Check"
+
+# Adds an unchecked check item to the Tools menu.
+THUNDERBIRD_CHECK_ITEM = """
+const item = document.createXULElement("menuitem");
+item.id = "sessionTestCheckItem";
+item.setAttribute("label", "%s");
+item.setAttribute("type", "checkbox");
+document.getElementById("taskPopup").appendChild(item);
+""" % CHECK_ITEM_LABEL
+
+
 # Adds an empty text field to the main window, at the end of its status bar, for the Cut and Copy items of the Edit menu.
 THUNDERBIRD_TEXT_FIELD = """
 const field = document.createElementNS("http://www.w3.org/1999/xhtml", "input");
@@ -4324,7 +4396,13 @@ def global_menu_thunderbird(session, checks, out_dir):
     add-ons like Nostalgy++ add them, shows that label and is disabled when Tools first opens, and is enabled when Tools
     opens again after its command was enabled, where a click runs the command (global-menu-command-items.patch). The
     Edit menu shows Cut and Copy disabled while an empty text field has the focus, and enabled once its text is
-    selected, so Thunderbird updates its edit commands also for the Edit menu which the top bar opens."""
+    selected, so Thunderbird updates its edit commands also for the Edit menu which the top bar opens.
+
+    The marks of the check and radio items follow their elements also when nothing else of the menus changes
+    (global-menu-toggle-state.patch): with Unified Folders shown too, a click on All Folders in View > Folders hides all
+    folders and removes its check mark, and the next one brings both back. A click on Wide View in View > Layout moves
+    the radio mark to it, and another click on it leaves the mark there. A check item of the Tools menu which a script
+    checks shows its mark, and a click removes it."""
     profile = pathlib.Path.home() / "thunderbird-profile"
     profile.mkdir(parents=True, exist_ok=True)
     (profile / "user.js").write_text(THUNDERBIRD_PREFS)
@@ -4412,6 +4490,45 @@ def global_menu_thunderbird(session, checks, out_dir):
             session.call("clickGlobalMenuItem", COMMAND_ITEM_LABEL)
         close_menus(session)
         state["command_runs"] = wait_for(lambda: main_window("return window.sessionTestCommandRuns ?? 0;"), 5) or 0
+
+    def marks(ids):
+        # The marks of the elements with the given IDs in the main window, by the label given for each.
+        found = main_window(f"return {json.dumps(list(ids.values()))}.map("
+                            "id => document.getElementById(id).hasAttribute('checked'));")
+        return dict(zip(ids, found))
+
+    def click_toggles(key, menus, ids, steps):
+        # Clicks an item of the menu at the path menus for each of steps, (label, checked), with checked the labels of
+        # the items which have a mark afterwards.
+        for label, checked in steps:
+            click_path(session, [*menus, label])
+            close_menus(session)
+            expected = {item: item in checked for item in ids}
+            state.setdefault(key, []).append((expected, toggle_marks(session, menus, expected, lambda: marks(ids))))
+
+    def folder_views(window):
+        # A new profile shows All Folders alone, and its item is disabled then. Once Unified Folders is shown too, the
+        # clicks on All Folders change nothing but its mark in the menus.
+        click_toggles("folder_views", ["View", "Folders"],
+                      {"All Folders": "menu_allFolders", "Unified Folders": "menu_smartFolders"},
+                      [("Unified Folders", ("All Folders", "Unified Folders")), ("All Folders", ("Unified Folders",)),
+                       ("All Folders", ("All Folders", "Unified Folders"))])
+
+    def layouts(window):
+        click_toggles("layouts", ["View", "Layout"],
+                      {"Classic View": "messagePaneClassic", "Wide View": "messagePaneWide",
+                       "Vertical View": "messagePaneVertical"},
+                      [("Wide View", ("Wide View",)), ("Wide View", ("Wide View",))])
+
+    def check_item(window):
+        ids = {CHECK_ITEM_LABEL: "sessionTestCheckItem"}
+        for script, checked in ((THUNDERBIRD_CHECK_ITEM, False),
+                                ('document.getElementById("sessionTestCheckItem").setAttribute("checked", "true");', True)):
+            main_window(script)
+            expected = {CHECK_ITEM_LABEL: checked}
+            state.setdefault("check_item", []).append(
+                (expected, toggle_marks(session, ["Tools"], expected, lambda: marks(ids))))
+        click_toggles("check_item", ["Tools"], ids, [(CHECK_ITEM_LABEL, ())])
 
     def tap_alt_twice(window):
         menubar()
@@ -4530,6 +4647,12 @@ def global_menu_thunderbird(session, checks, out_dir):
               "field is selected, enabled", lambda window: cut_copy_follow()),
              (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs while Go, View and "
               "their submenus open", lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
+             (folder_views, "with Unified Folders shown too, clicks on All Folders in View > Folders remove its check mark "
+              "and bring it back (global-menu-toggle-state.patch)", lambda window: toggled(state.get("folder_views"))),
+             (layouts, "a click on Wide View in View > Layout moves the radio mark to it, and another click leaves it there",
+              lambda window: toggled(state.get("layouts"))),
+             (check_item, "a check item of the Tools menu shows the mark which a script sets, and a click removes it",
+              lambda window: toggled(state.get("check_item"))),
              (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
               lambda window: hidden(state.get("message"))),
              (lambda window: None, "GNOME Shell finds the quit action of Thunderbird (quit-action.patch)",
@@ -4559,6 +4682,9 @@ def global_menu_thunderbird(session, checks, out_dir):
                                                      state.get("command_runs") == 1):
             checks.check(f"Tools showed the item of the enabled command as {state['enabled_command_item']}, and the "
                          f"command ran {state.get('command_runs')} times", False)
+        for key in ("folder_views", "layouts", "check_item"):
+            if key in state and not toggled(state[key]):
+                checks.check(f"the expected marks and the ones found after each step of {key} were {state[key]}", False)
         start = exported.get("start")
         if start and not disabled_submenus(start, disabled):
             checks.check(f"Thunderbird exported the submenus {[snapshot_properties(start).get(p) for p in disabled]}", False)

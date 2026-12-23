@@ -1,0 +1,43 @@
+Description: Export the marks of check and radio menu items as they change.
+ With the global menu bar (widget.gtk.global-menu.enabled), Thunderbird exports the menus of its menu bar with the
+ dbusmenu protocol, and exports them again when an attribute of an item changes which the export depends on. The checked
+ attribute, which has the mark of a check or radio item, was not among them, so the desktop showed a changed mark only
+ once something else of the menu bar changed too. With two folder modes shown, All Folders in View > Folders showed and
+ hid all folders, and its mark stayed as it was. The type attribute, which makes an item a check or radio item, and the
+ key attribute, which names its keyboard shortcut, were missing as well. A change of any of the three now exports the
+ menus again.
+ .
+ A click on an item in the desktop's menu also inverted the mark of a radio item which has it already, and so removed
+ it, while the menus in the window and the macOS menu bar (XULButtonElement::ExecuteMenu(), nsMenuItemX::DoCommand())
+ invert the mark of a check item and give one to a radio item without it. ActivateItem() now does the same.
+ .
+ This is global-menu-toggle-state.patch of patches/firefox/, which applies to Gecko 153 as it is.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-23
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -83,7 +83,12 @@
+ 
+ static MOZ_CAN_RUN_SCRIPT void ActivateItem(dom::Element& aElement) {
+   if (Maybe<bool> checked = GetChecked(aElement)) {
+-    if (!aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
++    // A checked radio item stays checked, as in XULButtonElement::ExecuteMenu.
++    const bool isCheckedRadio =
++        *checked && aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::type,
++                                         nsGkAtoms::radio, eCaseMatters);
++    if (!isCheckedRadio &&
++        !aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
+                               nsGkAtoms::_false, eCaseMatters)) {
+       bool newValue = !*checked;
+       if (newValue) {
+@@ -301,7 +306,8 @@
+                                  const nsAttrValue*) {
+   if (NodeIsRelevant(*aElement) &&
+       (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
+-       aAttribute == nsGkAtoms::accesskey ||
++       aAttribute == nsGkAtoms::accesskey || aAttribute == nsGkAtoms::key ||
++       aAttribute == nsGkAtoms::type || aAttribute == nsGkAtoms::checked ||
+        aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
+     DirtyModel();
+   } else if ((aAttribute == nsGkAtoms::src ||
