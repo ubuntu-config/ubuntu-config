@@ -2452,6 +2452,23 @@ def toggled(steps):
     return bool(steps) and all(marks == expected for expected, found in steps for marks in found.values())
 
 
+def exported_shortcut(session, path):
+    """Returns the shortcut which the application exports for the item of the global menu at the path, as the set of its
+    modifiers and its key in lower case, an empty set for an item without a shortcut, or None without such an item."""
+    properties = snapshot_properties(exported_snapshot(session)).get(tuple(path))
+    if properties is None:
+        return None
+    # The property is a list of shortcuts, each a list of modifiers followed by the name of the key.
+    return {name.lower() for keys in properties.get("shortcut", []) for name in keys}
+
+
+def wait_shortcut(session, path, expected):
+    """Waits until the application exports the expected shortcut for an item, and returns the one it exports, see
+    exported_shortcut(). No menu may open meanwhile, as an application can export its menu anew then."""
+    wait_for(lambda: exported_shortcut(session, path) == expected, 5)
+    return exported_shortcut(session, path)
+
+
 def changed_ids(start, end, menus):
     """Compares the IDs of the labeled items of the given top-level menus in two snapshots of exported_snapshot(), and
     returns how many items both have and the paths of those whose ID differs, or None when the snapshots are not of the
@@ -3970,7 +3987,7 @@ def global_menu_firefox(session, checks, out_dir):
     Cut, Copy and Delete disabled, after typing into the address bar and selecting the text Undo, Cut and Copy enabled
     and Redo disabled, and once Undo in the top bar ran, Redo enabled.
 
-    With global-menu-toggle-state.patch, the marks of the check and radio items follow their elements also when nothing
+    With global-menu-item-changes.patch, the marks of the check and radio items follow their elements also when nothing
     else of the menus changes: a click on Zoom Text Only in View > Zoom gives it a check mark, and another click removes
     it, and a click on Basic Page Style in View > Page Style, which has the radio mark, leaves the mark there."""
     pages = pathlib.Path.home() / "pages"
@@ -4203,7 +4220,7 @@ def global_menu_firefox(session, checks, out_dir):
                                      "while History and Bookmarks list their entries and their submenus open",
                                      lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
                                     (zoom_text_only, "clicks on Zoom Text Only in View > Zoom give it a check mark and "
-                                     "remove it (global-menu-toggle-state.patch)",
+                                     "remove it (global-menu-item-changes.patch)",
                                      lambda window: toggled(history.get("zoom"))),
                                     (basic_page_style, "a click on Basic Page Style in View > Page Style, which has the "
                                      "radio mark, leaves the mark there", lambda window: toggled(history.get("page_style"))),
@@ -4297,6 +4314,38 @@ class Marionette:
         return self.command("WebDriver:ExecuteScript", {"script": script, "args": []})["value"]
 
 
+@test
+def global_menu_firefox_shortcuts(session, checks, out_dir):
+    """The shortcut which Firefox exports for New Window in its File menu follows the one which the user sets on
+    about:keyboard, although Firefox then changes only the key element, which is outside of the menu bar
+    (global-menu-item-changes.patch): Ctrl+N at the start, the customized one, none once it is removed, and Ctrl+N again
+    once it is reset. Marionette calls the functions which about:keyboard calls."""
+    install_global_menu(session)
+    session.login()
+    session.call("spawnCommandLine", "env MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 firefox --marionette about:blank")
+    window = shown_window(session, None, lambda w: "Firefox" in (w["title"] or ""), 60)
+    checks.check("Firefox opened a window", bool(window), str(window_summary(window)))
+    if not window:
+        return {}
+    wait_menu(session, lambda s: "File" in s["titles"], 30)
+    marionette = Marionette()
+    marionette.use_window("chrome://browser/content/browser.xhtml")
+    found = {}
+    for step, call, expected in (
+            ("at the start", None, {"control", "n"}),
+            ("once it is customized", 'changeKey("key_newNavigator", {modifiers: "accel,alt", key: "Y"})', {"control", "alt", "y"}),
+            ("once it is removed", 'clearKey("key_newNavigator")', set()),
+            ("once it is reset", 'resetKey("key_newNavigator")', {"control", "n"})):
+        if call:
+            marionette.run('ChromeUtils.importESModule("moz-src:///browser/components/customkeys/CustomKeys.sys.mjs")'
+                           f".CustomKeys.{call};")
+        shortcut = wait_shortcut(session, ("File", "New Window"), expected)
+        found[step] = sorted(shortcut or [])
+        checks.check(f"Firefox exports the shortcut of New Window {step} as {sorted(expected)}", shortcut == expected,
+                     str(shortcut))
+    return found
+
+
 # The state of Thunderbird's menu bar toolbar in a window: whether it is collapsed, whether it is visible, its height,
 # and the activations of the menu bar, which shows it, since the last call, which Alt alone causes. A collapsed toolbar
 # keeps a height, but takes no space in the window.
@@ -4344,6 +4393,26 @@ item.setAttribute("label", "%s");
 item.setAttribute("type", "checkbox");
 document.getElementById("taskPopup").appendChild(item);
 """ % CHECK_ITEM_LABEL
+
+
+# The label of the item which global_menu_thunderbird adds to the Tools menu with THUNDERBIRD_SHORTCUT_ITEM.
+SHORTCUT_ITEM_LABEL = "Session Test Shortcut"
+
+# Adds a key element with the shortcut Ctrl+Alt+Y to the main window, and an item which names it to the Tools menu.
+THUNDERBIRD_SHORTCUT_ITEM = """
+const keyset = document.createXULElement("keyset");
+const key = document.createXULElement("key");
+key.id = "sessionTestKey";
+key.setAttribute("key", "Y");
+key.setAttribute("modifiers", "accel,alt");
+keyset.appendChild(key);
+document.documentElement.appendChild(keyset);
+const item = document.createXULElement("menuitem");
+item.id = "sessionTestShortcutItem";
+item.setAttribute("label", "%s");
+item.setAttribute("key", "sessionTestKey");
+document.getElementById("taskPopup").appendChild(item);
+""" % SHORTCUT_ITEM_LABEL
 
 
 # Adds an empty text field to the main window, at the end of its status bar, for the Cut and Copy items of the Edit menu.
@@ -4399,10 +4468,12 @@ def global_menu_thunderbird(session, checks, out_dir):
     selected, so Thunderbird updates its edit commands also for the Edit menu which the top bar opens.
 
     The marks of the check and radio items follow their elements also when nothing else of the menus changes
-    (global-menu-toggle-state.patch): with Unified Folders shown too, a click on All Folders in View > Folders hides all
+    (global-menu-item-changes.patch): with Unified Folders shown too, a click on All Folders in View > Folders hides all
     folders and removes its check mark, and the next one brings both back. A click on Wide View in View > Layout moves
     the radio mark to it, and another click on it leaves the mark there. A check item of the Tools menu which a script
-    checks shows its mark, and a click removes it."""
+    checks shows its mark, and a click removes it. The shortcut of an item of the Tools menu follows its key element,
+    which is outside of the menu bar, when the modifiers of the element change, and the item has none once it names no
+    key element."""
     profile = pathlib.Path.home() / "thunderbird-profile"
     profile.mkdir(parents=True, exist_ok=True)
     (profile / "user.js").write_text(THUNDERBIRD_PREFS)
@@ -4530,6 +4601,18 @@ def global_menu_thunderbird(session, checks, out_dir):
                 (expected, toggle_marks(session, ["Tools"], expected, lambda: marks(ids))))
         click_toggles("check_item", ["Tools"], ids, [(CHECK_ITEM_LABEL, ())])
 
+    def shortcut_item(window):
+        state["shortcuts"] = []
+        for script, expected in (
+                (THUNDERBIRD_SHORTCUT_ITEM, {"control", "alt", "y"}),
+                ('document.getElementById("sessionTestKey").setAttribute("modifiers", "accel,shift");', {"control", "shift", "y"}),
+                ('document.getElementById("sessionTestShortcutItem").removeAttribute("key");', set())):
+            main_window(script)
+            state["shortcuts"].append((expected, wait_shortcut(session, ("Tools", SHORTCUT_ITEM_LABEL), expected)))
+
+    def shortcuts_follow():
+        return bool(state.get("shortcuts")) and all(expected == found for expected, found in state["shortcuts"])
+
     def tap_alt_twice(window):
         menubar()
         session.call("movePointerAway")
@@ -4648,11 +4731,13 @@ def global_menu_thunderbird(session, checks, out_dir):
              (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs while Go, View and "
               "their submenus open", lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
              (folder_views, "with Unified Folders shown too, clicks on All Folders in View > Folders remove its check mark "
-              "and bring it back (global-menu-toggle-state.patch)", lambda window: toggled(state.get("folder_views"))),
+              "and bring it back (global-menu-item-changes.patch)", lambda window: toggled(state.get("folder_views"))),
              (layouts, "a click on Wide View in View > Layout moves the radio mark to it, and another click leaves it there",
               lambda window: toggled(state.get("layouts"))),
              (check_item, "a check item of the Tools menu shows the mark which a script sets, and a click removes it",
               lambda window: toggled(state.get("check_item"))),
+             (shortcut_item, "exports the shortcut of an item of the Tools menu as its key element changes, and none once "
+              "the item names no key element", lambda window: shortcuts_follow()),
              (message_window, "a message opened from a file in a window of its own does not show the menu bar toolbar",
               lambda window: hidden(state.get("message"))),
              (lambda window: None, "GNOME Shell finds the quit action of Thunderbird (quit-action.patch)",
@@ -4682,6 +4767,8 @@ def global_menu_thunderbird(session, checks, out_dir):
                                                      state.get("command_runs") == 1):
             checks.check(f"Tools showed the item of the enabled command as {state['enabled_command_item']}, and the "
                          f"command ran {state.get('command_runs')} times", False)
+        if "shortcuts" in state and not shortcuts_follow():
+            checks.check(f"the expected shortcuts and the exported ones were {state['shortcuts']}", False)
         for key in ("folder_views", "layouts", "check_item"):
             if key in state and not toggled(state[key]):
                 checks.check(f"the expected marks and the ones found after each step of {key} were {state[key]}", False)

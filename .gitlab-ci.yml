@@ -424,6 +424,7 @@ test_global_menu:
       - TEST:
           - global-menu-chromium
           - global-menu-firefox
+          - global-menu-firefox-shortcuts
           - global-menu-app-name
           - global-menu-quit-firefox
           - global-menu-quit-firefox-warning

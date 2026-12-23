@@ -1,0 +1,156 @@
+Description: Export the changes of check and radio marks and of shortcuts of menu items.
+ With the global menu bar (widget.gtk.global-menu.enabled), Firefox exports the menus of its menu bar with the dbusmenu
+ protocol, and exports them again when an attribute of an item changes which the export depends on. The checked
+ attribute, which has the mark of a check or radio item, was not among them, so the desktop showed a changed mark only
+ once something else of the menu bar changed too. Zoom Text Only in View > Zoom, for example, changed the zoom, and its
+ mark stayed as it was. The type attribute, which makes an item a check or radio item, and the key attribute, which
+ names the key element with its shortcut, were missing as well. A change of any of the three now exports the menus
+ again.
+ .
+ The key elements are outside of the menu bar, and nothing observed them, so the exported menus also kept the old
+ shortcut of an item after its key element changed, as about:keyboard changes it for a customized shortcut. The D-Bus
+ menu model now observes the key elements of its items, as the macOS menu bar does (nsMenuItemX::mKeyElement), and
+ exports the menus again when the key, the keycode or the modifiers of one change.
+ .
+ A click on an item in the desktop's menu also inverted the mark of a radio item which has it already, and so removed
+ it, while the menus in the window and the macOS menu bar (XULButtonElement::ExecuteMenu(), nsMenuItemX::DoCommand())
+ invert the mark of a check item and give one to a radio item without it. ActivateItem() now does the same.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-23
+--- a/widget/gtk/NativeMenuGtk.cpp
++++ b/widget/gtk/NativeMenuGtk.cpp
+@@ -8,6 +8,7 @@
+ #include <gtk/gtk.h>
+ 
+ #include <algorithm>
++#include <utility>
+ 
+ #include "AsyncDBus.h"
+ #include "DBusMenu.h"
+@@ -38,6 +39,7 @@
+ #include "nsLayoutUtils.h"
+ #include "nsPresContext.h"
+ #include "nsStubMutationObserver.h"
++#include "nsTHashSet.h"
+ #include "nsThreadUtils.h"
+ #include "nsUnicharUtils.h"
+ #include "nsWindow.h"
+@@ -87,7 +89,12 @@
+ 
+ static MOZ_CAN_RUN_SCRIPT void ActivateItem(dom::Element& aElement) {
+   if (Maybe<bool> checked = GetChecked(aElement)) {
+-    if (!aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
++    // A checked radio item stays checked, as in XULButtonElement::ExecuteMenu.
++    const bool isCheckedRadio =
++        *checked && aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::type,
++                                         nsGkAtoms::radio, eCaseMatters);
++    if (!isCheckedRadio &&
++        !aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
+                               nsGkAtoms::_false, eCaseMatters)) {
+       bool newValue = !*checked;
+       if (newValue) {
+@@ -310,8 +317,9 @@
+                                  const nsAttrValue*) {
+   if (NodeIsRelevant(*aElement) &&
+       (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
+-       aAttribute == nsGkAtoms::accesskey ||
+-       aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
++       aAttribute == nsGkAtoms::accesskey || aAttribute == nsGkAtoms::type ||
++       aAttribute == nsGkAtoms::checked || aAttribute == nsGkAtoms::disabled ||
++       aAttribute == nsGkAtoms::hidden)) {
+     DirtyModel();
+   } else if ((aAttribute == nsGkAtoms::src ||
+               aAttribute == nsGkAtoms::srcset) &&
+@@ -587,8 +595,13 @@
+ 
+   DbusmenuMenuitem* Root() const { return mRoot.get(); }
+ 
++  NS_DECL_NSIMUTATIONOBSERVER_ATTRIBUTECHANGED
++
+  protected:
+   ~MenubarModelDBus() override {
++    for (const auto& keyElement : mKeyElements) {
++      keyElement->RemoveMutationObserver(this);
++    }
+     Preferences::UnregisterCallback(IconColorSchemeChanged,
+                                     kDBusMenuIconColorSchemePref, this);
+   }
+@@ -600,20 +613,52 @@
+ 
+   void RecomputeModel() override;
+ 
++  // Observes the key element of aMenuItem, if it has one.
++  void ObserveKeyElement(const dom::Element& aMenuItem);
++
+   // Brings the children of aParent in line with the children of aElement.
+   // The dbusmenu protocol identifies items by id, and a new DbusmenuMenuitem
+   // gets a new id. We try to reuse existing items for elements that are still
+   // around to prevent the menu from closing unexpectedly when the tree changes,
+   // and to make submenus work better in general (some clients don't re-fetch
+   // submenus on layout changes properly).
+-  static void SyncChildren(DbusmenuMenuitem* aParent,
+-                           const dom::Element& aElement);
++  void SyncChildren(DbusmenuMenuitem* aParent, const dom::Element& aElement);
+ 
+   RefPtr<DbusmenuMenuitem> mRoot;
++  // The key elements of the exported items. They are outside of the menu bar,
++  // so each of them is observed.
++  nsTHashSet<nsRefPtrHashKey<dom::Element>> mKeyElements;
+ };
+ 
+ void MenubarModelDBus::RecomputeModel() {
++  const auto previousKeyElements = std::exchange(mKeyElements, {});
+   SyncChildren(mRoot.get(), *Element());
++  for (const auto& keyElement : previousKeyElements) {
++    if (!mKeyElements.Contains(keyElement)) {
++      keyElement->RemoveMutationObserver(this);
++    }
++  }
++}
++
++void MenubarModelDBus::AttributeChanged(dom::Element* aElement,
++                                        int32_t aNameSpaceID,
++                                        nsAtom* aAttribute,
++                                        AttrModType aModType,
++                                        const nsAttrValue* aOldValue) {
++  if (mKeyElements.Contains(aElement)) {
++    if (aAttribute == nsGkAtoms::key || aAttribute == nsGkAtoms::keycode ||
++        aAttribute == nsGkAtoms::modifiers) {
++      DirtyModel();
++    }
++    return;
++  }
++  // The key attribute of an item names its key element.
++  if (aAttribute == nsGkAtoms::key && NodeIsRelevant(*aElement)) {
++    DirtyModel();
++    return;
++  }
++  MenuModel::AttributeChanged(aElement, aNameSpaceID, aAttribute, aModType,
++                              aOldValue);
+ }
+ 
+ static const dom::Element* RelevantElementForKeys(
+@@ -1160,6 +1205,14 @@
+   CopyUTF16toUTF8(result, aResult);
+ }
+ 
++void MenubarModelDBus::ObserveKeyElement(const dom::Element& aMenuItem) {
++  auto* keyElement =
++      const_cast<dom::Element*>(RelevantElementForKeys(&aMenuItem));
++  if (keyElement != &aMenuItem && mKeyElements.EnsureInserted(keyElement)) {
++    keyElement->AddMutationObserverUnlessExists(this);
++  }
++}
++
+ void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
+                                     const dom::Element& aElement) {
+   AutoTArray<RefPtr<DbusmenuMenuitem>, 32> children;
+@@ -1185,6 +1238,7 @@
+       GetDBusLabel(*element, label);
+       dbusmenu_menuitem_property_set(item, DBUSMENU_MENUITEM_PROP_LABEL,
+                                      label.get());
++      ObserveKeyElement(*element);
+       UpdateAccel(item, element);
+       UpdateRadioOrCheck(item, element);
+       UpdateEnabled(item, element);

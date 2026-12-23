@@ -305,6 +305,11 @@ and V-Shell has closed the dialog it opens meanwhile:
                   their IDs while History and Bookmarks list their entries and their submenus open. The check mark of
                   Zoom Text Only in View > Zoom follows the clicks on it, and Basic Page Style in View > Page Style
                   keeps its radio mark when it is clicked again.
+  global-menu-firefox-shortcuts
+                  The shortcut which Firefox exports for New Window in its File menu follows the one set on
+                  about:keyboard, which changes an element outside of the menu bar: Ctrl+N at the start, the customized
+                  one, none once it is removed, and Ctrl+N again once it is reset. The test calls the functions of
+                  about:keyboard with Marionette.
   global-menu-vscode-editor-window
                   An editor window of Visual Studio Code, which View: New Empty Editor Window opens empty and Ctrl+K O
                   opens for the active editor, has no menu of its own, and the top bar shows the menu of the main window
@@ -329,7 +334,9 @@ and V-Shell has closed the dialog it opens meanwhile:
                   yet, such as Move To. It updates the exported items in place, so the items of File, Edit, View, Tools
                   and Help keep their IDs while Go, View and their submenus open. The check and radio marks of View >
                   Folders and View > Layout follow the clicks on their items, and the mark of a check item of the Tools
-                  menu follows a script which checks it. The test reads the state of the windows with Marionette.
+                  menu follows a script which checks it. Thunderbird exports the shortcut of an item of the Tools menu
+                  as its key element, which is outside of the menu bar, changes. The test reads the state of the windows
+                  with Marionette.
   global-menu-reenable
                   Disabling the extension makes global-menu-registrar give up its name and removes Signal's menu from
                   the top bar, and enabling it again brings the menu back, as Electron registers its windows again with
