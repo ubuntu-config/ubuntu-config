@@ -16,7 +16,8 @@ Description: Export the changes of check and radio marks and of shortcuts of men
  it, while the menus in the window and the macOS menu bar (XULButtonElement::ExecuteMenu(), nsMenuItemX::DoCommand())
  invert the mark of a check item and give one to a radio item without it. ActivateItem() now does the same.
 Author: Mitar
-Forwarded: no
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2109501
+Forwarded: https://phabricator.services.mozilla.com/D355290
 Last-Update: 2026-12-23
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp

@@ -18,7 +18,8 @@ Description: Export the changes of check and radio marks and of shortcuts of men
  .
  This is global-menu-item-changes.patch of patches/firefox/, backported to Gecko 153.
 Author: Mitar
-Forwarded: no
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2109501
+Forwarded: https://phabricator.services.mozilla.com/D355290
 Last-Update: 2026-12-23
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
