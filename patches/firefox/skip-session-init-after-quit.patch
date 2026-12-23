@@ -10,7 +10,8 @@ Description: Do not initialize the session store after quit was granted.
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=1764420
 Author: Mitar
 Forwarded: https://phabricator.services.mozilla.com/D350525
-Last-Update: 2026-12-09
+Applied-Upstream: 164, https://github.com/mozilla-firefox/firefox/commit/7e4cea7954a71669348316b642bfb2b4c747a811
+Last-Update: 2026-12-23
 ---
 diff --git a/browser/components/sessionstore/SessionStore.sys.mjs b/browser/components/sessionstore/SessionStore.sys.mjs
 --- a/browser/components/sessionstore/SessionStore.sys.mjs

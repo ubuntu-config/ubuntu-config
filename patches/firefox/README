@@ -110,14 +110,14 @@ quit-at-session-end.patch
     the same hang for a quit right after the start. skip-session-init-after-quit.patch skips the pending initialization
     once the quit was granted, as Firefox already does when the window closed first. The session file of the previous
     session then stays as it is, and the next start restores it as after a crash. It has no test, as the hang depends on
-    when SIGTERM arrives. Proposed for Mozilla bug 1764420 in D350525 on phabricator.services.mozilla.com.
+    when SIGTERM arrives. In Firefox 164, merged for Mozilla bug 1764420 from D350525 on
+    phabricator.services.mozilla.com.
 
     The session test in tests/session/ checks that logging out leaves sessionstore.jsonlz4 in the profile, which Firefox
     writes only when it quits cleanly, and that Firefox has quit before GNOME Shell shuts down. Drop
     sigterm-handler-after-app-shell.patch, tab-crash-without-frame-loader.patch and quit-at-session-end.patch once the
-    PPA's Firefox is 163 or newer, and skip-session-init-after-quit.patch once it has the fix of Mozilla bug 1764420.
-    Until then, after a version bump, check that XREMain::XRE_mainRun in toolkit/xre/nsAppRunner.cpp still runs after
-    XPCOM is initialized.
+    PPA's Firefox is 163 or newer, and skip-session-init-after-quit.patch once it is 164 or newer. Until then, after a
+    version bump, check that XREMain::XRE_mainRun in toolkit/xre/nsAppRunner.cpp still runs after XPCOM is initialized.
 
 global-menu-mnemonics.patch
 global-menu-icons.patch
