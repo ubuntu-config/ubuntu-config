@@ -206,11 +206,12 @@ quit-action.patch
 
     The session tests global-menu-quit-firefox and dock-quit-firefox check that GNOME Shell finds the action and that
     Quit of 7 windows, each on its own workspace, from the global menu and from the dock, quits Firefox so that its next
-    start restores all 7. Without the patch, the next start restores 5 of them. global-menu-quit-firefox-warning checks,
-    with "Confirm before closing multiple tabs" on, that Quit shows Firefox's warning, that cancelling it keeps Firefox
-    running with its windows, and that confirming it quits. Mozilla bug 1827994 asks for such an
-    action; the patch is not proposed there. After a version bump, check that nsWindow::RefreshWindowClass still runs
-    when a toplevel window is shown.
+    start restores all 7. Without the patch, the next start restores 5 of them, and all 7 since Firefox 164 (Mozilla bug
+    1818971). global-menu-quit-firefox-warning checks, with "Confirm before closing multiple tabs" on, that Quit shows
+    Firefox's warning, that cancelling it keeps Firefox running with its windows, and that confirming it quits. Proposed
+    for Mozilla bug 2109535 in D355344 on phabricator.services.mozilla.com, in a version for Firefox main which covers
+    X11 too. Drop the patch once the PPA's Firefox exports the action itself. After a version bump, check that
+    nsWindow::RefreshWindowClass still runs when a toplevel window is shown.
 
 wasm-sandboxed-libraries.patch (debian-series)
     Builds graphite, ogg, hunspell, expat, woff2 and soundtouch as wasm sandboxed libraries, as Mozilla's own
