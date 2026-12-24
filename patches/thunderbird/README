@@ -64,8 +64,8 @@ global-menu-item-marks.patch
     with two folder modes shown, All Folders in View > Folders showed and hid all folders, and its check mark stayed as
     it was. The session test global-menu-thunderbird checks the marks of View > Folders while All Folders is hidden and
     shown again, that a click on Wide View in View > Layout moves the radio mark to it and another click leaves it
-    there, and that a check item of the Tools menu shows the mark which a script sets. Drop the patch once the PPA's
-    Thunderbird has a Gecko with D355290.
+    there, and that a check item of the Tools menu shows the mark which a script sets. The fix is in Gecko 164 (Mozilla
+    bug 2109501), so drop the patch once the PPA's Thunderbird is 164 or newer.
 
 global-menu-item-shortcuts.patch
     The global-menu-item-shortcuts.patch of patches/firefox/, backported to Gecko 153: Thunderbird exports the shortcuts
@@ -74,10 +74,12 @@ global-menu-item-shortcuts.patch
 
 collapse-menubar-toolbar-with-global-menu.patch
     Keeps the menu bar toolbar collapsed while the desktop shows the menus of the menu bar, as Firefox does
-    (browser-init.js). Thunderbird showed the toolbar when a menu which the desktop opens fired popupshowing on its
-    popup, which revealed an empty toolbar until the window closed. The session test global-menu-thunderbird checks that
-    two taps of Alt and a menu which the top bar opens leave the toolbar collapsed in the main window and in a message
-    window, and that View > Toolbars does not list the menu bar.
+    (browser-init.js). Thunderbird showed the toolbar, empty, in the main window once the desktop opened a menu, which
+    fires popupshowing on its popup, until the window closed, and in the message window and the compose window from the
+    start. The session test global-menu-thunderbird checks that two taps of Alt and a menu which the top bar opens leave
+    the toolbar collapsed in the main window and in a message window, and that View > Toolbars does not list the menu
+    bar. Proposed for Thunderbird bug 2018986 in D355475 on phabricator.services.mozilla.com. Drop the patch once the
+    PPA's Thunderbird has its fix.
 
 quit-action.patch
     The quit-action.patch of patches/firefox/, backported to Gecko 153, where nsIAppStartup::Quit() has a result of its

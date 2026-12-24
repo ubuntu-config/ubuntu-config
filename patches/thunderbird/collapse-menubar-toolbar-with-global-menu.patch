@@ -1,28 +1,28 @@
 Description: Keep the menu bar toolbar collapsed while the desktop shows the menus of the menu bar.
  With the global menu bar (widget.gtk.global-menu.enabled), Gecko exports the menus of the menu bar to the desktop,
- which shows them, as macOS does. Gecko hides the exported menu bar in the window, but Thunderbird still showed its
- menu bar toolbar: a menu which the desktop opened fired popupshowing on its popup, which revealed the toolbar,
- empty, until the window closed (AutoHideMenubar). Firefox collapses its menu bar toolbar when
- Services.appinfo.nativeMenubar is true (browser-init.js), and Thunderbird now does the same in the main window, the
- message window and the compose window: the toolbar is collapsed, which also makes Gecko ignore Alt for the menu bar
- in it, it does not autohide, and it has no name, so that View > Toolbars and the context menus of the toolbars do
- not list it. The context menu of the unified toolbar leaves out its Menu Bar item, as on macOS.
+ which shows them, as macOS does, and hides the menu bar in the window. Thunderbird still showed its toolbar, empty: in
+ the main window once the desktop opened a menu, whose popupshowing event reveals the toolbar (AutoHideMenubar), until
+ the window closed, and in the message window and the compose window from the start.
+ .
+ Firefox collapses its menu bar toolbar when Services.appinfo.nativeMenubar is true (browser-init.js), and Thunderbird
+ now does the same in these windows: the toolbar is collapsed, which also makes Gecko ignore Alt for the menu bar in it,
+ it does not autohide, and it has no name, so that View > Toolbars and the context menus of the toolbars do not list it.
+ The context menu of the unified toolbar leaves out its Menu Bar item, as on macOS.
 Author: Mitar
-Forwarded: no
-Last-Update: 2026-12-16
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2018986
+Forwarded: https://phabricator.services.mozilla.com/D355475
+Last-Update: 2026-12-24
 --- a/comm/mail/base/content/messenger-customization.js
 +++ b/comm/mail/base/content/messenger-customization.js
-@@ -55,6 +55,18 @@
+@@ -55,6 +55,16 @@
    },
  
    init() {
-+    // With the global menu bar (widget.gtk.global-menu.enabled), the desktop
-+    // shows the menus of the menu bar, as macOS does. The toolbar which holds
-+    // the menu bar then stays collapsed, as in Firefox (browser-init.js), so
-+    // that neither Alt nor a menu which the desktop opens shows it, and it is
-+    // left out of the lists of toolbars, which list only toolbars with a name.
++    // The desktop shows the menus of the menu bar, so its toolbar stays
++    // collapsed. Lists of toolbars leave out a toolbar without a name.
 +    if (Services.appinfo.nativeMenubar) {
 +      this._node.collapsed = true;
++      this._node.removeAttribute("autohide");
 +      this._node.removeAttribute("data-l10n-id");
 +      this._node.removeAttribute("data-l10n-attrs");
 +      this._node.removeAttribute("toolbarname");
@@ -33,20 +33,28 @@ Last-Update: 2026-12-16
    },
 --- a/comm/mail/components/unifiedtoolbar/content/unified-toolbar.mjs
 +++ b/comm/mail/components/unifiedtoolbar/content/unified-toolbar.mjs
-@@ -227,9 +227,14 @@
+@@ -13,10 +13,6 @@
+ 
+ const { XPCOMUtils } = ChromeUtils.importESModule(
+   "resource://gre/modules/XPCOMUtils.sys.mjs"
+-);
+-
+-var { AppConstants } = ChromeUtils.importESModule(
+-  "resource://gre/modules/AppConstants.sys.mjs"
+ );
+ 
+ const lazy = {};
+@@ -227,9 +223,11 @@
      event.stopPropagation();
      const popup = document.getElementById("unifiedToolbarMenu");
  
 -    // If not Mac OS, set checked attribute for menu item, otherwise remove item.
-+    // Unless the desktop shows the menus of the menu bar, as on macOS and with
-+    // the global menu bar, set checked attribute for menu item, otherwise remove
-+    // item.
++    // The menu item shows the menu bar in the window. If the desktop shows the
++    // menus instead, as on macOS, remove item, otherwise set its checked
++    // attribute.
      const menuBarMenuItem = document.getElementById("menuBarToggleVisible");
 -    if (AppConstants.platform != "macosx") {
-+    if (
-+      AppConstants.platform != "macosx" &&
-+      !Services.appinfo.nativeMenubar
-+    ) {
++    if (!Services.appinfo.nativeMenubar) {
        const menubarToolbar = document.getElementById("toolbar-menubar");
        menuBarMenuItem.toggleAttribute(
          "checked",

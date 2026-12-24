@@ -187,8 +187,8 @@ global-menu-item-marks.patch
 
     The session test global-menu-firefox checks that clicks on Zoom Text Only give it a check mark and remove it, and
     that a click on Basic Page Style in View > Page Style, which has the radio mark, leaves the mark there. The second
-    check fails only with the marks exported and without the change for radio items. Proposed for Mozilla bug 2109501 in
-    D355290 on phabricator.services.mozilla.com. Drop the patch once the PPA's Firefox has its fix.
+    check fails only with the marks exported and without the change for radio items. The patch is in Firefox 164, merged
+    for Mozilla bug 2109501 from D355290. Drop it once the PPA's Firefox is 164 or newer.
 
 global-menu-item-shortcuts.patch
     Exports the shortcuts of menu items as they change. The shortcut of an item is in a key element, which is outside of

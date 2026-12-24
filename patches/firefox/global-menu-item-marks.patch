@@ -12,6 +12,7 @@ Description: Export the changes of the marks of check and radio menu items.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2109501
 Forwarded: https://phabricator.services.mozilla.com/D355290
+Applied-Upstream: 164, https://github.com/mozilla-firefox/firefox/commit/ba5f800a877a6ab98d5de038878b5a479f239c3e
 Last-Update: 2026-12-24
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
