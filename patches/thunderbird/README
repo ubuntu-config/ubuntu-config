@@ -58,15 +58,19 @@ global-menu-command-items.patch
     command was enabled, and that a click runs the command. The fix is in Gecko 164 (Mozilla bug 2106804), so drop the
     patch once the PPA's Thunderbird is 164 or newer.
 
-global-menu-item-changes.patch
-    The global-menu-item-changes.patch of patches/firefox/, backported to Gecko 153: the marks of check and radio items
-    and the shortcuts of all items follow their elements. Without it, the top bar showed the old mark until something
-    else of the menu bar changed too: with two folder modes shown, All Folders in View > Folders showed and hid all
-    folders, and its check mark stayed as it was. The session test global-menu-thunderbird checks the marks of View >
-    Folders while All Folders is hidden and shown again, that a click on Wide View in View > Layout moves the radio mark
-    to it and another click leaves it there, that a check item of the Tools menu shows the mark which a script sets, and
-    that Thunderbird exports the shortcut of an item as its key element changes. Proposed for Mozilla bug 2109501 in
-    D355290 on phabricator.services.mozilla.com. Drop the patch once the PPA's Thunderbird has a Gecko with its fix.
+global-menu-item-marks.patch
+    The global-menu-item-marks.patch of patches/firefox/, backported to Gecko 153: the marks of check and radio items
+    follow their elements. Without it, the top bar showed the old mark until something else of the menu bar changed too:
+    with two folder modes shown, All Folders in View > Folders showed and hid all folders, and its check mark stayed as
+    it was. The session test global-menu-thunderbird checks the marks of View > Folders while All Folders is hidden and
+    shown again, that a click on Wide View in View > Layout moves the radio mark to it and another click leaves it
+    there, and that a check item of the Tools menu shows the mark which a script sets. Drop the patch once the PPA's
+    Thunderbird has a Gecko with D355290.
+
+global-menu-item-shortcuts.patch
+    The global-menu-item-shortcuts.patch of patches/firefox/, backported to Gecko 153: Thunderbird exports the shortcuts
+    of menu items as they change. The session test global-menu-thunderbird checks the exported shortcut of an item as
+    its key element changes. Drop the patch once the PPA's Thunderbird has a Gecko with D355354.
 
 collapse-menubar-toolbar-with-global-menu.patch
     Keeps the menu bar toolbar collapsed while the desktop shows the menus of the menu bar, as Firefox does
@@ -77,12 +81,12 @@ collapse-menubar-toolbar-with-global-menu.patch
 
 quit-action.patch
     The quit-action.patch of patches/firefox/, backported to Gecko 153, where nsIAppStartup::Quit() has a result of its
-    own: Thunderbird exports the action "quit" on the session bus, which every toplevel window and dialog announces on
-    Wayland, so that Quit in GNOME Shell's dash and app grid, in Ubuntu Dock and in the menu of the application's name
-    of the global menu quits Thunderbird as a whole, and not by closing its windows one by one. The session test
-    global-menu-thunderbird checks that GNOME Shell finds the action, which fails without the patch, and that Quit in
-    the menu of the application's name then ends Thunderbird with its main window and a message window open. Drop the
-    patch together with its Firefox counterpart.
+    own: Thunderbird exports the action "quit" on the session bus with a GtkApplication, and GTK announces it for every
+    toplevel window and dialog, so that Quit in GNOME Shell's dash and app grid, in Ubuntu Dock and in the menu of the
+    application's name of the global menu quits Thunderbird as a whole, and not by closing its windows one by one. The
+    session test global-menu-thunderbird checks that GNOME Shell finds the action, which fails without the patch, and
+    that Quit in the menu of the application's name then ends Thunderbird with its main window and a message window
+    open. Drop the patch together with its Firefox counterpart.
 
 build-id-from-changelog.patch (debian-series)
     The same as in patches/firefox/: every rebuild has a build ID of its own, so that a profile discards the scripts it

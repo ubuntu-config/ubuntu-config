@@ -1,26 +1,16 @@
-Description: Export the changes of check and radio marks and of shortcuts of menu items.
+Description: Export the changes of the shortcuts of menu items.
  With the global menu bar (widget.gtk.global-menu.enabled), Thunderbird exports the menus of its menu bar with the
- dbusmenu protocol, and exports them again when an attribute of an item changes which the export depends on. The checked
- attribute, which has the mark of a check or radio item, was not among them, so the desktop showed a changed mark only
- once something else of the menu bar changed too. With two folder modes shown, All Folders in View > Folders showed and
- hid all folders, and its mark stayed as it was. The type attribute, which makes an item a check or radio item, and the
- key attribute, which names the key element with its shortcut, were missing as well. A change of any of the three now
- exports the menus again.
+ dbusmenu protocol, and exports them again when an attribute of an item changes which the export depends on. The
+ shortcut of an item is in the key element which its key attribute names. The key elements are outside of the menu bar,
+ and nothing observed them, so the exported menus kept the old shortcut of an item after its key element changed. The
+ D-Bus menu model now observes the key elements of its items, as the macOS menu bar does (nsMenuItemX::mKeyElement), and
+ exports the menus again when the key, the keycode or the modifiers of one change, or the key attribute of an item.
  .
- The key elements are outside of the menu bar, and nothing observed them, so the exported menus also kept the old
- shortcut of an item after its key element changed. The D-Bus menu model now observes the key elements of its items, as
- the macOS menu bar does (nsMenuItemX::mKeyElement), and exports the menus again when the key, the keycode or the
- modifiers of one change.
- .
- A click on an item in the desktop's menu also inverted the mark of a radio item which has it already, and so removed
- it, while the menus in the window and the macOS menu bar (XULButtonElement::ExecuteMenu(), nsMenuItemX::DoCommand())
- invert the mark of a check item and give one to a radio item without it. ActivateItem() now does the same.
- .
- This is global-menu-item-changes.patch of patches/firefox/, backported to Gecko 153.
+ This is global-menu-item-shortcuts.patch of patches/firefox/, backported to Gecko 153.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2109501
-Forwarded: https://phabricator.services.mozilla.com/D355290
-Last-Update: 2026-12-23
+Forwarded: https://phabricator.services.mozilla.com/D355354
+Last-Update: 2026-12-24
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
 @@ -26,6 +26,7 @@
@@ -39,33 +29,7 @@ Last-Update: 2026-12-23
  #include <dlfcn.h>
  #include <gtk/gtk.h>
  
-@@ -83,7 +85,12 @@
- 
- static MOZ_CAN_RUN_SCRIPT void ActivateItem(dom::Element& aElement) {
-   if (Maybe<bool> checked = GetChecked(aElement)) {
--    if (!aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
-+    // A checked radio item stays checked, as in XULButtonElement::ExecuteMenu.
-+    const bool isCheckedRadio =
-+        *checked && aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::type,
-+                                         nsGkAtoms::radio, eCaseMatters);
-+    if (!isCheckedRadio &&
-+        !aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
-                               nsGkAtoms::_false, eCaseMatters)) {
-       bool newValue = !*checked;
-       if (newValue) {
-@@ -301,8 +308,9 @@
-                                  const nsAttrValue*) {
-   if (NodeIsRelevant(*aElement) &&
-       (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
--       aAttribute == nsGkAtoms::accesskey ||
--       aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
-+       aAttribute == nsGkAtoms::accesskey || aAttribute == nsGkAtoms::type ||
-+       aAttribute == nsGkAtoms::checked || aAttribute == nsGkAtoms::disabled ||
-+       aAttribute == nsGkAtoms::hidden)) {
-     DirtyModel();
-   } else if ((aAttribute == nsGkAtoms::src ||
-               aAttribute == nsGkAtoms::srcset) &&
-@@ -529,8 +537,13 @@
+@@ -535,8 +537,13 @@
  
    DbusmenuMenuitem* Root() const { return mRoot.get(); }
  
@@ -79,7 +43,7 @@ Last-Update: 2026-12-23
      Preferences::UnregisterCallback(IconColorSchemeChanged,
                                      kDBusMenuIconColorSchemePref, this);
    }
-@@ -542,20 +555,52 @@
+@@ -548,20 +555,49 @@
  
    void RecomputeModel() override;
  
@@ -117,16 +81,13 @@ Last-Update: 2026-12-23
 +                                        nsAtom* aAttribute,
 +                                        AttrModType aModType,
 +                                        const nsAttrValue* aOldValue) {
-+  if (mKeyElements.Contains(aElement)) {
-+    if (aAttribute == nsGkAtoms::key || aAttribute == nsGkAtoms::keycode ||
-+        aAttribute == nsGkAtoms::modifiers) {
++  if (aAttribute == nsGkAtoms::key || aAttribute == nsGkAtoms::keycode ||
++      aAttribute == nsGkAtoms::modifiers) {
++    // The shortcut of an item is in its key element, which the key attribute of
++    // the item names, or in the item itself.
++    if (mKeyElements.Contains(aElement) || NodeIsRelevant(*aElement)) {
 +      DirtyModel();
 +    }
-+    return;
-+  }
-+  // The key attribute of an item names its key element.
-+  if (aAttribute == nsGkAtoms::key && NodeIsRelevant(*aElement)) {
-+    DirtyModel();
 +    return;
 +  }
 +  MenuModel::AttributeChanged(aElement, aNameSpaceID, aAttribute, aModType,
@@ -134,7 +95,7 @@ Last-Update: 2026-12-23
  }
  
  static const dom::Element* RelevantElementForKeys(
-@@ -1113,6 +1158,14 @@
+@@ -1119,6 +1155,14 @@
    CopyUTF16toUTF8(result, aResult);
  }
  
@@ -149,7 +110,7 @@ Last-Update: 2026-12-23
  void MenubarModelDBus::SyncChildren(DbusmenuMenuitem* aParent,
                                      const dom::Element& aElement) {
    AutoTArray<RefPtr<DbusmenuMenuitem>, 32> children;
-@@ -1138,6 +1191,7 @@
+@@ -1144,6 +1188,7 @@
        GetDBusLabel(*element, label);
        dbusmenu_menuitem_property_set(item, DBUSMENU_MENUITEM_PROP_LABEL,
                                       label.get());

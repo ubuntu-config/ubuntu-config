@@ -3987,7 +3987,7 @@ def global_menu_firefox(session, checks, out_dir):
     Cut, Copy and Delete disabled, after typing into the address bar and selecting the text Undo, Cut and Copy enabled
     and Redo disabled, and once Undo in the top bar ran, Redo enabled.
 
-    With global-menu-item-changes.patch, the marks of the check and radio items follow their elements also when nothing
+    With global-menu-item-marks.patch, the marks of the check and radio items follow their elements also when nothing
     else of the menus changes: a click on Zoom Text Only in View > Zoom gives it a check mark, and another click removes
     it, and a click on Basic Page Style in View > Page Style, which has the radio mark, leaves the mark there."""
     pages = pathlib.Path.home() / "pages"
@@ -4220,7 +4220,7 @@ def global_menu_firefox(session, checks, out_dir):
                                      "while History and Bookmarks list their entries and their submenus open",
                                      lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
                                     (zoom_text_only, "clicks on Zoom Text Only in View > Zoom give it a check mark and "
-                                     "remove it (global-menu-item-changes.patch)",
+                                     "remove it (global-menu-item-marks.patch)",
                                      lambda window: toggled(history.get("zoom"))),
                                     (basic_page_style, "a click on Basic Page Style in View > Page Style, which has the "
                                      "radio mark, leaves the mark there", lambda window: toggled(history.get("page_style"))),
@@ -4318,7 +4318,7 @@ class Marionette:
 def global_menu_firefox_shortcuts(session, checks, out_dir):
     """The shortcut which Firefox exports for New Window in its File menu follows the one which the user sets on
     about:keyboard, although Firefox then changes only the key element, which is outside of the menu bar
-    (global-menu-item-changes.patch): Ctrl+N at the start, the customized one, none once it is removed, and Ctrl+N again
+    (global-menu-item-shortcuts.patch): Ctrl+N at the start, the customized one, none once it is removed, and Ctrl+N again
     once it is reset. Marionette calls the functions which about:keyboard calls."""
     install_global_menu(session)
     session.login()
@@ -4468,7 +4468,7 @@ def global_menu_thunderbird(session, checks, out_dir):
     selected, so Thunderbird updates its edit commands also for the Edit menu which the top bar opens.
 
     The marks of the check and radio items follow their elements also when nothing else of the menus changes
-    (global-menu-item-changes.patch): with Unified Folders shown too, a click on All Folders in View > Folders hides all
+    (global-menu-item-marks.patch): with Unified Folders shown too, a click on All Folders in View > Folders hides all
     folders and removes its check mark, and the next one brings both back. A click on Wide View in View > Layout moves
     the radio mark to it, and another click on it leaves the mark there. A check item of the Tools menu which a script
     checks shows its mark, and a click removes it. The shortcut of an item of the Tools menu follows its key element,
@@ -4731,7 +4731,7 @@ def global_menu_thunderbird(session, checks, out_dir):
              (read_exported("end"), "the items of File, Edit, View, Tools and Help keep their IDs while Go, View and "
               "their submenus open", lambda window: kept_ids(exported.get("start"), exported.get("end"), static)),
              (folder_views, "with Unified Folders shown too, clicks on All Folders in View > Folders remove its check mark "
-              "and bring it back (global-menu-item-changes.patch)", lambda window: toggled(state.get("folder_views"))),
+              "and bring it back (global-menu-item-marks.patch)", lambda window: toggled(state.get("folder_views"))),
              (layouts, "a click on Wide View in View > Layout moves the radio mark to it, and another click leaves it there",
               lambda window: toggled(state.get("layouts"))),
              (check_item, "a check item of the Tools menu shows the mark which a script sets, and a click removes it",

@@ -8,4 +8,5 @@ global-menu-icon-color-scheme.patch
 collapse-menubar-toolbar-with-global-menu.patch
 quit-action.patch
 global-menu-command-items.patch
-global-menu-item-changes.patch
+global-menu-item-marks.patch
+global-menu-item-shortcuts.patch
