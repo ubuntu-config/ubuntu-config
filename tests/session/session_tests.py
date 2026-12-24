@@ -5005,6 +5005,108 @@ def quit_firefox_warning(session, checks, process):
     return {"before": before, "after": after}
 
 
+# A page which asks before it is left once text was typed into it, and shows the length of the text in its title.
+UNSAVED_PAGE = """<!DOCTYPE html><title>unsaved</title><textarea autofocus></textarea><script>
+const field = document.querySelector("textarea");
+field.addEventListener("input", () => { document.title = `unsaved ${field.value.length}`; });
+addEventListener("beforeunload", event => { if (field.value) event.preventDefault(); });
+</script>
+"""
+
+
+@test
+def global_menu_quit_firefox_unsaved(session, checks, out_dir):
+    """With three windows, each on a workspace of its own, the second of which has a page with text typed into it, Quit
+    in the menu of Firefox's name shows the page's question whether to leave it before any window closes, as the quit
+    action of patches/firefox/quit-action.patch quits Firefox as a whole. Staying on the page keeps all three windows
+    and the text. GNOME Shell otherwise closes the windows one by one, and only the window of that page stays. Leaving
+    the page the next time quits Firefox so that its next start restores all three windows."""
+    pages = pathlib.Path.home() / "pages"
+    write_pages(pages, ["page-1", "page-3"])
+    (pages / "unsaved.html").write_text(UNSAVED_PAGE)
+    server = serve(pages)
+    try:
+        return quit_firefox_unsaved(session, checks, r"^/usr/lib/firefox/firefox( |$)")
+    finally:
+        server.terminate()
+
+
+def quit_firefox_unsaved(session, checks, process):
+    """The steps of global_menu_quit_firefox_unsaved, while its web server runs."""
+    opened = [(1, "page-1"), (2, "unsaved"), (3, "page-3")]
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{FIREFOX}']")
+    install_global_menu(session)
+    session.login()
+
+    def summaries():
+        return str([window_summary(w) for w in session.windows(FIREFOX)])
+
+    def shown(title):
+        return find(session.windows(FIREFOX), titled(title))
+
+    def activate_unsaved():
+        window = shown("unsaved")
+        session.call("activateWindow", window["id"])
+        wait_for(lambda: (shown("unsaved") or {}).get("focused"), 10)
+        time.sleep(1)
+
+    for workspace, page in opened:
+        session.call("activateWorkspace", workspace)
+        known = {w["id"] for w in session.windows(FIREFOX)}
+        session.call("clickDockIcon", FIREFOX)
+        if not shown_window(session, FIREFOX, lambda w, known=known: w["id"] not in known, 60):
+            checks.check(f"a window opened on workspace {workspace + 1}", False, summaries())
+            return {}
+        time.sleep(2)
+        session.press("l", "Control_L")
+        time.sleep(0.5)
+        session.type_text(f"localhost:{WEB_PORT}/{page}.html\n")
+        checks.check(f"a window shows {page}", bool(wait_for(lambda page=page: shown(page), 30)), summaries())
+        if page == "unsaved":
+            time.sleep(1)
+            session.type_text("abc")
+            checks.check("the page has the typed text", bool(wait_for(lambda: shown("unsaved 3"), 10)), summaries())
+    # Firefox saves its session within a few seconds of a change.
+    time.sleep(5)
+    before = session.windows(FIREFOX)
+
+    click_path(session, ["Firefox", "Quit 3 Windows"])
+    time.sleep(5)
+    checks.check("Quit keeps all three windows open while the page asks", len(session.windows(FIREFOX)) == 3, summaries())
+    if not shown("unsaved"):
+        return {"before": before}
+    activate_unsaved()
+    session.press("Escape")
+    time.sleep(3)
+    session.type_text("d")
+    checks.check("staying on the page keeps its text, and more can be typed", bool(wait_for(lambda: shown("unsaved 4"), 10)),
+                 summaries())
+    checks.check("staying on the page keeps all three windows", len(session.windows(FIREFOX)) == 3 and
+                 all(shown(page) for _, page in opened), summaries())
+
+    count = len(session.windows(FIREFOX))
+    click_path(session, ["Firefox", "Quit" if count == 1 else f"Quit {count} Windows"])
+    time.sleep(5)
+    if shown("unsaved"):
+        activate_unsaved()
+        session.press("Return")
+    gone = wait_for(lambda: not session.windows(FIREFOX) and not processes(process), 30)
+    checks.check("leaving the page quits Firefox", bool(gone), summaries())
+    checks.check("the session is saved for the next start", firefox_session_saved())
+
+    session.call("activateWorkspace", 5)
+    session.call("clickDockIcon", FIREFOX)
+    wait_for(lambda: all(shown(page) for _, page in opened), 60)
+    time.sleep(3)
+    after = session.windows(FIREFOX)
+    for workspace, page in opened:
+        window = find(after, titled(page))
+        checks.check(f"the next start restores the window with {page} to its workspace",
+                     bool(window) and window["workspace"] == workspace, str([window_summary(w) for w in after]))
+    session.logout()
+    return {"before": before, "after": after}
+
+
 @test
 def dock_quit_isolated(session, checks, out_dir):
     """With the windows of other workspaces hidden from Ubuntu Dock, which the configured desktop sets, Quit in the menu

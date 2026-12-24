@@ -213,7 +213,9 @@ quit-action.patch
     Quit of 7 windows, each on its own workspace, from the global menu and from the dock, quits Firefox so that its next
     start restores all 7. Without the patch, the next start restores 5 of them, and all 7 since Firefox 164 (Mozilla bug
     1818971). global-menu-quit-firefox-warning checks, with "Confirm before closing multiple tabs" on, that Quit shows
-    Firefox's warning, that cancelling it keeps Firefox running with its windows, and that confirming it quits. The
+    Firefox's warning, that cancelling it keeps Firefox running with its windows, and that confirming it quits.
+    global-menu-quit-firefox-unsaved checks that Quit with typed text in one of three windows closes none of them when
+    the user stays on that page. Without the patch, only the window of that page stays, also since Firefox 164. The
     patch is a backport of D355350 on phabricator.services.mozilla.com, proposed for Mozilla bug 2109535. Since Firefox
     164, Quit() sends the notification itself. Drop the patch once the PPA's Firefox exports the action itself.
 

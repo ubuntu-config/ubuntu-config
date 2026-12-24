@@ -378,6 +378,12 @@ and V-Shell has closed the dialog it opens meanwhile:
                   windows with a page each, Quit in the menu of the application's name shows Firefox's warning about
                   closing the windows. Escape cancels it, and Firefox keeps running with both windows. Return confirms
                   it, Firefox quits, and its next start restores both windows.
+  global-menu-quit-firefox-unsaved
+                  With three windows of Firefox, one of them with a page with typed text which asks before it is left,
+                  Quit in the menu of the application's name shows the question before any window closes. Escape stays
+                  on the page and keeps all three windows and the text, while GNOME Shell closing the windows one by one
+                  would keep only that window. Return leaves the page, Firefox quits, and its next start restores all
+                  three windows.
 
 The tests text-editor, ptyxis and firefox also check that no restored window demands attention. The test chromium
 only records such windows in its result.json: Chromium asks mutter to activate every window it restores, without an

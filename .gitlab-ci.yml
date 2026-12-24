@@ -428,6 +428,7 @@ test_global_menu:
           - global-menu-app-name
           - global-menu-quit-firefox
           - global-menu-quit-firefox-warning
+          - global-menu-quit-firefox-unsaved
         SESSION_TEST_APPS: ""
 
 # Chromium runs with its sandbox, which needs the namespaces a privileged container allows, as on GitLab's hosted
