@@ -34,6 +34,15 @@ ding-manage-window-before-map.patch
     NG, from version 51.0.9 of its GTK 4 port to the GTK 3 version Ubuntu 26.04 ships. Drop the patch once Ubuntu
     26.04 ships a Desktop Icons NG which manages its windows on the window-created signal of the display.
 
+    Mutter does not focus a desktop window when it maps one, and Desktop Icons NG activated the window only when the
+    overview closed. At some logins with V-Shell the overview closed before the window was mapped, so the activation
+    had no effect, no window had the keyboard focus, and the keys did nothing on the desktop until a click or a switch
+    of workspaces. In addition to the backported change, the patch therefore activates a window also when a desktop
+    window is mapped while no window has the focus. Upstream does not do that, so check the session test
+    login-desktop-focus before dropping the patch. It checks after logging in, with and without V-Shell, that the
+    desktop has the keyboard focus and that its keys work. In the session test container, no window had the focus after
+    6 of 52 logins with V-Shell without this part, and the desktop had it after all of 40 with it.
+
     The package has no tests of Desktop Icons NG. In the session test container, with a focused Text Editor window,
     each of 8 restarts of the desktop process moved the focus to the desktop for a moment without the patch, and none
     of 8 did with it. The desktop window stays a desktop window on every workspace and out of the window list.

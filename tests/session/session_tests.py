@@ -38,14 +38,16 @@ def test(function):
     return function
 
 
-def write_desktop_file(directory, app_id, name, command):
-    """Writes a desktop file, whose command line is a shell's, with % escaped as the Exec key needs it."""
+def write_desktop_file(directory, app_id, name, command, extra=""):
+    """Writes a desktop file, whose command line is a shell's, with % escaped as the Exec key needs it, and with extra
+    as further lines."""
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{app_id}.desktop").write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={name}\n"
         f"Exec=sh -c '{command.replace('%', '%%')}'\n"
+        f"{extra}"
     )
 
 
@@ -108,6 +110,13 @@ def shown_window(session, app, predicate, timeout=20):
     should, the focus, and returns it, or the matching window as it is after timeout, or None."""
     shown = wait_for(lambda: find(session.windows(app), lambda w: predicate(w) and w["width"] > 0 and w["focused"]), timeout)
     return shown or find(session.windows(app), predicate)
+
+
+def close_window(session, app, window):
+    """Closes a window of the application as its close button does, and returns whether it is gone within 10 seconds."""
+    session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {window['id']})"
+                 ".delete(global.get_current_time()); return true; })()")
+    return bool(wait_for(lambda: not find(session.windows(app), lambda w: w["id"] == window["id"]), 10))
 
 
 def window_summary(window):
@@ -1122,9 +1131,7 @@ def desktop_selection(session, checks, out_dir):
         press("Return")
         window = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["id"] not in before), 10)
         if window:
-            session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {window['id']})"
-                         ".delete(global.get_current_time()); return true; })()")
-            wait_for(lambda: not find(session.windows(TEXT_EDITOR), lambda w: w["id"] == window["id"]), 10)
+            close_window(session, TEXT_EDITOR, window)
             time.sleep(1)
         return bool(window) and f"{name}.txt" in (window["title"] or ""), window and window["title"]
 
@@ -1213,9 +1220,7 @@ def desktop_preview_and_focus(session, checks, out_dir):
         return wait_for(lambda: (lambda uris: uris[before] if len(uris) > before else None)(previewed()), 5)
 
     def close(window):
-        session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {window['id']})"
-                     ".delete(global.get_current_time()); return true; })()")
-        return wait_for(lambda: not find(session.windows(TEXT_EDITOR), lambda w: w["id"] == window["id"]), 10)
+        return close_window(session, TEXT_EDITOR, window)
 
     since = time.time()
     subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--", "python3", "-I",
@@ -2555,6 +2560,19 @@ TOP_BAR_EXTENSIONS = {"just-perfection-desktop@just-perfection": "just-perfectio
                       "vertical-workspaces@G-dH.github.com": "vertical-workspaces"}
 
 
+def install_top_bar_extensions(session):
+    """Enables Just Perfection and V-Shell with this repository's settings at the next login, as the configured desktop
+    has them."""
+    for name in TOP_BAR_EXTENSIONS.values():
+        with open(REPO_DIR / "gnome-extensions" / f"{name}.dconf") as settings:
+            subprocess.run(["dconf", "load", f"/org/gnome/shell/extensions/{name}/"], stdin=settings, check=True)
+    session.enable_extensions(*TOP_BAR_EXTENSIONS)
+    # The virtual pointer's first move into the top bar would otherwise open the overview through the hot corner. V-Shell
+    # sets enable-hot-corners from its own setting whenever it enables, so the hot corner is turned off there too.
+    session.gsettings("org.gnome.desktop.interface", "enable-hot-corners", "false")
+    subprocess.run(["dconf", "write", "/org/gnome/shell/extensions/vertical-workspaces/hot-corner-action", "0"], check=True)
+
+
 def install_global_menu(session):
     """Installs global-menu@mitar.tnode.com for the test user and enables it at the next login, after Just Perfection
     and V-Shell with this repository's settings, as the configured desktop has them, which shows the clock at the far
@@ -2563,14 +2581,8 @@ def install_global_menu(session):
     extensions.mkdir(parents=True, exist_ok=True)
     shutil.rmtree(extensions / GLOBAL_MENU, ignore_errors=True)
     shutil.copytree(REPO_DIR / "gnome-extensions" / GLOBAL_MENU, extensions / GLOBAL_MENU)
-    for name in TOP_BAR_EXTENSIONS.values():
-        with open(REPO_DIR / "gnome-extensions" / f"{name}.dconf") as settings:
-            subprocess.run(["dconf", "load", f"/org/gnome/shell/extensions/{name}/"], stdin=settings, check=True)
-    session.enable_extensions(*TOP_BAR_EXTENSIONS, GLOBAL_MENU)
-    # The virtual pointer's first move into the top bar would otherwise open the overview through the hot corner. V-Shell
-    # sets enable-hot-corners from its own setting whenever it enables, so the hot corner is turned off there too.
-    session.gsettings("org.gnome.desktop.interface", "enable-hot-corners", "false")
-    subprocess.run(["dconf", "write", "/org/gnome/shell/extensions/vertical-workspaces/hot-corner-action", "0"], check=True)
+    install_top_bar_extensions(session)
+    session.enable_extensions(GLOBAL_MENU)
 
 
 def menu_state(session):
@@ -5228,6 +5240,125 @@ def overview_launch_focus(session, checks, out_dir):
     session.call("activateWorkspace", 2)
     time.sleep(1)
     launch("on an empty workspace")
+    session.logout()
+    return {}
+
+
+def desktop_focused(session):
+    """Returns whether a desktop window of Desktop Icons NG has the keyboard focus."""
+    return any(w["focused"] for w in session.call("desktopWindows"))
+
+
+@test
+def login_desktop_focus(session, checks, out_dir):
+    """After logging in without any window, the overview, which GNOME Shell shows while it starts, is closed, and the
+    desktop has the keyboard focus, so that its keys work: Down and Return open the file on it. This holds with Ubuntu's
+    extensions alone, and with Just Perfection and V-Shell with this repository's settings, where V-Shell closes the
+    overview."""
+    desktop = pathlib.Path.home() / "Desktop"
+    desktop.mkdir(exist_ok=True)
+    (desktop / "on-desktop.txt").write_text("on the desktop\n")
+    session.gsettings("org.gnome.shell.extensions.ding", "show-trash", "false")
+    session.gsettings("org.gnome.shell.extensions.ding", "show-home", "false")
+
+    for what in ("with Ubuntu's extensions", "with Just Perfection and V-Shell"):
+        if what == "with Just Perfection and V-Shell":
+            install_top_bar_extensions(session)
+        session.login()
+        # The extensions change the overview and the focus for a moment after they are enabled.
+        time.sleep(5)
+        state = session.eval("({overview: Main.overview.visible, modals: Main.modalCount, "
+                             "focus: global.display.focus_window?.title ?? null})")
+        checks.check(f"{what}, the overview is closed after logging in", state["overview"] is False and state["modals"] == 0, str(state))
+        checks.check(f"{what}, the desktop has the keyboard focus after logging in", desktop_focused(session), str(state))
+        session.press("Down")
+        time.sleep(1)
+        session.press("Return")
+        opened = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: "on-desktop.txt" in (w["title"] or "")), 20)
+        checks.check(f"{what}, Down and Return on the desktop open the file on it", bool(opened),
+                     str([window_summary(w) for w in session.windows()]))
+        if opened:
+            close_window(session, TEXT_EDITOR, opened)
+        session.logout()
+    return {}
+
+
+@test
+def launch_focus_window_closed(session, checks, out_dir):
+    """With focus-new-windows set to strict, an application clicked in Ubuntu Dock receives the focus also when another
+    window closes while it starts, as the splash screen of LibreOffice does. Text Editor starts 4 seconds after the
+    click, and meanwhile one of two windows of Ptyxis closes, the one without the focus. Desktop Icons NG must not
+    activate the other one then (patches/gnome-shell-ubuntu-extensions/ding-leave-focus-to-launches.patch)."""
+    home = pathlib.Path.home()
+    (home / "slow.txt").write_text("slow\n")
+    write_desktop_file(home / ".local/share/applications", "slow-start", "Slow start",
+                       f"sleep 4; exec gnome-text-editor {home}/slow.txt", "StartupNotify=true\n")
+    session.gsettings("org.gnome.shell", "favorite-apps", "['slow-start.desktop']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+    windows = []
+    for _ in range(2):
+        session.call("openNewWindow", PTYXIS)
+        window = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["width"] > 0 and w["id"] not in [o["id"] for o in windows]), 20)
+        if window:
+            windows.append(window)
+    checks.check("Ptyxis has two windows", len(windows) == 2, str([window_summary(w) for w in session.windows()]))
+    if len(windows) != 2:
+        return {}
+    closing, focused = windows
+    session.call("activateWindow", focused["id"])
+    wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] == focused["id"] and w["focused"]), 10)
+    time.sleep(1)
+
+    session.call("pointAtDockIconAndClick", "slow-start.desktop")
+    time.sleep(1)
+    checks.check("a window closes while the application starts", close_window(session, PTYXIS, closing) and not session.windows(TEXT_EDITOR),
+                 str([window_summary(w) for w in session.windows()]))
+    opened = shown_window(session, TEXT_EDITOR, lambda w: True)
+    checks.check("the window of the application receives the focus", bool(opened and opened["focused"]),
+                 str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
+def focus_after_close(session, checks, out_dir):
+    """When the focused one of two windows closes, the other one receives the focus. Once the last window of the
+    workspace is minimized or closed, the desktop has it."""
+    session.login()
+    session.call("activateWorkspace", 1)
+    windows = []
+    for _ in range(2):
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        session.call("openNewWindow", PTYXIS)
+        windows.append(shown_window(session, PTYXIS, lambda w: w["id"] not in known))
+    checks.check("Ptyxis has two windows, the second one focused", all(windows) and windows[1]["focused"],
+                 str([window_summary(w) for w in windows]))
+    if not all(windows):
+        return {}
+    first, second = windows
+
+    def first_focused():
+        return find(session.windows(PTYXIS), lambda w: w["id"] == first["id"] and w["focused"])
+
+    def settled(predicate):
+        """Whether predicate becomes true, and still is a second later."""
+        reached = wait_for(predicate, 10)
+        time.sleep(1)
+        return bool(reached and predicate())
+
+    def state():
+        return f"{[window_summary(w) for w in session.windows()]}, desktop focused {desktop_focused(session)}"
+
+    close_window(session, PTYXIS, second)
+    checks.check("after the focused window closed, the other one has the focus", settled(first_focused), state())
+    session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {first['id']}).minimize(); return true; }})()")
+    checks.check("after the last window was minimized, the desktop has the focus", settled(lambda: desktop_focused(session)), state())
+    session.call("activateWindow", first["id"])
+    checks.check("activated again, the window has the focus", settled(first_focused), state())
+    close_window(session, PTYXIS, first)
+    checks.check("after the last window closed, the desktop has the focus", settled(lambda: desktop_focused(session)), state())
     session.logout()
     return {}
 

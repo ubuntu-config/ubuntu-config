@@ -836,6 +836,19 @@ class SessionTest {
     }
 
     /**
+     * Clicks an application's icon in the Ubuntu Dock with the virtual pointer. Unlike with clickDockIcon(), the launch
+     * has the time of an event of the user, which mutter compares with the last activity of the user.
+     *
+     * @param {string} appId - the ID of the application's desktop file
+     */
+    async pointAtDockIconAndClick(appId) {
+        const icon = await dockAppIcon(appId);
+        const [x, y] = icon.get_transformed_position();
+        const [width, height] = icon.get_transformed_size();
+        await this.clickAt(x + width / 2, y + height / 2);
+    }
+
+    /**
      * Clicks the middle of a window with the virtual pointer.
      *
      * @param {number} id - the window's ID

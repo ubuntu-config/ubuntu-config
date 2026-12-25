@@ -7,14 +7,19 @@ Description: Desktop Icons NG: Manage the desktop window before it is mapped, so
  .
  The change backports commit 135d5440 of Desktop Icons NG by Marco Trevisan (fe64c11b of Ubuntu's Desktop Icons NG),
  released in 51.0.9 of its GTK 4 port, to the GTK 3 version of Ubuntu 26.04.
+ .
+ Mutter does not focus a desktop window when it maps one, and Desktop Icons NG activated the window only when the
+ overview closed. When the overview closed before the window was mapped, as at some logins with V-Shell, the activation
+ had no effect, and no window had the keyboard focus. In addition to the backported change, a window is now also
+ activated when a desktop window is mapped while no window has the focus.
 Author: Mitar
 Origin: backport, https://gitlab.com/rastersoft/desktop-icons-ng/-/commit/135d54400253b2dfbf300dc12e283cdd2180338f
 Forwarded: not-needed
-Last-Update: 2026-11-17
+Last-Update: 2026-12-25
 ---
 --- a/subprojects/desktop-icons-ng/emulateX11WindowType.js
 +++ b/subprojects/desktop-icons-ng/emulateX11WindowType.js
-@@ -297,11 +297,12 @@
+@@ -297,12 +297,16 @@ export class EmulateX11WindowType {
          if (this._isX11) {
              return;
          }
@@ -24,12 +29,17 @@ Last-Update: 2026-11-17
              if (this._waylandClient && this._waylandClient.query_window_belongs_to(window)) {
                  this.addWindow(window);
              }
+-            this._refreshWindows(false);
 +        });
-+        this._idMap = global.window_manager.connect_after('map', () => {
-             this._refreshWindows(false);
++        this._idMap = global.window_manager.connect_after('map', (wm, windowActor) => {
++            // mutter focuses no desktop window when it maps one, and an activation of the window before that has no
++            // effect, so without a focused window, a window is activated now.
++            let managed = windowActor.get_meta_window()?.customJS_ding;
++            this._refreshWindows(!!managed?._keepAtBottom && !global.display.focus_window);
          });
          this._idDestroy = global.window_manager.connect_after('destroy', (wm, windowActor) => {
-@@ -346,6 +347,10 @@
+             // if a window is closed, ensure that the desktop doesn't receive the focus
+@@ -346,6 +350,10 @@ export class EmulateX11WindowType {
          this._windowList = [];
  
          // disconnect signals

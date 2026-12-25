@@ -351,6 +351,9 @@ test_session:
           - lock-screen
           - workspace-attention
           - overview-launch-focus
+          - launch-focus-window-closed
+          - focus-after-close
+          - login-desktop-focus
           - portal-inhibit
           - overview-thumbnails
           - restore-monitors
