@@ -2018,6 +2018,105 @@ def lock_reply(session, checks, out_dir):
     return {"times": times}
 
 
+def power_save_mode(session):
+    """Returns mutter's PowerSaveMode, which gsd-power sets, 0 while the screen is on and 3 while it is off."""
+    reply = session.bus.call_sync("org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig", "org.freedesktop.DBus.Properties",
+                                  "Get", GLib.Variant("(ss)", ("org.gnome.Mutter.DisplayConfig", "PowerSaveMode")),
+                                  GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 40000, None)
+    return reply.unpack()[0]
+
+
+def login_with_lid(session, checks):
+    """Logs in with a gsd-power which acts as on a laptop without an external monitor and logs what it does."""
+    # mutter reports the virtual monitor as an external one, with which gsd-power does nothing when the lid closes. With this
+    # variable, which its own tests set, gsd-power reads from a file whether an external monitor is connected.
+    monitor = pathlib.Path.home() / "external-monitor"
+    monitor.write_text("0")
+    unit = pathlib.Path.home() / ".config/systemd/user/org.gnome.SettingsDaemon.Power.service.d"
+    unit.mkdir(parents=True)
+    (unit / "session-test.conf").write_text(f"[Service]\nEnvironment=GSD_MOCK_EXTERNAL_MONITOR_FILE={monitor} G_MESSAGES_DEBUG=all\n")
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    session.login()
+
+    def ready():
+        held = [i for i in session.logind()["inhibitors"] if i["what"] == "sleep" and i["released"] is None]
+        return set(processes(r"^/usr/libexec/gsd-power$")) & {i["pid"] for i in held}
+
+    checks.check("gsd-power runs and holds its sleep inhibitor", wait_for(ready, 20), str(session.logind()["inhibitors"]))
+
+
+def logged_by_gsd_power(session, since, text):
+    return [line for line in session.journal(since) if "gsd-power[" in line and text in line]
+
+
+@test
+def lid_open(session, checks, out_dir):
+    """The screen turns on right after the lid is opened, also when the lid was closed while an application inhibited
+    suspending and the screen was locked already, which needs patches/gnome-shell/reply-to-lock-while-shown.patch. gsd-power
+    then waits for GNOME Shell's reply to the Lock method of org.gnome.ScreenSaver before it does anything else."""
+    login_with_lid(session, checks)
+    session.bus.call_sync("org.gnome.SessionManager", "/org/gnome/SessionManager", "org.gnome.SessionManager", "Inhibit",
+                          GLib.Variant("(susu)", ("session-test", 0, "Playing audio", 4)), None, Gio.DBusCallFlags.NONE, 10000, None)
+    checks.check("an application inhibits suspending", any(i["flags"] == 4 for i in session.inhibitors()), str(session.inhibitors()))
+    # GNOME Shell locks the screen when logind announces a suspend, which it does not listen to in the test session.
+    session.call("lock")
+    checks.check("the screen is locked", wait_for(lambda: session.call("locked"), 5))
+    checks.check("the screen turns off when it is locked", wait_for(lambda: power_save_mode(session) == 3, 5), str(power_save_mode(session)))
+
+    # logind announces the suspend before the closed lid, and the opened lid before the resume.
+    since = time.time()
+    session.prepare_for_sleep(True)
+    session.set_lid_closed(True)
+    calls = wait_for(lambda: logged_by_gsd_power(session, since, "Suspend is inhibited but lid is closed, locking the screen"), 5)
+    checks.check("gsd-power calls Lock when the lid is closed", calls, str(calls))
+    opened = time.monotonic()
+    session.set_lid_closed(False)
+    session.prepare_for_sleep(False)
+    turned_on = wait_for(lambda: power_save_mode(session) == 0, 40)
+    seconds = round(time.monotonic() - opened, 2)
+    checks.check("the screen turns on within 5 seconds after the lid is opened", turned_on and seconds < 5, f"{seconds} seconds")
+
+    session.call("unlock")
+    session.logout()
+    return {"seconds": seconds}
+
+
+@test
+def resume_idle_mode(session, checks, out_dir):
+    """The screen stays on after a resume while the user is active, also when gsd-power lost its request to be told when the
+    user is active, which needs patches/gnome-settings-daemon/leave-idle-mode-on-resume.patch. gsd-power makes the request
+    when it turns the screen off, and it is lost when mutter does not answer for longer than the 25 seconds after which D-Bus
+    calls time out, as when the session is frozen for a suspend which fails."""
+    login_with_lid(session, checks)
+    since = time.time()
+    session.call("lockAndBlock", 27)
+    # The session answers again only after GNOME Shell was blocked.
+    time.sleep(1)
+    checks.check("the screen is locked", wait_for(lambda: session.call("locked"), 40))
+    lost = wait_for(lambda: logged_by_gsd_power(session, since, "Failed to acquire idle monitor proxy"), 10)
+    checks.check("gsd-power lost its request", lost, str(lost))
+    checks.check("the screen is off", wait_for(lambda: power_save_mode(session) == 3, 5), str(power_save_mode(session)))
+
+    session.prepare_for_sleep(True)
+    session.prepare_for_sleep(False)
+    session.call("wakeUpScreen")
+    checks.check("the screen turns on after the resume", wait_for(lambda: power_save_mode(session) == 0, 5), str(power_save_mode(session)))
+    # gsd-power turns the screen off again 15 seconds after a wake-up without the user being active.
+    modes = []
+    start = time.monotonic()
+    while time.monotonic() - start < 18:
+        session.press("Shift_L")
+        mode = power_save_mode(session)
+        if not modes or modes[-1][1] != mode:
+            modes.append((round(time.monotonic() - start, 1), mode))
+        time.sleep(0.5)
+    checks.check("the screen stays on while keys are pressed", [mode for _, mode in modes] == [0], str(modes))
+
+    session.call("unlock")
+    session.logout()
+    return {"modes": modes}
+
+
 @test
 def portal_inhibit(session, checks, out_dir):
     """An application which inhibits logging out through the Inhibit portal and uninhibits right after, as GTK does, leaves

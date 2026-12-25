@@ -66,7 +66,12 @@ leave-idle-mode-on-resume.patch
 
     libgnome-desktop loses the request, and merge requests 202 and 203 of gnome-desktop both propose to
     keep it. This patch does not help when gsd-power itself waits for a reply, which
-    patches/gnome-shell/reply-to-lock-while-shown.patch is for. The patch adds no test.
+    patches/gnome-shell/reply-to-lock-while-shown.patch is for.
+
+    The session test resume-idle-mode has gsd-power lose the request and checks that the screen stays on
+    after the resume while keys are pressed, which fails without the patch. With a libgnome-desktop
+    which keeps the request, the test fails its check that the request was lost, and can then be
+    dropped.
 
 unidle-tests-timeout.patch
     Backport of gnome-settings-daemon commit 64646143, which raises the time limit of the power

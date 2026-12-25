@@ -350,6 +350,8 @@ test_session:
           - terminal-reboot
           - lock-screen
           - lock-reply
+          - lid-open
+          - resume-idle-mode
           - workspace-attention
           - overview-launch-focus
           - launch-focus-window-closed

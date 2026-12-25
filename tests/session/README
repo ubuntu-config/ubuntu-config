@@ -20,8 +20,8 @@ The container is to look like a machine booted with systemd as far as the sessio
 each user's service manager, journald, which keeps the session's log, and a system bus. There is neither logind
 nor GDM, so gnome-session and GNOME Shell track the session themselves, as they do without logind, and GNOME Shell
 does not create its lock screen, which the test extension then creates from GNOME Shell's own code. fake_logind.py
-owns logind's name on the system bus, hands out inhibitors and announces a shutdown when a test asks it to, through an
-interface logind does not have.
+owns logind's name on the system bus, hands out inhibitors, and announces a shutdown or a suspend and reports the lid as
+closed or open when a test asks it to, through an interface logind does not have. The machine does not suspend.
 
 The tests:
 
@@ -104,6 +104,16 @@ The tests:
                   patches/gnome-shell/reply-to-lock-while-shown.patch, and when it locks the screen. gsd-power waits
                   for the reply when the lid is closed while an application inhibits suspending, and turns the screen
                   on after a resume only then.
+  lid-open        The screen turns on right after the lid is opened, also when the lid was closed while an application
+                  inhibited suspending, as Firefox does while it plays audio, and the screen was locked already, which
+                  needs patches/gnome-shell/reply-to-lock-while-shown.patch. Otherwise the screen stays off for 25
+                  seconds after the lid was closed. The test checks in the log of gsd-power that it called Lock.
+  resume-idle-mode
+                  The screen stays on after a resume while keys are pressed, also when gsd-power lost its request to be
+                  told when the user is active, which needs
+                  patches/gnome-settings-daemon/leave-idle-mode-on-resume.patch. Otherwise the screen turns off 15
+                  seconds after the resume. The test blocks GNOME Shell for 27 seconds, longer than a D-Bus call waits,
+                  while gsd-power makes the request, and checks in the log of gsd-power that it was lost.
   workspace-attention
                   A Text Editor window on another workspace which demands attention does not move the user to its
                   workspace when switching to a workspace with windows or without, which needs
@@ -462,8 +472,8 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
-        dock-launch-new-window ptyxis-quit shutdown lock-screen lock-reply workspace-attention overview-launch-focus \
-        launch-focus-window-closed focus-after-close login-desktop-focus \
+        dock-launch-new-window ptyxis-quit shutdown lock-screen lock-reply lid-open resume-idle-mode \
+        workspace-attention overview-launch-focus launch-focus-window-closed focus-after-close login-desktop-focus \
         portal-inhibit overview-thumbnails restore-monitors desktop-keyboard-monitors desktop-click-and-arrows \
         desktop-selection desktop-preview-and-focus restart-bus portal-after-logout \
         switcher-quick-release switcher-desktops modal-reentrant-pop'

@@ -645,6 +645,32 @@ class SessionTest {
     }
 
     /**
+     * Locks the screen soon after returning, and blocks GNOME Shell for a while right after it announced that the lock
+     * screen is active, as when the session is frozen for a suspend at that moment.
+     *
+     * @param {number} seconds - how long GNOME Shell answers nothing
+     */
+    async lockAndBlock(seconds) {
+        const screenShield = await this._screenShield();
+        const id = screenShield.connect('active-changed', () => {
+            screenShield.disconnect(id);
+            GLib.usleep(seconds * 1000000);
+        });
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            screenShield.lock(false);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    /**
+     * Shows the lock screen again and asks gsd-power to turn the screen on, as GNOME Shell does when logind announces that
+     * the machine resumed, which it does not listen to in the test session.
+     */
+    async wakeUpScreen() {
+        (await this._screenShield())._wakeUpScreen();
+    }
+
+    /**
      * @returns {boolean} whether the screen is locked
      */
     locked() {

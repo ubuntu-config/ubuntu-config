@@ -250,7 +250,9 @@ reply-to-lock-while-shown.patch
     GNOME Shell 50.7, 51.2 or newer.
 
     The session test lock-reply calls Lock while the lock screen is shown and while it is not, and
-    checks that every call receives a reply, which fails without the patch.
+    checks that every call receives a reply, and the session test lid-open closes and opens the lid
+    with the screen locked and suspending inhibited, and checks that the screen turns on right after
+    the lid is opened. Both fail without the patch.
 
     Check by hand after a rebuild and a new login: play audio in Firefox, close the lid and open it
     again after a few seconds. The lock screen should be shown within about 2 seconds.

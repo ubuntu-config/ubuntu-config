@@ -275,11 +275,24 @@ class Session:
         shutdowns it announced."""
         return json.loads(pathlib.Path(os.environ["SESSION_TEST_LOGIND_STATE"]).read_text())
 
+    def _call_fake_logind(self, method, value):
+        """Calls a method of the interface which fake_logind.py has for the tests, with its boolean argument."""
+        Gio.bus_get_sync(Gio.BusType.SYSTEM).call_sync("org.freedesktop.login1", "/org/freedesktop/login1",
+                                                      "org.freedesktop.login1.SessionTest", method,
+                                                      GLib.Variant("(b)", (value,)), None, Gio.DBusCallFlags.NONE, 10000, None)
+
     def prepare_for_shutdown(self, start=True):
         """Has fake_logind.py announce a shutdown, as logind does once it is confirmed, or that it does not happen."""
-        Gio.bus_get_sync(Gio.BusType.SYSTEM).call_sync("org.freedesktop.login1", "/org/freedesktop/login1",
-                                                      "org.freedesktop.login1.SessionTest", "PrepareForShutdown",
-                                                      GLib.Variant("(b)", (start,)), None, Gio.DBusCallFlags.NONE, 10000, None)
+        self._call_fake_logind("PrepareForShutdown", start)
+
+    def prepare_for_sleep(self, start):
+        """Has fake_logind.py announce a suspend, as logind does before it suspends the machine, or that the machine
+        resumed. The machine does not suspend."""
+        self._call_fake_logind("PrepareForSleep", start)
+
+    def set_lid_closed(self, closed):
+        """Has fake_logind.py report the lid as closed or open."""
+        self._call_fake_logind("SetLidClosed", closed)
 
     def failed_units(self):
         """Returns the units of the user's service manager which failed."""

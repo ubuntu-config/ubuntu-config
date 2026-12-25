@@ -5,8 +5,9 @@ the session tests need. See README.
 Usage: fake_logind.py STATE_FILE
 
 Runs as root. Hands out inhibitors as logind does, each a file descriptor which holds the inhibitor until its holder
-closes it, and announces a shutdown with PrepareForShutdown when a test asks for it through the interface
-org.freedesktop.login1.SessionTest, which logind does not have. Writes the inhibitors it handed out and the shutdowns
+closes it, and announces a shutdown with PrepareForShutdown and a suspend with PrepareForSleep, and reports the lid as
+closed or open, when a test asks for it through the interface org.freedesktop.login1.SessionTest, which logind does not
+have. The machine does not suspend. Writes the inhibitors it handed out and the shutdowns
 it announced, with their times, to STATE_FILE as JSON after every change.
 """
 
@@ -34,10 +35,20 @@ NODE = Gio.DBusNodeInfo.new_for_xml(
         <signal name="PrepareForShutdown">
           <arg type="b" name="start"/>
         </signal>
+        <signal name="PrepareForSleep">
+          <arg type="b" name="start"/>
+        </signal>
+        <property name="LidClosed" type="b" access="read"/>
       </interface>
       <interface name="org.freedesktop.login1.SessionTest">
         <method name="PrepareForShutdown">
           <arg type="b" name="start" direction="in"/>
+        </method>
+        <method name="PrepareForSleep">
+          <arg type="b" name="start" direction="in"/>
+        </method>
+        <method name="SetLidClosed">
+          <arg type="b" name="closed" direction="in"/>
         </method>
       </interface>
     </node>
@@ -46,6 +57,7 @@ NODE = Gio.DBusNodeInfo.new_for_xml(
 
 state_file = sys.argv[1]
 state = {"inhibitors": [], "announced": []}
+lid = {"closed": False}
 
 
 def save():
@@ -96,13 +108,26 @@ def method_call(connection, sender, _path, interface, method, parameters, invoca
         connection.emit_signal(None, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PrepareForShutdown",
                                GLib.Variant("(b)", (start,)))
         invocation.return_value(None)
+    elif interface == "org.freedesktop.login1.SessionTest" and method == "PrepareForSleep":
+        connection.emit_signal(None, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PrepareForSleep", parameters)
+        invocation.return_value(None)
+    elif interface == "org.freedesktop.login1.SessionTest" and method == "SetLidClosed":
+        (lid["closed"],) = parameters.unpack()
+        changed = {"LidClosed": GLib.Variant("b", lid["closed"])}
+        connection.emit_signal(None, "/org/freedesktop/login1", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                               GLib.Variant("(sa{sv}as)", ("org.freedesktop.login1.Manager", changed, [])))
+        invocation.return_value(None)
     else:
         invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", f"{interface}.{method} is not faked")
 
 
+def get_property(_connection, _sender, _path, _interface, name):
+    return GLib.Variant("b", lid["closed"]) if name == "LidClosed" else None
+
+
 def bus_acquired(connection, _name):
     for interface in NODE.interfaces:
-        connection.register_object("/org/freedesktop/login1", interface, method_call, None, None)
+        connection.register_object("/org/freedesktop/login1", interface, method_call, get_property, None)
 
 
 save()
