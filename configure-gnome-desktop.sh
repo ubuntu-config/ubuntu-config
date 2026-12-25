@@ -448,6 +448,31 @@ install_mozilla_policies() {
   return 0
 }
 
+# Sets a key in the [General] section of Zoom's settings, which Zoom reads when it starts. Nothing is done before Zoom
+# has created the file, nor while Zoom runs, as it can write the file at the same time.
+set_zoom_setting() {
+  local key=$1 want=$2 file=${XDG_CONFIG_HOME:-$HOME/.config}/zoomus.conf have new
+  [ -e "$file" ] || return 0
+  have=$(awk -v k="$key" '/^\[/ {in_s = ($0 == "[General]")}
+                          in_s && index($0, k "=") == 1 {print substr($0, length(k) + 2); exit}' "$file")
+  [ "$have" = "$want" ] && return 0
+  echo "  $file $key: ${have:-unset} -> $want"
+  CHANGED=$((CHANGED+1))
+  [ "$MODE" = apply ] || return 0
+  if pgrep -u "$(id -u)" -x zoom >/dev/null; then
+    CHANGED=$((CHANGED-1))
+    echo "  Zoom is running, so this was not changed. Quit Zoom and run this script again."
+    return 0
+  fi
+  new=$(awk -v k="$key" -v v="$want" '
+    /^\[/ { in_s = ($0 == "[General]"); print; if (in_s) { print k "=" v; done = 1 }; next }
+    in_s && index($0, k "=") == 1 { next }
+    { print }
+    END { if (!done) { print "[General]"; print k "=" v } }' "$file")
+  printf '%s\n' "$new" > "$file"
+  return 0
+}
+
 # Sets a setting of Visual Studio Code to a value given as JSON text, and adds it to settingsSync.ignoredSettings, so
 # that Settings Sync neither sends it to other machines nor replaces it with theirs. settings.json is JSON with
 # comments and trailing commas, so it is edited line by line: the line of the setting is replaced, or the setting is
@@ -1020,12 +1045,16 @@ install_user_unit stop-application-scopes-before-shutdown.service
 install_libexec wait-for-status-notifier-watcher.sh wait-for-status-notifier-watcher
 install_autostart claude-desktop.desktop
 install_autostart slack.desktop
-# A click in the dock on the icon of Signal or FreeTube, which each run only once, otherwise starts a second process,
-# and GNOME refuses the focus to the window which the first one then shows. With StartupNotify, the second process
-# receives an activation token, with which GNOME focuses the window. With SingleMainWindow, the dock starts no second
-# process and activates the window itself. FreeTube can open several windows, so it does not have that key.
+# A click in the dock on the icon of Signal, FreeTube or Zoom, which each run only once, otherwise starts a second
+# process, and GNOME refuses the focus to the window which the first one then shows. With StartupNotify, the second
+# process receives an activation token, with which GNOME focuses the window. With SingleMainWindow, the dock starts no
+# second process and activates the window itself. FreeTube can open several windows, so it does not have that key. Zoom
+# does not pass the token on to its first process, so it needs the key.
 override_desktop_entry signal-desktop.desktop SingleMainWindow=true StartupNotify=true
 override_desktop_entry freetube.desktop StartupNotify=true
+override_desktop_entry Zoom.desktop SingleMainWindow=true StartupNotify=true
+# Zoom runs through Xwayland by default, where it cannot use an activation token.
+set_zoom_setting xwayland false
 # The global menu in the top bar (gnome-extensions/global-menu@mitar.tnode.com) needs its registrar to run before the
 # applications started at login, see the service, and Visual Studio Code exports its menu only with its native title
 # bar.
