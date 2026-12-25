@@ -1,0 +1,56 @@
+Description: Pass the activation token of a request on when the application activates itself.
+ GApplication asks GtkApplication for the platform data of a request, which holds the activation token, not only in a
+ remote instance, but since GLib 2.86 also in the primary instance, when the application activates itself or opens files
+ with g_application_activate() or g_application_open(). GtkApplication answered with the token the process was started
+ with, or with none when D-Bus had started it, and then replaced the token of the request it was handling with that one.
+ Text Editor does this when GNOME Shell launches it, as its New Window action activates the application, and for files
+ from a command line which another process passed on, and Settings does it for a panel from a command line. Their windows
+ then requested a token without an event of the user, so mutter did not focus them, or only marked them as demanding
+ attention.
+ .
+ The primary instance now answers with the token which the display holds, that of the request, until a window uses it. A
+ remote instance still passes on the token it was started with.
+ .
+ GTK merge request 9269 by Guido Guenther fixes the same. As of its version of October 29, 2026, it returns no token in a
+ remote instance, so that a file opened from a command line while the application runs is not focused.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gtk/-/issues/8022
+Forwarded: no
+Last-Update: 2026-12-26
+---
+diff --git a/gtk/gtkapplication.c b/gtk/gtkapplication.c
+--- a/gtk/gtkapplication.c
++++ b/gtk/gtkapplication.c
+@@ -422,14 +422,26 @@ static void
+ gtk_application_add_platform_data (GApplication    *application,
+                                    GVariantBuilder *builder)
+ {
+-  /* This is slightly evil.
++  GtkApplicationPrivate *priv = gtk_application_get_instance_private (GTK_APPLICATION (application));
++  const char *startup_id;
++
++  /* GApplication asks for the platform data also in the primary instance, when
++   * the application activates itself or opens files while it handles a request
++   * from another process. That request can have come with an activation token,
++   * which the display holds until a window uses it, so the token is passed on.
++   * The one this process was started with is older, or used already.
+    *
+-   * We don't have an impl here because we're remote so we can't figure
+-   * out what to do on a per-display-server basis.
+-   *
+-   * So we do all the things... which currently is just one thing.
++   * A remote instance has no impl. It does not open windows, and passes the
++   * token it was started with on to the primary instance.
+    */
+-  const char *startup_id = gdk_get_startup_notification_id ();
++  if (priv->impl)
++    {
++G_GNUC_BEGIN_IGNORE_DEPRECATIONS
++      startup_id = gdk_display_get_startup_notification_id (gdk_display_get_default ());
++G_GNUC_END_IGNORE_DEPRECATIONS
++    }
++  else
++    startup_id = gdk_get_startup_notification_id ();
+ 
+   if (startup_id && g_utf8_validate (startup_id, -1, NULL))
+     {

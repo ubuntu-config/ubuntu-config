@@ -5365,6 +5365,60 @@ def launch_focus_window_closed(session, checks, out_dir):
 
 
 @test
+def text_editor_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, the windows of Text Editor receive the focus when it is clicked in Ubuntu
+    Dock while it does not run, for a file from a command line while it runs, also one which is open already, and for New
+    Window in its menu, with patches/gtk4/application-pass-activation-token-on.patch and
+    patches/gtk4/toplevel-focus-from-menu.patch. The command line runs from apps/commandwindow.py, with an activation
+    token as a launcher passes one."""
+    home = pathlib.Path.home()
+    (home / "one.txt").write_text("one\n")
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{TEXT_EDITOR}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+
+    def focused():
+        return find(session.windows(), lambda w: w["focused"])
+
+    def command_window(title, *command):
+        """Opens the window which runs command when Return is pressed, and focuses it, as the test starts it without an
+        event of the user."""
+        session.call("spawnCommandLine", f"python3 {APPS_DIR}/commandwindow.py {title} {' '.join(command)}")
+        window = wait_for(lambda: find(session.windows(), lambda w: w["title"] == title and w["width"] > 0), 20)
+        if window:
+            session.call("activateWindow", window["id"])
+            wait_for(lambda: (focused() or {}).get("id") == window["id"], 10)
+            time.sleep(0.5)
+        checks.check(f"the window {title} has the focus", bool(window) and (focused() or {}).get("id") == window["id"],
+                     str(window_summary(focused())))
+
+    session.call("pointAtDockIconAndClick", TEXT_EDITOR)
+    first = shown_window(session, TEXT_EDITOR, lambda w: True)
+    checks.check("clicked in the dock while it does not run, Text Editor receives the focus", bool(first and first["focused"]),
+                 str(window_summary(first)))
+
+    for title, what in (("command-1", "a file from a command line, while Text Editor runs,"), ("command-2", "a file which is open already")):
+        command_window(title, "gnome-text-editor", str(home / "one.txt"))
+        session.press("Return")
+        opened = shown_window(session, TEXT_EDITOR, lambda w: "one.txt" in (w["title"] or ""))
+        checks.check(f"{what} receives the focus", bool(opened and opened["focused"]), f"{window_summary(opened)}, focused {window_summary(focused())}")
+
+    known = {w["id"] for w in session.windows(TEXT_EDITOR)}
+    # F10 opens the menu, whose first items choose the colors and the zoom, each group of them one step for Down.
+    session.press("F10")
+    time.sleep(1)
+    for key in ("Down", "Down", "Return"):
+        session.press(key)
+        time.sleep(0.3)
+    new = shown_window(session, TEXT_EDITOR, lambda w: w["id"] not in known)
+    checks.check("New Window in the menu opens a window, which receives the focus", bool(new and new["focused"]),
+                 str([window_summary(w) for w in session.windows(TEXT_EDITOR)]))
+    session.logout()
+    return {}
+
+
+@test
 def focus_after_close(session, checks, out_dir):
     """When the focused one of two windows closes, the other one receives the focus. Once the last window of the
     workspace is minimized or closed, the desktop has it."""

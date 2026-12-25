@@ -5,3 +5,5 @@ application-register-restore-only-when-supported.patch
 application-store-unchanged-state.patch
 application-save-on-window-change.patch
 listitemmanager-unmatched-header.patch
+application-pass-activation-token-on.patch
+toplevel-focus-from-menu.patch
