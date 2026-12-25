@@ -195,7 +195,7 @@ global-menu-item-shortcuts.patch
     the menu bar, so Firefox kept exporting the old shortcut after it was customized on about:keyboard, which changes
     the key element. The patch observes the key elements of the exported items, as the macOS menu bar does. The session
     test global-menu-firefox-shortcuts checks that Firefox exports the shortcut of New Window as about:keyboard changes,
-    removes and resets it. Proposed for Mozilla bug 2109501 in D355354 on phabricator.services.mozilla.com. Drop the
+    removes and resets it. Proposed for Mozilla bug 2110149 in D355354 on phabricator.services.mozilla.com. Drop the
     patch once the PPA's Firefox has its fix.
 
 quit-action.patch

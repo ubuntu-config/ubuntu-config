@@ -7,9 +7,9 @@ Description: Export the changes of the shortcuts of menu items.
  menu bar does (nsMenuItemX::mKeyElement), and exports the menus again when the key, the keycode or the modifiers of one
  change, or the key attribute of an item.
 Author: Mitar
-Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2109501
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2110149
 Forwarded: https://phabricator.services.mozilla.com/D355354
-Last-Update: 2026-12-24
+Last-Update: 2026-12-25
 --- a/widget/gtk/NativeMenuGtk.cpp
 +++ b/widget/gtk/NativeMenuGtk.cpp
 @@ -8,6 +8,7 @@
