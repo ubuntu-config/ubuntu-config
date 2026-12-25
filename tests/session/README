@@ -105,6 +105,11 @@ The tests:
                   workspace when switching to a workspace with windows or without, which needs
                   patches/gnome-shell-ubuntu-extensions/. The test sets the mark through GNOME Shell; mutter sets it
                   on a window whose activation it refuses.
+  overview-launch-focus
+                  With focus-new-windows set to strict, Ptyxis launched from the search of the overview receives the
+                  focus, on an empty workspace and while a Text Editor window has the focus, which needs
+                  patches/gnome-shell-ubuntu-extensions/ding-leave-focus-to-launches.patch. Closing the overview
+                  without a launch, and switching to an empty workspace and back, leave the focus with the window.
   portal-inhibit  portal_inhibit.py inhibits logging out through the Inhibit portal and closes the request right after,
                   as GTK does when an application withdraws an inhibition right away, 200 times: every Close succeeds,
                   and no inhibitor of gnome-session is left behind (patches/xdg-desktop-portal/).
@@ -436,9 +441,9 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
-        dock-launch-new-window ptyxis-quit shutdown lock-screen workspace-attention portal-inhibit overview-thumbnails \
-        restore-monitors desktop-keyboard-monitors desktop-click-and-arrows desktop-selection \
-        desktop-preview-and-focus restart-bus portal-after-logout \
+        dock-launch-new-window ptyxis-quit shutdown lock-screen workspace-attention overview-launch-focus \
+        portal-inhibit overview-thumbnails restore-monitors desktop-keyboard-monitors desktop-click-and-arrows \
+        desktop-selection desktop-preview-and-focus restart-bus portal-after-logout \
         switcher-quick-release switcher-desktops modal-reentrant-pop'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local

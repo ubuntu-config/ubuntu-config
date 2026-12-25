@@ -1,0 +1,54 @@
+Description: Desktop Icons NG: Activate no window while an application starts or another window has the focus.
+ After a workspace switch, a closed window or leaving the overview, Desktop Icons NG activates the topmost window of the
+ active workspace, so that its desktop window does not keep the keyboard focus. Mutter treats an activation as activity
+ of the user. When an application was launched from the overview, the window which had the focus before was activated
+ after the launch, as the overview closed, and mutter treated the launch as outdated: with focus-new-windows set to
+ strict, the new window did not receive the focus. The same happened after a launch from the dock when the application
+ closed a splash screen before its window opened, as LibreOffice does.
+ .
+ The extension now activates a window only while a desktop window or no window has the keyboard focus, and while no
+ application is starting. Upstream removed the activation with its port to GTK 4 (commit aa27c4a5), but with GNOME 50
+ the overview which GNOME Shell shows at login then stays open, as Main.activateWindow() closes it, and with an extension
+ which closes that overview, no window has the keyboard focus after it.
+Author: Mitar
+Bug: https://gitlab.com/rastersoft/desktop-icons-ng/-/issues/362
+Forwarded: no
+Last-Update: 2026-12-25
+---
+--- a/subprojects/desktop-icons-ng/emulateX11WindowType.js
++++ b/subprojects/desktop-icons-ng/emulateX11WindowType.js
+@@ -18,6 +18,7 @@
+ 'use strict';
+ import GLib from 'gi://GLib'
+ import Meta from 'gi://Meta'
++import Shell from 'gi://Shell'
+ import * as Main from 'resource:///org/gnome/shell/ui/main.js'
+ 
+ 
+@@ -424,6 +425,17 @@ export class EmulateX11WindowType {
+         window.customJS_ding = null;
+     }
+ 
++    // Whether a window other than a desktop window has the keyboard focus, or an application is starting, whose window
++    // is to receive it. Mutter treats an activation as activity of the user, and with focus-new-windows set to strict,
++    // it does not focus the window of an application which was launched before the last activity.
++    _focusBelongsElsewhere() {
++        const focus = global.display.focus_window;
++        if (focus && !focus.customJS_ding?._keepAtBottom)
++            return true;
++        return Shell.WindowTracker.get_default().get_startup_sequences().some(
++            sequence => sequence.get_application_id() && !sequence.get_completed());
++    }
++
+     _refreshWindows(checkWorkspace) {
+         if (!this._activate_window_ID) {
+             this._activate_window_ID = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+@@ -437,7 +449,7 @@ export class EmulateX11WindowType {
+                     if (checkWorkspace && desktop && this._windowList.includes(desktop) &&
+                         desktop.located_on_workspace(activeWorkspace)) {
+                         Main.activateWindow(desktop);
+-                    } else if (checkWorkspace) {
++                    } else if (checkWorkspace && !this._focusBelongsElsewhere()) {
+                         // activate the top-most window
+                         let windows = global.display.get_tab_list(Meta.TabList.NORMAL_ALL, activeWorkspace);
+                         let anyActive = false;

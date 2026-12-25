@@ -5168,6 +5168,70 @@ def dock_quit_isolated(session, checks, out_dir):
     return {"before": before, "after": after}
 
 
+def launch_from_overview(session, app, text):
+    """Launches an application from the overview, by typing text into its search and pressing Return, and returns
+    whether the application was the first result."""
+    session.eval("Main.overview.show(); true")
+    wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
+    session.type_text(text)
+    found = wait_for(lambda: session.eval(
+        "Main.overview._overview.controls._searchController._searchResults._defaultResult?.app?.get_id() ?? null") == app, 10)
+    session.press("Return")
+    return bool(found)
+
+
+@test
+def overview_launch_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, with which mutter focuses a new window only when the user did nothing else
+    since its launch, Ptyxis launched from the overview receives the focus, on an empty workspace and on one where
+    another window had the focus. Desktop Icons NG must not activate a window when the overview closes, as mutter counts
+    that as activity of the user (patches/gnome-shell-ubuntu-extensions/ding-leave-focus-to-launches.patch). Closed
+    without a launch, the overview leaves the focus where it was, and so does a switch to another workspace and back."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{TEXT_EDITOR}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+
+    def focused():
+        return find(session.windows(), lambda w: w["focused"])
+
+    def launch(where):
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        checks.check(f"{where}, the search of the overview finds Ptyxis first", launch_from_overview(session, PTYXIS, "ptyxis"))
+        new = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
+        checks.check(f"{where}, Ptyxis launched from the overview receives the focus", bool(new and new["focused"]),
+                     f"{window_summary(new)}, focused {window_summary(focused())}")
+
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", TEXT_EDITOR)
+    editor = shown_window(session, TEXT_EDITOR, lambda w: True, 10)
+    checks.check("Text Editor has a window on workspace 2", bool(editor), str(window_summary(editor)))
+    if not editor:
+        return {}
+    # The click above has no event of the user behind it, so mutter does not focus the window.
+    session.call("activateWindow", editor["id"])
+    wait_for(lambda: (focused() or {}).get("id") == editor["id"], 10)
+
+    session.eval("Main.overview.show(); true")
+    wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
+    session.eval("Main.overview.hide(); true")
+    time.sleep(2)
+    checks.check("the overview closed without a launch leaves the focus with the window",
+                 (focused() or {}).get("id") == editor["id"], str(window_summary(focused())))
+    session.call("activateWorkspace", 2)
+    time.sleep(1)
+    session.call("activateWorkspace", 1)
+    time.sleep(1)
+    checks.check("switching to an empty workspace and back returns the focus to the window",
+                 (focused() or {}).get("id") == editor["id"], str(window_summary(focused())))
+
+    launch("while a window of Text Editor has the focus")
+    session.call("activateWorkspace", 2)
+    time.sleep(1)
+    launch("on an empty workspace")
+    session.logout()
+    return {}
+
+
 @test
 def dock_launch_new_window(session, checks, out_dir):
     """With the click action of Ubuntu Dock set to launch, as the configured desktop has it, a click on Ptyxis's icon in
@@ -5184,13 +5248,7 @@ def dock_launch_new_window(session, checks, out_dir):
     session.call("activateWorkspace", 1)
 
     def search():
-        session.eval("Main.overview.show(); true")
-        wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
-        session.type_text("ptyxis")
-        result = wait_for(lambda: session.eval(
-            "Main.overview._overview.controls._searchController._searchResults._defaultResult?.app?.get_id() ?? null") == PTYXIS, 10)
-        checks.check("the search of the overview finds Ptyxis first", bool(result))
-        session.press("Return")
+        checks.check("the search of the overview finds Ptyxis first", launch_from_overview(session, PTYXIS, "ptyxis"))
 
     def opened(what, launch, expected):
         """Launches Ptyxis and checks whether that opened a new window, focused, or focused the one it had."""

@@ -350,6 +350,7 @@ test_session:
           - terminal-reboot
           - lock-screen
           - workspace-attention
+          - overview-launch-focus
           - portal-inhibit
           - overview-thumbnails
           - restore-monitors

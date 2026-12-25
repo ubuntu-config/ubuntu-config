@@ -162,6 +162,26 @@ ding-return-focus-to-desktop.patch
     ding-keyboard-and-mouse-select-alike.patch, Space previewed the third icon, and Space in the preview closed it and
     gave the focus back to the desktop.
 
+ding-leave-focus-to-launches.patch
+    Lets a window opened from the overview receive the keyboard focus with focus-new-windows set to strict. After a
+    workspace switch, a closed window or leaving the overview, Desktop Icons NG activates the topmost window of the
+    active workspace, so that its desktop window does not keep the keyboard focus. Mutter treats an activation as
+    activity of the user, and in strict mode it focuses a new window only when there was none since the launch. After a
+    launch from the overview, the window which had the focus before was activated as the overview closed, and the new
+    window did not receive the focus. The same happened after a launch from the dock when the application closed a
+    splash screen before its window opened, as LibreOffice does.
+
+    The extension now leaves the focus as it is while a window other than a desktop window has it, and while an
+    application is starting, which it knows from the startup sequences of GNOME Shell's window tracker. Upstream Desktop
+    Icons NG (gitlab.com/rastersoft/desktop-icons-ng) removed the activation with its port to GTK 4 (commit aa27c4a5),
+    which Ubuntu 26.10 ships. That is no option with GNOME 50: the activation also closes the overview which GNOME Shell
+    shows at login, as Main.activateWindow() does, and without it the overview stays open. When V-Shell closes it, no
+    window has the keyboard focus afterwards. Drop the patch with Ubuntu 26.10.
+
+    The package has no tests of Desktop Icons NG. The session test overview-launch-focus in tests/session/ launches
+    Ptyxis from the overview with focus-new-windows set to strict, on an empty workspace and while a window of Text
+    Editor has the focus. Without the patch, the new window does not receive the focus.
+
 dock-quit-requests-app-quit.patch
     Makes Quit in the menu of an application's icon in Ubuntu Dock call shell_app_request_quit(), which
     Quit in GNOME Shell's dash and app grid calls too, when the dock shows all windows of the
