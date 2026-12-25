@@ -1,0 +1,18 @@
+Description: Allow the Unidle tests of the power plugin 180 seconds.
+ The group of tests needs about 145 seconds, of which it waits for about 136 as the constants of the plugin prescribe, so
+ a busy machine exceeded the limit of 150 seconds and the build failed although every test had passed.
+Author: Tomasz Bojanowski <tomasz@bojanowski.me>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/commit/6464614302d10245ee8c0cb4a73d651312d292b8
+Last-Update: 2026-12-26
+
+--- a/plugins/power/meson.build
++++ b/plugins/power/meson.build
+@@ -108,7 +108,7 @@ timeout_by_test = {
+   # Takes very long because of SCREENSAVER_TIMEOUT_BLANK
+   'Screensaver': 180,
+   # Takes a long time because we wait for idle in multiple tests
+-  'Unidle': 150
++  'Unidle': 180
+ }
+ 
+ foreach test : tests

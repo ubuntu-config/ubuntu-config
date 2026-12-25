@@ -67,3 +67,10 @@ leave-idle-mode-on-resume.patch
     libgnome-desktop loses the request, and merge requests 202 and 203 of gnome-desktop both propose to
     keep it. This patch does not help when gsd-power itself waits for a reply, which
     patches/gnome-shell/reply-to-lock-while-shown.patch is for. The patch adds no test.
+
+unidle-tests-timeout.patch
+    Backport of gnome-settings-daemon commit 64646143, which raises the time limit of the power
+    plugin's group of tests Unidle from 150 to 180 seconds. The group needs about 145 seconds, most of
+    which it waits for the plugin's own timeouts, so on a busy machine it exceeded the limit and failed
+    the build although all of its tests had passed. The commit is on the main branch and in no release
+    yet. Drop the patch once the limit of Unidle in plugins/power/meson.build is 180 seconds or more.
