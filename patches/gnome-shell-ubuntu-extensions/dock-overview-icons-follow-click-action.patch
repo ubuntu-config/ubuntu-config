@@ -1,0 +1,58 @@
+Description: Ubuntu Dock: Icons of the overview open a new window when the click action of the dock does.
+ With isolate-workspaces, the dock also replaces the action of the icons in the overview, in the search results and in
+ the app grid: an icon opens a new window, unless its application has a window on the current workspace, which the icon
+ activates instead. With click-action set to launch, a click on the icon in the dock opens a new window also in that
+ case, but the icon in the overview still activated the window. The icon in the overview now opens a new window as well,
+ when the application runs and can open one.
+ .
+ The change is in the activation of the icon and not in Shell.App.activate(), which the dock replaces for
+ isolate-workspaces, because GNOME Shell calls that function also to show the window of an application, such as after a
+ click on one of its notifications or on the media controls.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-25
+---
+--- a/subprojects/dash-to-dock/appIcons.js
++++ b/subprojects/dash-to-dock/appIcons.js
+@@ -51,7 +51,7 @@ const Labels = Object.freeze({
+     URGENT_WINDOWS: Symbol('urgent-windows'),
+ });
+ 
+-const clickAction = Object.freeze({
++export const clickAction = Object.freeze({
+     SKIP: 0,
+     MINIMIZE: 1,
+     LAUNCH: 2,
+--- a/subprojects/dash-to-dock/appIconsDecorator.js
++++ b/subprojects/dash-to-dock/appIconsDecorator.js
+@@ -1,6 +1,8 @@
+ // -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil -*-
+ 
+ 
++import {Shell} from './dependencies/gi.js';
++
+ import {
+     AppIconIndicators,
+     AppIcons,
+@@ -120,6 +122,21 @@ export class AppIconsDecorator {
+                     return;
+                 }
+ 
++                // With isolate-workspaces, the dock already replaces the action
++                // of the icons in the overview, so they follow its click action
++                // too. Shell.App.activate() is not the place for this, because
++                // the notifications of an app call it to show its window.
++                const {settings} = Docking.DockManager;
++                if (settings.isolateWorkspaces &&
++                    settings.clickAction === AppIcons.clickAction.LAUNCH &&
++                    this.app.state === Shell.AppState.RUNNING &&
++                    this.app.can_open_new_window()) {
++                    this.animateLaunch();
++                    this.app.open_new_window(-1);
++                    Main.overview.hide();
++                    return;
++                }
++
+                 originalFunction.call(this, ...args);
+                 /* eslint-enable no-invalid-this */
+             });

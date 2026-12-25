@@ -5121,8 +5121,6 @@ def dock_quit_isolated(session, checks, out_dir):
     for workspace in (1, 2):
         session.call("activateWorkspace", workspace)
         known = {w["id"] for w in session.windows(PTYXIS)}
-        # A click in the dock opens a new window on a workspace without a window of Ptyxis, and activates the window
-        # on a workspace with one.
         session.call("clickDockIcon", PTYXIS)
         first = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
         session.call("openNewWindow", PTYXIS)
@@ -5168,6 +5166,56 @@ def dock_quit_isolated(session, checks, out_dir):
                  sorted(w["workspace"] for w in after) == [2, 2, 3], str([window_summary(w) for w in after]))
     session.logout()
     return {"before": before, "after": after}
+
+
+@test
+def dock_launch_new_window(session, checks, out_dir):
+    """With the click action of Ubuntu Dock set to launch, as the configured desktop has it, a click on Ptyxis's icon in
+    the dock opens a new window also on a workspace which has a window of Ptyxis, and so does its icon among the search
+    results of the overview, with
+    patches/gnome-shell-ubuntu-extensions/dock-overview-icons-follow-click-action.patch. Activating Ptyxis as GNOME
+    Shell does after a click on one of its notifications still shows its window, and with another click action, the
+    icon in the overview does so too."""
+    schema = "org.gnome.shell.extensions.dash-to-dock"
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
+    session.login()
+    action = subprocess.run(["gsettings", "get", schema, "click-action"], capture_output=True, text=True, check=True).stdout.strip()
+    checks.check("the configured click action is launch", action == "'launch'", action)
+    session.call("activateWorkspace", 1)
+
+    def search():
+        session.eval("Main.overview.show(); true")
+        wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
+        session.type_text("ptyxis")
+        result = wait_for(lambda: session.eval(
+            "Main.overview._overview.controls._searchController._searchResults._defaultResult?.app?.get_id() ?? null") == PTYXIS, 10)
+        checks.check("the search of the overview finds Ptyxis first", bool(result))
+        session.press("Return")
+
+    def opened(what, launch, expected):
+        """Launches Ptyxis and checks whether that opened a new window, focused, or focused the one it had."""
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        launch()
+        if expected:
+            shown_window(session, PTYXIS, lambda w: w["id"] not in known)
+        else:
+            time.sleep(4)
+        wait_for(lambda: not session.eval("Main.overview.visible"), 10)
+        windows = session.windows(PTYXIS)
+        new = [w for w in windows if w["id"] not in known]
+        checks.check(f"{what} {'opens a new window on the current workspace' if expected else 'opens no new window'}",
+                     len(new) == int(expected) and all(w["workspace"] == 1 for w in windows), str([window_summary(w) for w in windows]))
+        checks.check(f"{what} leaves the focus with a window of Ptyxis{', the new one' if expected else ''}",
+                     any(w["focused"] for w in (new if expected else windows)), str([window_summary(w) for w in windows]))
+
+    opened("a click in the dock while Ptyxis does not run", lambda: session.call("clickDockIcon", PTYXIS), True)
+    opened("a click in the dock while Ptyxis has a window on the workspace", lambda: session.call("clickDockIcon", PTYXIS), True)
+    opened("the search of the overview while Ptyxis has a window on the workspace", search, True)
+    opened("activating Ptyxis as a notification does", lambda: session.call("activateApp", PTYXIS), False)
+    session.gsettings(schema, "click-action", "'skip'")
+    opened("the search of the overview with the click action skip", search, False)
+    session.logout()
+    return {}
 
 
 # The state of an inactive extension, ExtensionState.INACTIVE in GNOME Shell's misc/extensionUtils.js.

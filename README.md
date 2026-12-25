@@ -337,6 +337,12 @@ open already, when its window is shown (`patches/gnome-text-editor/launch-opens-
 For the terminal, started from the dock or with a directory from the file manager, the new window holds a new shell
 (`patches/ptyxis/launch-opens-new-window.patch`).
 
+A click on an application's icon in the dock opens a new window also when the application has one on the current
+workspace already (`click-action` of Ubuntu Dock set to `launch`), and so does its icon in the overview, in the search
+results and in the app grid (`patches/gnome-shell-ubuntu-extensions/`). Scrolling on the icon in the dock switches
+between the windows of the application on the workspace. An application which GNOME knows to have only one window,
+such as Settings, shows that window.
+
 A link clicked in the terminal reaches the browser with an activation token from the terminal's window, so that GNOME
 focuses the browser's window for the click, but not when the user has clicked or typed elsewhere since. The terminal
 opens links through libportal, which is patched to request the token for a GTK 4 window (`patches/libportal/`).

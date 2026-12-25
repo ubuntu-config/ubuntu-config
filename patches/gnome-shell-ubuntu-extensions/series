@@ -6,3 +6,4 @@ ding-keyboard-on-several-monitors.patch
 ding-keyboard-and-mouse-select-alike.patch
 ding-return-focus-to-desktop.patch
 dock-quit-requests-app-quit.patch
+dock-overview-icons-follow-click-action.patch

@@ -191,3 +191,20 @@ dock-quit-requests-app-quit.patch
     workspaces, checks that Quit on the first workspace closes only its two windows while Ptyxis keeps
     running, and that Quit on the second workspace quits Ptyxis, whose next start restores the two
     windows of that workspace. Without the patch, Firefox restores 5 of its windows, and Ptyxis none.
+
+dock-overview-icons-follow-click-action.patch
+    Makes an application's icon in the overview, in the search results and in the app grid, open a new
+    window when click-action of Ubuntu Dock is launch, which configure-gnome-desktop.sh sets, as a
+    click on the icon in the dock does. With isolate-workspaces, which it sets too, the dock opened a
+    new window from the overview only when the application had no window on the current workspace, and
+    activated the window otherwise, whatever the click action. An application which cannot open a new
+    window still has its window activated.
+
+    The dock replaces Shell.App.activate() for isolate-workspaces, but GNOME Shell calls that function
+    also after a click on a notification of an application or on the media controls, which are to show
+    the window. The patch therefore changes the activation of the icons, which the dock wraps already.
+
+    Upstream dash-to-dock (github.com/micheleg/dash-to-dock) has the same code. The patch is not
+    proposed there yet. The session test dock-launch-new-window opens windows of Ptyxis on one
+    workspace from the dock and from the search of the overview. Without the patch, the search
+    activates the window which is there.

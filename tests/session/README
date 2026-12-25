@@ -78,6 +78,13 @@ The tests:
                   its next start restores those two windows to their workspace, with the dock's patch and
                   patches/ptyxis/quit-action.patch. The dock otherwise closes them one by one, and Ptyxis leaves each
                   closed window out of its session.
+  dock-launch-new-window
+                  On a workspace with a window of Ptyxis, a click on Ptyxis's icon in Ubuntu Dock, whose click-action
+                  configure-gnome-desktop.sh sets to launch, opens a new window, and so does its icon among the search
+                  results of the overview, which needs
+                  patches/gnome-shell-ubuntu-extensions/dock-overview-icons-follow-click-action.patch. Activating
+                  Ptyxis as a click on a notification does opens no new window, and neither does the search with
+                  click-action set to skip.
   ptyxis-quit     Ctrl+Q, which configure-ptyxis.sh binds to the quit action of patches/ptyxis/quit-action.patch, asks
                   first while a program runs in a tab of another window, and cancelling changes nothing. Confirmed,
                   Ptyxis quits, and its next start restores both windows to their workspaces, also the one with the
@@ -424,9 +431,9 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
-        ptyxis-quit shutdown lock-screen workspace-attention portal-inhibit overview-thumbnails restore-monitors \
-        desktop-keyboard-monitors desktop-click-and-arrows desktop-selection desktop-preview-and-focus \
-        restart-bus portal-after-logout \
+        dock-launch-new-window ptyxis-quit shutdown lock-screen workspace-attention portal-inhibit overview-thumbnails \
+        restore-monitors desktop-keyboard-monitors desktop-click-and-arrows desktop-selection \
+        desktop-preview-and-focus restart-bus portal-after-logout \
         switcher-quick-release switcher-desktops modal-reentrant-pop'
 
 A later DEBS_DIR replaces packages of the same name of an earlier one, so a build to test can follow the local

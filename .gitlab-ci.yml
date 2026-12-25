@@ -343,6 +343,7 @@ test_session:
           - chromium-quit
           - dock-quit-firefox
           - dock-quit-isolated
+          - dock-launch-new-window
           - ptyxis-quit
           - ptyxis-quick-end
           - shutdown

@@ -928,7 +928,7 @@ set_key org.gnome.desktop.media-handling autorun-x-content-start-app      "@as [
 
 echo "=== dock and desktop icons ==="
 set_key org.gnome.shell favorite-apps                                            "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'thunderbird.desktop']"
-set_key org.gnome.shell.extensions.dash-to-dock click-action                     "'skip'"
+set_key org.gnome.shell.extensions.dash-to-dock click-action                     "'launch'"
 set_key org.gnome.shell.extensions.dash-to-dock hot-keys                         "false"
 set_key org.gnome.shell.extensions.dash-to-dock isolate-workspaces               "true"
 set_key org.gnome.shell.extensions.dash-to-dock preferred-monitor-by-connector   "'eDP-1'"
