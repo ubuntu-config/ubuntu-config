@@ -1,0 +1,28 @@
+Description: Leave the idle mode from before a suspend on resume.
+ Locking the screen before a suspend puts gsd-power into its blank mode, which it leaves when mutter reports that the user
+ is active. gsd-power asks mutter for that report with a D-Bus call, which can time out while the session is frozen, and
+ did not ask again. The screen then turned on for a few seconds after a resume, turned off, and no key or pointer motion
+ turned it on again. Resuming now leaves the blank mode directly and drops the old request, so that the next time the
+ screen is blanked a new one is made.
+Author: Balázs Pozsár <pozsy@uhulinux.hu>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/commit/e3dfda5079883e7729f5e7d09155c093d1a756c1
+Bug: https://gitlab.gnome.org/GNOME/gnome-desktop/-/work_items/264
+Last-Update: 2026-12-26
+
+--- a/plugins/power/gsd-power-manager.c
++++ b/plugins/power/gsd-power-manager.c
+@@ -2965,6 +2965,14 @@ handle_resume_actions (GsdPowerManager *manager)
+         /* ensure we turn the panel back on after resume */
+         enable_monitors (manager);
+ 
++        /* The idle time is reset on resume, which normally fires the
++         * user-active watch. Its registration may have been lost while
++         * userspace was frozen though, so don't depend on it to leave the
++         * pre-suspend idle mode. */
++        set_temporary_unidle_on_ac (manager, FALSE);
++        idle_set_mode (manager, GSD_POWER_IDLE_MODE_NORMAL);
++        clear_idle_watch (manager->idle_monitor, &manager->user_active_id);
++
+         /* set up the delay again */
+         inhibit_suspend (manager);
+ }

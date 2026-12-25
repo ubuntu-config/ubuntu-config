@@ -100,6 +100,10 @@ The tests:
                   disables the dock. With the extension enabled at login, as configure-gnome-desktop.sh enables it, the
                   window keeps its size through locking and unlocking. The locked screen offers no screenshots
                   (patches/gnome-shell/no-screenshots-while-locked.patch).
+  lock-reply      The Lock method of org.gnome.ScreenSaver replies while the lock screen is already shown, which needs
+                  patches/gnome-shell/reply-to-lock-while-shown.patch, and when it locks the screen. gsd-power waits
+                  for the reply when the lid is closed while an application inhibits suspending, and turns the screen
+                  on after a resume only then.
   workspace-attention
                   A Text Editor window on another workspace which demands attention does not move the user to its
                   workspace when switching to a workspace with windows or without, which needs
@@ -452,7 +456,7 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
-        dock-launch-new-window ptyxis-quit shutdown lock-screen workspace-attention overview-launch-focus \
+        dock-launch-new-window ptyxis-quit shutdown lock-screen lock-reply workspace-attention overview-launch-focus \
         launch-focus-window-closed focus-after-close login-desktop-focus \
         portal-inhibit overview-thumbnails restore-monitors desktop-keyboard-monitors desktop-click-and-arrows \
         desktop-selection desktop-preview-and-focus restart-bus portal-after-logout \

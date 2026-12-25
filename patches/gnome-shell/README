@@ -235,3 +235,22 @@ workspace-switch-vertical-adjustment.patch
     them and checks that the adjustment is at the index of the active workspace after each switch and
     GNOME Shell logs no NaN, which fails without the patch. After a version bump, check that the binding
     still maps the progress to the workspace.
+
+reply-to-lock-while-shown.patch
+    Backport of GNOME Shell commit 37fdce10 from its gnome-50 branch, with which the Lock method of
+    org.gnome.ScreenSaver replies also when the lock screen is already shown
+    (https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9500). Without it such a call receives no
+    reply, and its caller waits until the call times out after 25 seconds. gsd-power calls Lock, and
+    waits for the reply, when the lid is closed while an application inhibits suspending, as Firefox
+    does while it plays audio (https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/work_items/964).
+    GNOME Shell locks the screen for the suspend itself, so when the call arrives after that, gsd-power
+    waits through the suspend and turns the screen on only about 25 seconds after the lid was closed,
+    not counting the time suspended. On the laptop the screen stayed off for 24.6 seconds after the lid
+    was opened, and pressing the power button meanwhile did not turn it on. Drop the patch once Ubuntu ships
+    GNOME Shell 50.7, 51.2 or newer.
+
+    The session test lock-reply calls Lock while the lock screen is shown and while it is not, and
+    checks that every call receives a reply, which fails without the patch.
+
+    Check by hand after a rebuild and a new login: play audio in Firefox, close the lid and open it
+    again after a few seconds. The lock screen should be shown within about 2 seconds.

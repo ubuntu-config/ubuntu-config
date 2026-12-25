@@ -51,3 +51,19 @@ orca-fallback-in-scope.patch
     The change is in spawn_fallback_orca in plugins/a11y-settings/gsd-a11y-settings-manager.c, and
     the plugin now also depends on gio-unix-2.0. The patch adds no test, as the fallback is reached
     only when Orca's unit fails.
+
+leave-idle-mode-on-resume.patch
+    Backport of gnome-settings-daemon commit e3dfda50, with which the power plugin leaves the idle mode
+    from before a suspend when the machine resumes. When the screen is locked, the plugin turns the
+    screen off and asks mutter to report when the user is active again. The D-Bus call which asks for
+    it can time out while the session is frozen for a suspend, as when a suspend fails and is tried
+    again (https://gitlab.gnome.org/GNOME/gnome-desktop/-/work_items/264). The plugin did not ask
+    again, so after the resume the screen turned on for 15 seconds, turned off, and no key or pointer
+    motion turned it on until the session ended. The journal then has "Failed to acquire idle monitor
+    proxy: Timeout was reached" from gsd-power, which the laptop has not logged so far. The commit is
+    on the main branch and in no release yet. Drop the patch once Ubuntu ships a gnome-settings-daemon
+    whose handle_resume_actions in plugins/power/gsd-power-manager.c sets the normal idle mode.
+
+    libgnome-desktop loses the request, and merge requests 202 and 203 of gnome-desktop both propose to
+    keep it. This patch does not help when gsd-power itself waits for a reply, which
+    patches/gnome-shell/reply-to-lock-while-shown.patch is for. The patch adds no test.

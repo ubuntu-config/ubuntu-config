@@ -1976,6 +1976,48 @@ def lock_screen(session, checks, out_dir):
             "chrome_unlocked": chrome_unlocked, "chrome_locked": chrome_locked}
 
 
+def screen_saver(session, method, reply_type=None):
+    """Calls a method of org.gnome.ScreenSaver, as gsd-power does. Returns its result, or raises GLib.Error, also when no
+    reply arrives within 10 seconds, which is less than the 25 seconds after which D-Bus calls time out by default."""
+    reply = session.bus.call_sync("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver", method, None,
+                                  GLib.VariantType(reply_type) if reply_type else None, Gio.DBusCallFlags.NONE, 10000, None)
+    return reply.unpack()
+
+
+@test
+def lock_reply(session, checks, out_dir):
+    """The Lock method of org.gnome.ScreenSaver replies also when the lock screen is already shown, which needs
+    patches/gnome-shell/reply-to-lock-while-shown.patch, and when it locks the screen. gsd-power waits for the reply when
+    the lid is closed while an application inhibits suspending, and turns the screen on only after it."""
+    session.login()
+    times = {}
+
+    def check_lock(name, what):
+        start = time.monotonic()
+        try:
+            screen_saver(session, "Lock")
+            error = None
+        except GLib.Error as e:
+            error = e.message
+        times[name] = round(time.monotonic() - start, 2)
+        checks.check(what, error is None, f"{error or 'replied'} after {times[name]} seconds")
+        checks.check(f"the screen is locked after that call ({name})", session.call("locked"))
+
+    # The test extension creates the lock screen, and with it the D-Bus interface, when it locks the screen first.
+    session.call("lock")
+    checks.check("the screen is locked", wait_for(lambda: session.call("locked"), 5))
+    check_lock("shown", "Lock replies while the lock screen is already shown")
+
+    session.call("unlock")
+    checks.check("the screen is unlocked", wait_for(lambda: not session.call("locked") and not screen_saver(session, "GetActive", "(b)")[0], 10))
+    check_lock("hidden", "Lock replies when it locks the screen")
+    check_lock("again", "Lock replies when it is called again")
+
+    session.call("unlock")
+    session.logout()
+    return {"times": times}
+
+
 @test
 def portal_inhibit(session, checks, out_dir):
     """An application which inhibits logging out through the Inhibit portal and uninhibits right after, as GTK does, leaves

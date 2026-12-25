@@ -349,6 +349,7 @@ test_session:
           - shutdown
           - terminal-reboot
           - lock-screen
+          - lock-reply
           - workspace-attention
           - overview-launch-focus
           - launch-focus-window-closed

@@ -1,0 +1,43 @@
+Description: Reply to Lock when the lock screen is already shown.
+ The Lock method of org.gnome.ScreenSaver replied once the lock screen was shown, which the screen shield announces only
+ when it shows a hidden lock screen, so a call while the lock screen was already shown never received a reply, and the
+ caller waited until its call timed out, 25 seconds by default. gsd-power makes this call, and waits for the reply, when
+ the lid is closed while an application inhibits suspending, as Firefox does while it plays audio. GNOME Shell locks the
+ screen for the suspend itself, so when the call arrived after that, gsd-power turned the screen on only about 25
+ seconds after the lid was opened. The method now replies immediately when the lock screen is already shown.
+Author: Johan Walles <johan.walles@gmail.com>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/37fdce10accf011de5f5ed5a87b2e66eb53eb2c3
+Bug: https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9500
+Applied-Upstream: 50.7
+Last-Update: 2026-12-26
+
+--- a/js/ui/screenShield.js
++++ b/js/ui/screenShield.js
+@@ -508,6 +508,10 @@ export class ScreenShield extends Signals.EventEmitter {
+         return this._isActive;
+     }
+ 
++    get lockScreenShown() {
++        return this._lockScreenState === MessageTray.State.SHOWN;
++    }
++
+     get activationTime() {
+         return this._activationTime;
+     }
+--- a/js/ui/shellDBus.js
++++ b/js/ui/shellDBus.js
+@@ -533,6 +533,14 @@ export class ScreenSaverDBus {
+     }
+ 
+     LockAsync(parameters, invocation) {
++        // lock() won't show the lock screen again if it is already
++        // shown, so there will be no ::lock-screen-shown to wait for
++        if (this._screenShield.lockScreenShown) {
++            this._screenShield.lock(true);
++            invocation.return_value(null);
++            return;
++        }
++
+         const tmpId = this._screenShield.connect('lock-screen-shown', () => {
+             this._screenShield.disconnect(tmpId);
+ 

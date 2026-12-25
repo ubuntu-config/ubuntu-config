@@ -1,3 +1,4 @@
 power-sounds-follow-system-sounds.patch
 leave-scope-to-glib.patch
 orca-fallback-in-scope.patch
+leave-idle-mode-on-resume.patch

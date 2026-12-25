@@ -98,6 +98,8 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     llvmpipe's threads finish with a fence before it is freed, so GNOME Shell without a GPU does not crash at random.
   - [Keys reach the window focused right after the login](#keys-reach-the-window-focused-right-after-the-login):
     Looking Glass, which Just Perfection creates hidden at every login, leaves the keyboard with the focused window.
+  - [The screen turns on when the lid opens](#the-screen-turns-on-when-the-lid-opens): also when the lid was closed while
+    Firefox played audio.
   - [Programs which start right before a logout do not abort](#programs-which-start-right-before-a-logout-do-not-abort):
     the accessibility bridge of GTK 3 programs does not send on its closed connection when the session ends while they
     start.
@@ -1113,6 +1115,20 @@ creating it. GNOME Shell is patched to leave the key focus where it is while Loo
 (`patches/gnome-shell/`). The fix is proposed upstream in [GNOME Shell issue
 9554](https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9554), and the patch can be dropped once Ubuntu ships a
 GNOME Shell which includes it.
+
+### The screen turns on when the lid opens
+
+When the lid was closed while an application inhibited suspending, as Firefox does while it plays audio, the screen could
+stay off for about 25 seconds after the lid was opened. GNOME's power daemon, gsd-power, then asks GNOME Shell to lock the
+screen and waits for the reply, but GNOME Shell, which locks the screen for the suspend itself, did not reply when its
+lock screen was already shown ([gnome-settings-daemon issue
+964](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/work_items/964)). GNOME Shell is patched with the fix of GNOME
+Shell 50.7 (`patches/gnome-shell/`), and the patch can be dropped once Ubuntu ships GNOME Shell 50.7 or newer.
+
+gsd-power could also lose its request to be told when the user is active, when a suspend failed and the session stayed
+frozen for longer than 25 seconds. The screen then turned off after the resume and no key turned it on again
+([gnome-desktop issue 264](https://gitlab.gnome.org/GNOME/gnome-desktop/-/work_items/264)). gnome-settings-daemon is
+patched with its upstream fix (`patches/gnome-settings-daemon/`), which no release includes yet.
 
 ### Programs which start right before a logout do not abort
 
