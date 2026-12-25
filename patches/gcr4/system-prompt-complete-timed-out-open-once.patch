@@ -1,0 +1,98 @@
+Description: Complete opening a prompt which timed out only once.
+ A program which asks for a passphrase while another prompt is open waits for it, gcr-ssh-agent for up to 60 seconds.
+ on_call_timeout() closes the prompt which timed out and then completes the call which opens it, while closing the
+ prompt completes the same call from an idle source too, because the call is still pending. The callback of the call
+ therefore runs twice. In gcr-ssh-agent, the second run of on_prompt_open() uses the GTask which the first one freed,
+ and the agent crashes with SIGSEGV. With the patch, the call is not pending any more when the prompt is closed. This is
+ the upstream merge request, with its regression test, which runs during the build.
+Author: CaWu009 <98419005+CaWu009@users.noreply.github.com>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/174
+Bug: https://gitlab.gnome.org/GNOME/gcr/-/work_items/150
+Forwarded: not-needed
+Last-Update: 2026-12-25
+--- a/gcr/gcr-system-prompt.c
++++ b/gcr/gcr-system-prompt.c
+@@ -888,6 +888,14 @@
+ 	g_source_unref (closure->timeout);
+ 	closure->timeout = NULL;
+ 
++	/*
++	 * Take the call off pending, otherwise closing the prompt below
++	 * completes it a second time from an idle.
++	 */
++	g_object_ref (res);
++	if (self->pv->pending == res)
++		g_clear_object (&self->pv->pending);
++
+ 	/* Tell the prompter we're no longer interested */
+ 	gcr_system_prompt_close_async (self, NULL, NULL, NULL);
+ 
+@@ -896,6 +904,7 @@
+ 	                                 _("Another prompt is already in progress"));
+ 	g_simple_async_result_complete (res);
+ 
++	g_object_unref (res);
+ 	g_object_unref (self);
+ 	return FALSE; /* Don't call this function again */
+ }
+--- a/gcr/test-system-prompt.c
++++ b/gcr/test-system-prompt.c
+@@ -533,6 +533,50 @@
+ }
+ 
+ static void
++on_async_result_count (GObject *source,
++                       GAsyncResult *result,
++                       gpointer user_data)
++{
++	guint *count = user_data;
++	GcrPrompt *prompt;
++	GError *error = NULL;
++
++	(*count)++;
++	prompt = gcr_system_prompt_open_finish (result, &error);
++	g_assert_error (error, GCR_SYSTEM_PROMPT_ERROR, GCR_SYSTEM_PROMPT_IN_PROGRESS);
++	g_assert_null (prompt);
++	g_clear_error (&error);
++	egg_test_wait_stop ();
++}
++
++static void
++test_async_timeout_completes_once (Test *test,
++                                   gconstpointer unused)
++{
++	GcrPrompt *prompt;
++	GError *error = NULL;
++	guint count = 0;
++
++	prompt = gcr_system_prompt_open_for_prompter (test->prompter_name, 1, NULL, &error);
++	g_assert_no_error (error);
++	g_assert (GCR_IS_SYSTEM_PROMPT (prompt));
++
++	/* The prompter is busy, so this times out */
++	gcr_system_prompt_open_for_prompter_async (test->prompter_name, 1, NULL,
++	                                           on_async_result_count, &count);
++	egg_test_wait ();
++	g_assert_cmpuint (count, ==, 1);
++
++	/* Let any stray completion run */
++	egg_test_wait_until (500);
++	g_assert_cmpuint (count, ==, 1);
++
++	gcr_system_prompt_close (GCR_SYSTEM_PROMPT (prompt), NULL, &error);
++	g_assert_no_error (error);
++	g_object_unref (prompt);
++}
++
++static void
+ on_prompt_close (GcrPrompt *prompt,
+                  gpointer user_data)
+ {
+@@ -762,6 +806,7 @@
+ 	g_test_add ("/gcr/system-prompt/properties-unset", Test, NULL, setup, test_prompt_properties_unset, teardown);
+ 	g_test_add ("/gcr/system-prompt/properties-reset", Test, NULL, setup, test_prompt_properties_reset, teardown);
+ 	g_test_add ("/gcr/system-prompt/close", Test, NULL, setup, test_prompt_close, teardown);
++	g_test_add ("/gcr/system-prompt/async-timeout-completes-once", Test, NULL, setup, test_async_timeout_completes_once, teardown);
+ 	g_test_add ("/gcr/system-prompt/close-cancels", Test, NULL, setup, test_close_cancels, teardown);
+ 	g_test_add ("/gcr/system-prompt/after-close-dismisses", Test, NULL, setup, test_after_close_dismisses, teardown);
+ 	g_test_add ("/gcr/system-prompt/close-from-prompter", Test, NULL, setup, test_close_from_prompter, teardown);

@@ -1,0 +1,16 @@
+Source package: gcr4
+
+system-prompt-complete-timed-out-open-once.patch
+    Keeps gcr-ssh-agent, the session's SSH agent, from crashing when a passphrase prompt cannot open
+    within 60 seconds because another one is still waiting for an answer, as happens when two
+    programs use locked SSH keys and nobody answers the first prompt. The library completed the call
+    which opens the prompt twice, once from its timeout and once more from closing the prompt, and the
+    agent then used memory it had already freed. systemd restarts the agent, but the keys unlocked in
+    it are lost. The patch is
+    https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/174, for
+    https://gitlab.gnome.org/GNOME/gcr/-/work_items/150, including its test, which is added to
+    gcr/test-system-prompt.c and runs during the build. Without the change to
+    gcr/gcr-system-prompt.c, the test fails.
+
+Drop the patch once Ubuntu ships a gcr4 which includes the merge request. If upstream changes the
+commit before merging it, compare the merged code with the patch first.

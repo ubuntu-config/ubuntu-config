@@ -101,6 +101,8 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
   - [Programs which start right before a logout do not abort](#programs-which-start-right-before-a-logout-do-not-abort):
     the accessibility bridge of GTK 3 programs does not send on its closed connection when the session ends while they
     start.
+  - [The SSH agent does not crash while a passphrase prompt waits](#the-ssh-agent-does-not-crash-while-a-passphrase-prompt-waits):
+    a second request for a locked key which waits for a minute fails without ending the agent.
   - [Only the working internal microphone is offered](#only-the-working-internal-microphone-is-offered): the audio
     coprocessor's microphone input, which has no microphones wired to it, is left out.
   - [snapd's desktop helper starts with the desktop](#snapds-desktop-helper-starts-with-the-desktop): it starts and
@@ -1107,6 +1109,15 @@ libdbus aborts the program. The process of Desktop Icons NG, which starts at eve
 right after the login. at-spi2-core is patched with the fix of at-spi2-core 2.60.6 (`patches/at-spi2-core/`), for
 [at-spi2-core issue 234](https://gitlab.gnome.org/GNOME/at-spi2-core/-/issues/234), and the patch can be dropped once
 Ubuntu ships at-spi2-core 2.60.6 or newer.
+
+### The SSH agent does not crash while a passphrase prompt waits
+
+GNOME's SSH agent, gcr-ssh-agent, asks for the passphrase of a locked key in a prompt, and only one prompt is open at a
+time. When a second program needed a locked key while the first prompt stayed unanswered for a minute, the agent crashed,
+and the keys unlocked in it were lost. gcr is patched to report the timeout only once (`patches/gcr4/`), so only the
+second program's request fails. The fix is proposed upstream in [gcr merge request
+174](https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/174), and the patch can be dropped once Ubuntu ships a gcr which
+includes it.
 
 ### Only the working internal microphone is offered
 

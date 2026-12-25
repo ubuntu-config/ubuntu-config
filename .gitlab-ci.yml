@@ -165,6 +165,7 @@ build:
     matrix:
       - PACKAGE:
           - at-spi2-core
+          - gcr4
           - glib2.0
           - gnome-session
           - gnome-settings-daemon
