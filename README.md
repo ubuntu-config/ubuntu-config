@@ -343,6 +343,12 @@ results and in the app grid (`patches/gnome-shell-ubuntu-extensions/`). Scrollin
 between the windows of the application on the workspace. An application which GNOME knows to have only one window,
 such as Settings, shows that window.
 
+Signal and FreeTube run only once, but their desktop entries do not tell GNOME so. A click on the icon in the dock
+started them a second time, and GNOME refused the focus to the window which the running application then showed.
+`configure-gnome-desktop.sh` therefore writes copies of their entries with the missing keys (`SingleMainWindow` and
+`StartupNotify`) into `/usr/local/share/applications`, where they hide the entries of the packages. After an update
+which changes the entry of a package, run the script again.
+
 A link clicked in the terminal reaches the browser with an activation token from the terminal's window, so that GNOME
 focuses the browser's window for the click, but not when the user has clicked or typed elsewhere since. The terminal
 opens links through libportal, which is patched to request the token for a GTK 4 window (`patches/libportal/`).

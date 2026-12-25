@@ -5218,6 +5218,39 @@ def dock_launch_new_window(session, checks, out_dir):
     return {}
 
 
+@test
+def dock_launch_single_window(session, checks, out_dir):
+    """A click on Signal's icon in Ubuntu Dock, whose click action is launch as on the configured desktop, focuses the one
+    window Signal has, on the current workspace and from another one, with the keys which configure-gnome-desktop.sh adds
+    to its desktop entry. Without them, the dock starts Signal again, and the window does not receive the focus."""
+    app = f"{SIGNAL}.desktop"
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{app}', '{PTYXIS}']")
+    session.login()
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", app)
+    first = shown_window(session, app, lambda w: True, 60)
+    checks.check("a click in the dock starts Signal", bool(first), str(window_summary(first)))
+    if not first:
+        return {}
+
+    for workspace, where in ((1, "on its workspace"), (2, "from another workspace")):
+        session.call("activateWorkspace", workspace)
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        session.call("openNewWindow", PTYXIS)
+        other = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
+        checks.check(f"{where}, another window has the focus", bool(other and other["focused"]), str(window_summary(other)))
+        session.call("clickDockIcon", app)
+        focused = wait_for(lambda: find(session.windows(app), lambda w: w["focused"]), 10)
+        windows = session.windows(app)
+        checks.check(f"{where}, a click in the dock focuses the window of Signal", bool(focused) and len(windows) == 1,
+                     str([window_summary(w) for w in windows]))
+        checks.check(f"{where}, the window of Signal stays on its workspace, which is shown",
+                     [w["workspace"] for w in windows] == [1] and session.call("workspaces")["active"] == 1,
+                     str([window_summary(w) for w in windows]))
+    session.logout()
+    return {}
+
+
 # The state of an inactive extension, ExtensionState.INACTIVE in GNOME Shell's misc/extensionUtils.js.
 EXTENSION_INACTIVE = 2
 

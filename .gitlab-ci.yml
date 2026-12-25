@@ -369,6 +369,8 @@ test_session:
           - looking-glass-focus
           - fixed-size-window-centered
         SESSION_TEST_APPS: gtk
+      - TEST: dock-launch-single-window
+        SESSION_TEST_APPS: signal
 
   before_script:
     - !reference [.cores, before_script]

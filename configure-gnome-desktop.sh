@@ -36,8 +36,8 @@
 # the mount of /tmp and for the timer of anacron,
 # the user service which stops application scopes and its script, the script which starts applications at login once
 # there is a tray, Chromium's flags and policy, its Ctrl+Q extension with the native messaging host and script it uses,
-# Firefox's and Thunderbird's policies, the patched Firefox add-on, and the option added to /etc/crypttab, so those
-# parts call sudo themselves and will ask for a password.
+# Firefox's and Thunderbird's policies, the patched Firefox add-on, the desktop entries with added keys, and the option
+# added to /etc/crypttab, so those parts call sudo themselves and will ask for a password.
 
 set -euo pipefail
 
@@ -692,6 +692,35 @@ install_autostart() {
   return 0
 }
 
+# Overrides a package's desktop entry in /usr/share/applications with a copy which has the given KEY=VALUE pairs set in
+# its main group, installed into the root-owned /usr/local/share/applications through sudo. An entry there hides the one
+# of the same name in /usr/share/applications as a whole, so after an update which changes the package's entry, the copy
+# is out of date until the script runs again. The copy is removed when the package's entry is gone.
+override_desktop_entry() {
+  local name=$1 src=/usr/share/applications/$1 dst=/usr/local/share/applications/$1 dir pair options=()
+  shift
+  if [ ! -e "$src" ]; then
+    [ -e "$dst" ] || return 0
+    echo "  remove $dst"
+    CHANGED=$((CHANGED+1))
+    [ "$MODE" = apply ] || return 0
+    sudo rm "$dst"
+    return 0
+  fi
+  for pair in "$@"; do
+    options+=("--set-key=${pair%%=*}" "--set-value=${pair#*=}")
+  done
+  dir=$(mktemp -d)
+  desktop-file-install --dir="$dir" "${options[@]}" "$src"
+  if ! cmp -s "$dir/$name" "$dst"; then
+    echo "  install $dst"
+    CHANGED=$((CHANGED+1))
+    [ "$MODE" = apply ] && sudo install -D -m 644 "$dir/$name" "$dst"
+  fi
+  rm -r "$dir"
+  return 0
+}
+
 # Gives the crypttab entries of the encrypted devices which hold the root filesystem the option x-initrd.attach, through
 # sudo, keeping the previous file as /etc/crypttab.bak. Then has systemd regenerate the units of these devices and
 # rebuilds the initramfs, which keeps a copy of crypttab. Only the options field of such an entry changes, and an
@@ -991,6 +1020,12 @@ install_user_unit stop-application-scopes-before-shutdown.service
 install_libexec wait-for-status-notifier-watcher.sh wait-for-status-notifier-watcher
 install_autostart claude-desktop.desktop
 install_autostart slack.desktop
+# A click in the dock on the icon of Signal or FreeTube, which each run only once, otherwise starts a second process,
+# and GNOME refuses the focus to the window which the first one then shows. With StartupNotify, the second process
+# receives an activation token, with which GNOME focuses the window. With SingleMainWindow, the dock starts no second
+# process and activates the window itself. FreeTube can open several windows, so it does not have that key.
+override_desktop_entry signal-desktop.desktop SingleMainWindow=true StartupNotify=true
+override_desktop_entry freetube.desktop StartupNotify=true
 # The global menu in the top bar (gnome-extensions/global-menu@mitar.tnode.com) needs its registrar to run before the
 # applications started at login, see the service, and Visual Studio Code exports its menu only with its native title
 # bar.

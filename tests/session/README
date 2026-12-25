@@ -85,6 +85,11 @@ The tests:
                   patches/gnome-shell-ubuntu-extensions/dock-overview-icons-follow-click-action.patch. Activating
                   Ptyxis as a click on a notification does opens no new window, and neither does the search with
                   click-action set to skip.
+  dock-launch-single-window
+                  With another window focused, a click on Signal's icon in Ubuntu Dock focuses the one window Signal
+                  has, on its workspace and from another one, with the keys configure-gnome-desktop.sh adds to
+                  Signal's desktop entry. The dock otherwise starts Signal again, and its window does not receive the
+                  focus.
   ptyxis-quit     Ctrl+Q, which configure-ptyxis.sh binds to the quit action of patches/ptyxis/quit-action.patch, asks
                   first while a program runs in a tab of another window, and cancelling changes nothing. Confirmed,
                   Ptyxis quits, and its next start restores both windows to their workspaces, also the one with the
@@ -407,13 +412,13 @@ without the pages and questions of a first start, through /etc/firefox/policies/
 preferences of firefox/policies.json, as Firefox reads only one such file, and /etc/chromium.d/session-test. The tests
 serve their pages from a web server on localhost, and set Firefox as the default browser.
 
-prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and Chromium
-from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
-SESSION_TEST_APPS names them: signal for global-menu-login, global-menu-signal and global-menu-reenable, gtk for
-looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar, global-menu-activities,
-global-menu-lock, global-menu-overflow, global-menu-memory and global-menu-registrar, gtk and ibus for
-global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the .deb files
-built here, as Ubuntu has it only as a snap.
+prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and
+Chromium from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
+SESSION_TEST_APPS names them: signal for dock-launch-single-window, global-menu-login, global-menu-signal and
+global-menu-reenable, gtk for looking-glass-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar,
+global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory and global-menu-registrar, gtk and
+ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the
+.deb files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which
