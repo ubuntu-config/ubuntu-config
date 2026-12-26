@@ -463,6 +463,25 @@ show-dialog-after-parent.patch
       quit Transmission and open a      its dialog should open over its main window and have the focus
       magnet link
 
+launch-timeout-pauses-while-grabbed.patch
+    Lets the window of a launched program receive the focus also when the program first asked for
+    something with a dialog of GNOME Shell and the user answered it late. Mutter forgets a launch, and
+    with it the activation token of the program, after 15 seconds. Thunderbird asks for the primary
+    password before it opens its first window, so with focus-new-windows set to strict, a password
+    entered later than that left the window of Thunderbird without the focus. No other window had it
+    either, as GNOME Shell removes the focus from all windows when it launches a program which does not
+    run.
+
+    With the patch, the time while GNOME Shell receives all input, as for a dialog, the overview or the
+    lock screen, does not count towards the 15 seconds. The user cannot use another window meanwhile, so
+    the new window does not interrupt anything. A program which needs longer than 15 seconds without
+    such a dialog still opens its window without the focus.
+
+    The test /wayland/startup-sequence/timeout-while-grabbed is added to src/tests/wayland-unit-tests.c,
+    which runs during the build. The session test thunderbird-primary-password enters the password 20
+    seconds after the launch. Both fail without the patch. After a version bump, check that
+    startup_sequence_timeout() in src/core/startup-notification.c still removes a sequence by its age.
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu

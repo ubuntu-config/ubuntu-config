@@ -155,8 +155,10 @@ The tests:
                   the right one the window of Firefox has the focus. This needs
                   patches/firefox/primary-password-desktop-dialog.patch.
   thunderbird-primary-password
-                  The same for Thunderbird, which asks before it opens a window, with
-                  patches/thunderbird/primary-password-desktop-dialog.patch.
+                  The same for Thunderbird, which asks before it opens a window. The right password is entered 20
+                  seconds after the launch, when mutter forgets a launch after 15 seconds. This needs
+                  patches/thunderbird/primary-password-desktop-dialog.patch and
+                  patches/mutter/launch-timeout-pauses-while-grabbed.patch.
   calculator-focus
                   With focus-new-windows set to strict, Calculator receives the focus when it is clicked in the dock
                   while it does not run, and while it runs, from the workspace of its window and from another one, and

@@ -1,0 +1,256 @@
+Description: Do not count the time under a dialog of the compositor towards the launch timeout.
+ A launched program receives a startup sequence, whose ID is its activation token, and mutter forgets the sequence
+ after 15 seconds. A program can ask for something with a dialog of GNOME Shell before it opens its first window.
+ Thunderbird asks for the primary password this way. When the user answered the dialog later than 15 seconds after the
+ launch, mutter did not know the token any more. With focus-new-windows set to strict, the window then opened without
+ the focus, and no window had it, as GNOME Shell removes the focus from the other windows when it launches a program.
+ .
+ While the stage has a grab, GNOME Shell receives all input and the user cannot turn to another window, so that time
+ does not count any more. This holds for every such grab, like a dialog, the overview and the lock screen. The token is
+ still valid only once, and not after the user used another window.
+ .
+ The test /wayland/startup-sequence/timeout-while-grabbed checks that a sequence outlives its timeout while the stage
+ has a grab, and that the remaining time counts afterwards. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/src/core/display.c
++++ b/src/core/display.c
+@@ -1411,6 +1411,9 @@
+ {
+   MetaDisplayPrivate *priv = meta_display_get_instance_private (display);
+ 
++  meta_startup_notification_set_grabbed (display->startup_notification,
++                                         clutter_stage_get_grab_actor (stage) != NULL);
++
+   if (!priv->focus_on_grab_dismissed.window)
+     return;
+ 
+--- a/src/core/startup-notification-private.h
++++ b/src/core/startup-notification-private.h
+@@ -45,6 +45,9 @@
+          meta_startup_notification_lookup_sequence (MetaStartupNotification *sn,
+                                                     const gchar             *id);
+ 
++void     meta_startup_notification_set_grabbed     (MetaStartupNotification *sn,
++                                                    gboolean                 is_grabbed);
++
+ MetaDisplay * meta_startup_sequence_get_display (MetaStartupSequence *seq);
+ 
+ gboolean meta_startup_notification_has_pending_sequences (MetaStartupNotification *sn);
+--- a/src/core/startup-notification.c
++++ b/src/core/startup-notification.c
+@@ -78,6 +78,7 @@
+ 
+ typedef struct
+ {
++  MetaStartupNotification *sn;
+   GSList *list;
+   gint64 now;
+ } CollectTimedOutData;
+@@ -90,6 +91,9 @@
+ 
+   GSList *startup_sequences;
+   guint startup_sequence_timeout_id;
++
++  /* In milliseconds, or 0 while the stage has no grab */
++  gint64 grab_start;
+ };
+ 
+ typedef struct
+@@ -103,6 +107,10 @@
+   char *id;
+   uint64_t timestamp;
+   int workspace;
++  /* How long the stage had a grab since the timestamp, in milliseconds,
++   * without the current grab
++   */
++  gint64 grabbed_time;
+   uint completed : 1;
+ } MetaStartupSequencePrivate;
+ 
+@@ -468,6 +476,59 @@
+   g_signal_emit (sn, sn_signals[CHANGED], 0, seq);
+ }
+ 
++static gint64
++get_grabbed_time (MetaStartupNotification *sn,
++                  MetaStartupSequence     *seq,
++                  gint64                   now)
++{
++  MetaStartupSequencePrivate *priv =
++    meta_startup_sequence_get_instance_private (seq);
++  gint64 grab_start;
++
++  if (sn->grab_start == 0)
++    return priv->grabbed_time;
++
++  grab_start = MAX (sn->grab_start, (gint64) priv->timestamp);
++
++  return priv->grabbed_time + MAX (now - grab_start, 0);
++}
++
++/**
++ * meta_startup_notification_set_grabbed:
++ * @sn: A #MetaStartupNotification
++ * @is_grabbed: Whether the stage has a grab
++ *
++ * Tells for how long the user cannot interact with any window, as the stage has
++ * a grab. That time does not count towards the timeout of the sequences.
++ */
++void
++meta_startup_notification_set_grabbed (MetaStartupNotification *sn,
++                                       gboolean                 is_grabbed)
++{
++  gint64 now = g_get_monotonic_time () / 1000;
++  GSList *l;
++
++  if (is_grabbed == (sn->grab_start != 0))
++    return;
++
++  if (is_grabbed)
++    {
++      sn->grab_start = now;
++      return;
++    }
++
++  for (l = sn->startup_sequences; l; l = l->next)
++    {
++      MetaStartupSequence *seq = l->data;
++      MetaStartupSequencePrivate *priv =
++        meta_startup_sequence_get_instance_private (seq);
++
++      priv->grabbed_time = get_grabbed_time (sn, seq, now);
++    }
++
++  sn->grab_start = 0;
++}
++
+ static void
+ collect_timed_out_foreach (void *element,
+                            void *data)
+@@ -476,8 +537,14 @@
+   CollectTimedOutData *ctod = data;
+   gint64 elapsed, timestamp;
+ 
++  /* A program can ask for something with a dialog of the compositor before it
++   * opens its first window, like for a password, and the user can answer it at
++   * any time later. The user cannot turn to another window meanwhile, so the
++   * new window still is what the user waits for.
++   */
+   timestamp = meta_startup_sequence_get_timestamp (sequence);
+-  elapsed = ctod->now - timestamp;
++  elapsed = ctod->now - timestamp -
++            get_grabbed_time (ctod->sn, sequence, ctod->now);
+ 
+   meta_topic (META_DEBUG_STARTUP,
+               "Sequence used %" G_GINT64_FORMAT " ms vs. %d max: %s",
+@@ -495,6 +562,7 @@
+   CollectTimedOutData ctod;
+   GSList *l;
+ 
++  ctod.sn = sn;
+   ctod.list = NULL;
+   ctod.now = g_get_monotonic_time () / 1000;
+   g_slist_foreach (sn->startup_sequences,
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -1047,6 +1047,88 @@
+ }
+ 
+ static void
++set_true_cb (gpointer user_data)
++{
++  gboolean *value = user_data;
++
++  *value = TRUE;
++}
++
++static gboolean
++has_startup_sequence (MetaStartupNotification *sn,
++                      const char              *startup_id)
++{
++  GSList *l;
++
++  for (l = meta_startup_notification_get_sequences (sn); l; l = l->next)
++    {
++      if (g_strcmp0 (meta_startup_sequence_get_id (l->data), startup_id) == 0)
++        return TRUE;
++    }
++
++  return FALSE;
++}
++
++static void
++wait_seconds (unsigned int seconds)
++{
++  gboolean done = FALSE;
++
++  g_timeout_add_seconds_once (seconds, set_true_cb, &done);
++  while (!done)
++    g_main_context_iteration (NULL, TRUE);
++}
++
++static void
++startup_sequence_timeout_while_grabbed (void)
++{
++  MetaBackend *backend = meta_context_get_backend (test_context);
++  MetaDisplay *display = meta_context_get_display (test_context);
++  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
++  MetaStartupNotification *sn = meta_display_get_startup_notification (display);
++  g_autoptr (MetaLaunchContext) context = NULL;
++  g_autofree char *startup_id = NULL;
++  g_autofree char *grabbed_startup_id = NULL;
++  ClutterActor *actor;
++  ClutterGrab *grab;
++  uint32_t now_ms;
++
++  actor = clutter_actor_new ();
++  clutter_actor_add_child (CLUTTER_ACTOR (stage), actor);
++
++  /* A sequence times out after 15 seconds */
++  now_ms = (uint32_t) (g_get_monotonic_time () / 1000);
++  context = meta_startup_notification_create_launcher (sn);
++  meta_launch_context_set_timestamp (context, now_ms - 14000);
++  startup_id =
++    g_app_launch_context_get_startup_notify_id (G_APP_LAUNCH_CONTEXT (context),
++                                                NULL, NULL);
++  g_assert_true (has_startup_sequence (sn, startup_id));
++
++  grab = clutter_stage_grab (stage, actor);
++  now_ms = (uint32_t) (g_get_monotonic_time () / 1000);
++  meta_launch_context_set_timestamp (context, now_ms);
++  grabbed_startup_id =
++    g_app_launch_context_get_startup_notify_id (G_APP_LAUNCH_CONTEXT (context),
++                                                NULL, NULL);
++
++  g_test_message ("The time while the stage has a grab does not count");
++  wait_seconds (3);
++  g_assert_true (has_startup_sequence (sn, startup_id));
++
++  clutter_grab_dismiss (grab);
++  g_object_unref (grab);
++  g_assert_true (has_startup_sequence (sn, startup_id));
++
++  g_test_message ("The remaining time counts after the grab");
++  wait_seconds (3);
++  g_assert_false (has_startup_sequence (sn, startup_id));
++  g_assert_true (has_startup_sequence (sn, grabbed_startup_id));
++
++  clutter_actor_destroy (actor);
++}
++
++static void
+ toplevel_reuse_surface (void)
+ {
+   MetaWaylandTestClient *wayland_test_client;
+@@ -2949,6 +3031,8 @@
+                    toplevel_activation_key_press);
+   g_test_add_func ("/wayland/toplevel/activation/key-release",
+                    toplevel_activation_key_release);
++  g_test_add_func ("/wayland/startup-sequence/timeout-while-grabbed",
++                   startup_sequence_timeout_while_grabbed);
+   g_test_add_func ("/wayland/toplevel/sessions/basic",
+                    toplevel_sessions_basic);
+   g_test_add_func ("/wayland/toplevel/sessions/replace",

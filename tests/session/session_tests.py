@@ -5663,10 +5663,11 @@ def password_dialog(session):
     })()""")
 
 
-def primary_password(session, checks, app, name, reason):
+def primary_password(session, checks, app, name, reason, answer_after=0):
     """Checks the password dialog of the program with the primary password "secret", which starts when its icon is clicked
     in Ubuntu Dock, see firefox_primary_password. name is the name of the program in its dialog and its windows, and reason
-    the text of the dialog, which says what the password is needed for."""
+    the text of the dialog, which says what the password is needed for. The right password is entered at least answer_after
+    seconds after the click."""
     def windows():
         return [window_summary(w) for w in session.windows()]
 
@@ -5685,8 +5686,7 @@ def primary_password(session, checks, app, name, reason):
     dialog = password_dialog(session)
     checks.check("after a wrong password, the dialog asks again and says so",
                  bool(dialog) and reason in dialog and any("did not enter the correct" in text for text in dialog), str(dialog))
-    time.sleep(0.5)
-    # mutter does not accept the token of the launch after 15 seconds, so a window which opens later has no focus.
+    time.sleep(max(0.5, answer_after - (time.monotonic() - clicked)))
     answered = time.monotonic()
     session.type_text("secret\n")
     # A window has the focus also while the dialog is open.
@@ -5770,7 +5770,9 @@ def thunderbird_primary_password(session, checks, out_dir):
     """Thunderbird asks for the primary password with the password dialog of GNOME Shell, as firefox_primary_password
     checks for Firefox, with patches/thunderbird/primary-password-desktop-dialog.patch. Thunderbird asks before it opens a
     window, and with a prompt in a window of its own, neither a second prompt nor its main window received the focus with
-    focus-new-windows set to strict."""
+    focus-new-windows set to strict. mutter forgets a launch after 15 seconds, but does not count the time while the dialog
+    is open, with patches/mutter/launch-timeout-pauses-while-grabbed.patch, so the window has the focus also when the
+    password is entered later."""
     app = "thunderbird.desktop"
     profile = pathlib.Path.home() / "thunderbird-profile"
     profile_with_primary_password(profile)
@@ -5780,7 +5782,7 @@ def thunderbird_primary_password(session, checks, out_dir):
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
     session.login()
     primary_password(session, checks, app, "Mozilla Thunderbird",
-                     "Please enter your Primary Password. It is needed at startup to use the passwords saved for your accounts.")
+                     "Please enter your Primary Password. It is needed at startup to use the passwords saved for your accounts.", answer_after=20)
     session.logout()
     return {}
 

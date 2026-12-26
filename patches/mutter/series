@@ -21,3 +21,4 @@ center-fixed-size-windows.patch
 timeline-overshoot-overflow.patch
 throttle-undamaged-timelines.patch
 show-dialog-after-parent.patch
+launch-timeout-pauses-while-grabbed.patch

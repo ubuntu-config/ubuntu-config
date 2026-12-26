@@ -95,9 +95,9 @@ primary-password-desktop-dialog.patch
     Thunderbird asks before it opens a window (security.prompt_for_master_password_on_startup). When its own prompt
     closed, the focus returned to the program used before, so with focus-new-windows set to strict, neither the prompt
     which opens again after a wrong password nor the main window received the focus, and a password typed again went
-    into the other program. With the dialog, the main window receives the focus, except when the password is entered
-    more than about 15 seconds after the launch, as mutter does not accept the activation token of the launch then. The
-    session test thunderbird-primary-password checks this with strict.
+    into the other program. With the dialog, the main window receives the focus, also when the password is entered late,
+    which needs patches/mutter/launch-timeout-pauses-while-grabbed.patch. The session test thunderbird-primary-password
+    checks this with strict.
 
     The dialog says that the password is needed at startup, which nsXREDirProvider.cpp sets. When that dialog is
     canceled, Thunderbird asks again for its OpenPGP keys, which masterpass.sys.mjs in
