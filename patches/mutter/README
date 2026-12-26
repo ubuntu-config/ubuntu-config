@@ -432,6 +432,37 @@ throttle-undamaged-timelines.patch
                                          black, for example in "top -b -d 1" written to a file
       open and close the overview        should be as smooth as before
 
+show-dialog-after-parent.patch
+    Places and shows a dialog only after its parent window is shown. Transmission started by a magnet link
+    opens its main window and its dialog for adding the torrent together, and GTK 4 draws the newest window
+    first. Mutter centers a dialog over its parent when the dialog is drawn, and the main window had no
+    position and no size yet, so half of the dialog was past the left edge of the monitor. The warning
+    which GTK Inspector shows when it opens had the same problem with attach-modal-dialogs off. When the
+    parent was drawn first, but both windows were shown together, the dialog was centered, but the parent
+    received the focus.
+
+    With the patch, the dialog waits until its parent is shown. A program might draw its main window only
+    after the user responds to the dialog, so the wait ends after one second, and the dialog is then placed
+    as a window without a parent. Only Wayland windows wait.
+
+    The tests /wayland/toplevel/parent-shown-later are added to src/tests/wayland-unit-tests.c, which runs
+    during the build. They open a window, its dialog and a dialog of that dialog, with the dialogs drawn
+    first over a floating and over a maximized parent, with the parent drawn first, and with a parent which
+    is never drawn, also for an attached modal dialog. All five fail without the patch.
+
+    Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/1155 and
+    https://gitlab.gnome.org/GNOME/mutter/-/issues/5024. The open merge request
+    https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5385 is for the first one, and does not fix
+    Wayland windows (checked on 2026-12-26): it delays only a dialog which is not placed when it is about
+    to be shown, and mutter places a Wayland window before that, when its first content is committed. With
+    it, Transmission's dialog opened in the top left corner of the work area. After a version bump, check whether a fix was merged, and that meta_window_wayland_finish_move_resize() in
+    src/wayland/meta-window-wayland.c still places new windows.
+
+    Check by hand after a rebuild and a new login:
+
+      quit Transmission and open a      its dialog should open over its main window and have the focus
+      magnet link
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu

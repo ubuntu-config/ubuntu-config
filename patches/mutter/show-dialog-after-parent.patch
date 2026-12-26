@@ -1,0 +1,649 @@
+Description: Place and show a dialog only after its parent is shown.
+ Mutter centers a window which has a parent over the parent. A Wayland window has no position and no size until its
+ client draws it. When a client opened a window and its dialog together and drew the dialog first, mutter centered the
+ dialog over an empty rectangle at 0,0, so half of the dialog was past the left edge of the monitor. Transmission
+ started by a magnet link does so, with its dialog for adding the torrent, and so does GTK Inspector with its warning
+ when it opens, with attach-modal-dialogs off. GTK 4 draws such windows in this order because it handles the events of
+ the newest window first. When the parent was drawn first, but both windows were shown together, the dialog was
+ centered, but the parent was shown after it and received the focus.
+ .
+ Such a window is now neither placed nor shown until its parent is shown. should_show_be_postponed(), which holds back a
+ window about to be maximized automatically, holds it back too. If the parent is not to be shown, as on another
+ workspace, the window waits only until the parent has a position and a size. A client might draw the parent only after
+ the user responds to the dialog, so the wait ends after one second, and the dialog is then placed as a window without a
+ parent. An attached modal dialog is not moved over a parent without a size either. While a dialog waits, other windows,
+ its parent among them, are not placed around it, as it has no position yet.
+ .
+ X11 windows are unchanged, as an X11 window has a size from the start.
+ .
+ The tests /wayland/toplevel/parent-shown-later open a window, its dialog, and a dialog of that dialog. The client draws
+ the dialogs first, over a floating and over a maximized parent, or it draws the parent first. The tests check that the
+ dialogs wait for their parents and are shown right after them, centered over them, that the last dialog has the focus,
+ and that the parent is placed in the first free spot. When the client never draws the parent, the dialog has to be
+ inside the work area, and an attached modal dialog in its middle. All five tests fail without the change.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/1155
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5024
+Forwarded: no
+Last-Update: 2026-12-26
+
+diff --git a/src/core/constraints.c b/src/core/constraints.c
+index 54046ed..bc08db6 100644
+--- a/src/core/constraints.c
++++ b/src/core/constraints.c
+@@ -1274,6 +1274,10 @@ constrain_modal_dialog (MetaWindow         *window,
+ 
+   meta_window_get_frame_rect (parent, &parent_rect);
+ 
++  /* The parent has no size while its client has not drawn it. */
++  if (mtk_rectangle_is_empty (&parent_rect))
++    return TRUE;
++
+   child_rect.x = parent_rect.x + (parent_rect.width / 2  - child_rect.width / 2);
+   child_rect.y = parent_rect.y + (parent_rect.height / 2 - child_rect.height / 2);
+   x = child_rect.x;
+diff --git a/src/core/display.c b/src/core/display.c
+index 3516e6c..af00d47 100644
+--- a/src/core/display.c
++++ b/src/core/display.c
+@@ -3622,6 +3622,9 @@ update_window_visibilities (MetaDisplay *display,
+ 
+   g_list_foreach (windows, (GFunc) meta_window_clear_queued, NULL);
+ 
++  /* A window cannot be queued again before it is cleared above. */
++  g_list_foreach (windows, (GFunc) meta_window_queue_waiting_transients, NULL);
++
+   g_signal_emit (display, display_signals[WINDOW_VISIBILITY_UPDATED], 0,
+                  unplaced, should_show, should_hide);
+ 
+diff --git a/src/core/place.c b/src/core/place.c
+index c2a07bd..36ab1bf 100644
+--- a/src/core/place.c
++++ b/src/core/place.c
+@@ -841,6 +841,10 @@ find_windows_relevant_for_placement (MetaWindow *window)
+       if (!meta_window_showing_on_its_workspace (other_window))
+         continue;
+ 
++      /* The window has no position yet. */
++      if (meta_window_is_waiting_for_parent (other_window))
++        continue;
++
+       if (!window->on_all_workspaces &&
+           !meta_window_located_on_workspace (other_window, window->workspace))
+         continue;
+@@ -995,13 +999,14 @@ meta_window_place (MetaWindow        *window,
+        window->type == META_WINDOW_NORMAL))
+     {
+       MetaWindow *parent = meta_window_get_transient_for (window);
++      MtkRectangle parent_frame_rect = {};
+ 
+       if (parent)
+-        {
+-          MtkRectangle parent_frame_rect;
+-
+-          meta_window_get_frame_rect (parent, &parent_frame_rect);
++        meta_window_get_frame_rect (parent, &parent_frame_rect);
+ 
++      /* The parent has no size while its client has not drawn it. */
++      if (!mtk_rectangle_is_empty (&parent_frame_rect))
++        {
+           y = parent_frame_rect.y;
+ 
+           /* center of parent */
+diff --git a/src/core/window-private.h b/src/core/window-private.h
+index cf140dc..14acdc4 100644
+--- a/src/core/window-private.h
++++ b/src/core/window-private.h
+@@ -944,6 +944,12 @@ void meta_window_set_tag (MetaWindow *window,
+ META_EXPORT_TEST
+ GPtrArray * meta_window_get_transient_children (MetaWindow *window);
+ 
++gboolean meta_window_wait_for_parent (MetaWindow *window);
++
++gboolean meta_window_is_waiting_for_parent (MetaWindow *window);
++
++void meta_window_queue_waiting_transients (MetaWindow *window);
++
+ gboolean meta_window_apply_external_constraints (MetaWindow                  *window,
+                                                  MetaGravity                  resize_gravity,
+                                                  MtkRectangle                *constrained_rect,
+diff --git a/src/core/window.c b/src/core/window.c
+index 35085f9..cabe19a 100644
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -115,6 +115,7 @@
+ #define SNAP_SECURITY_LABEL_PREFIX "snap."
+ 
+ #define SUSPEND_HIDDEN_TIMEOUT_S 3
++#define PARENT_WAIT_TIMEOUT_MS 1000
+ 
+ /* Each window has a "stamp" which is a non-recycled 64-bit ID. They
+  * start after the end of the XID space so that, for stacking
+@@ -192,6 +193,8 @@ typedef struct _MetaWindowPrivate
+ 
+   unsigned int mapped_inhibit_count;
+ 
++  guint parent_wait_timeout_id;
++
+   GHashTable *external_constraints;
+ } MetaWindowPrivate;
+ 
+@@ -1834,6 +1837,7 @@ meta_window_unmanage (MetaWindow  *window,
+   window->unmanaging = TRUE;
+ 
+   reset_pending_auto_maximize (window);
++  g_clear_handle_id (&priv->parent_wait_timeout_id, g_source_remove);
+   g_clear_handle_id (&priv->suspend_timoeut_id, g_source_remove);
+   g_clear_handle_id (&window->close_dialog_timeout_id, g_source_remove);
+ 
+@@ -2140,6 +2144,9 @@ should_show_be_postponed (MetaWindow *window)
+ {
+   MetaWindowPrivate *priv = meta_window_get_instance_private (window);
+ 
++  if (meta_window_is_waiting_for_parent (window))
++    return TRUE;
++
+   if (priv->auto_maximize.idle_handle_id)
+     return TRUE;
+ 
+@@ -2574,6 +2581,133 @@ meta_window_force_placement (MetaWindow    *window,
+   window->placed = TRUE;
+ }
+ 
++static gboolean
++can_show_over_window (MetaWindow *window)
++{
++  if (window->unmanaging ||
++      window->client_type != META_WINDOW_CLIENT_TYPE_WAYLAND)
++    return TRUE;
++
++  /* A window shown after its transient would receive the focus instead of it. */
++  if (window->hidden && meta_window_should_show (window))
++    return FALSE;
++
++  /* A Wayland window has no size until its first buffer is committed, and no
++   * position until it is placed, which it never is while it is maximized,
++   * tiled or fullscreen.
++   */
++  return (window_has_buffer (window) &&
++          (window->placed ||
++           !meta_window_config_is_floating (window->config)));
++}
++
++/*
++ * meta_window_is_waiting_for_parent:
++ * @window: a #MetaWindow
++ *
++ * Returns: %TRUE if meta_window_wait_for_parent() postponed placing and showing
++ *   @window, which has no position until then.
++ */
++gboolean
++meta_window_is_waiting_for_parent (MetaWindow *window)
++{
++  MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
++  return priv->parent_wait_timeout_id != 0;
++}
++
++static void
++stop_waiting_for_parent (MetaWindow *window)
++{
++  MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
++  g_clear_handle_id (&priv->parent_wait_timeout_id, g_source_remove);
++
++  if (meta_window_config_is_floating (window->config))
++    meta_window_force_placement (window, META_PLACE_FLAG_NONE);
++}
++
++static gboolean
++parent_wait_timeout_cb (gpointer user_data)
++{
++  MetaWindow *window = META_WINDOW (user_data);
++
++  /* The parent waits for its own parent, and once it is shown, this window is
++   * shown over it.
++   */
++  if (window->transient_for &&
++      meta_window_is_waiting_for_parent (window->transient_for))
++    return G_SOURCE_CONTINUE;
++
++  stop_waiting_for_parent (window);
++  meta_window_queue (window, META_QUEUE_CALC_SHOWING);
++
++  return G_SOURCE_REMOVE;
++}
++
++/*
++ * meta_window_wait_for_parent:
++ * @window: a window which is about to be placed
++ *
++ * Postpones placing and showing @window if its parent is about to be shown, or
++ * is hidden and has no position and size yet, over which @window could be
++ * placed. @window is placed and shown once the parent is shown or has them, or
++ * when that does not happen in time.
++ *
++ * Returns: %TRUE if @window should not be placed now.
++ */
++gboolean
++meta_window_wait_for_parent (MetaWindow *window)
++{
++  MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
++  if (meta_window_is_waiting_for_parent (window))
++    return TRUE;
++
++  if (!window->showing_for_first_time ||
++      !window->transient_for ||
++      can_show_over_window (window->transient_for))
++    return FALSE;
++
++  /* The wait is limited because the client might never draw the parent, or
++   * only after the user responds to this window, for example to an error
++   * message shown at startup.
++   */
++  priv->parent_wait_timeout_id = g_timeout_add (PARENT_WAIT_TIMEOUT_MS,
++                                                parent_wait_timeout_cb,
++                                                window);
++
++  return TRUE;
++}
++
++static void
++queue_waiting_transient (MetaWindow *window)
++{
++  if (meta_window_is_waiting_for_parent (window) &&
++      can_show_over_window (window->transient_for))
++    meta_window_queue (window, META_QUEUE_CALC_SHOWING);
++}
++
++/*
++ * meta_window_queue_waiting_transients:
++ * @window: a window whose visibility was updated
++ *
++ * Queues the direct transients of @window which wait for it to be shown, if
++ * they do not have to wait anymore.
++ */
++void
++meta_window_queue_waiting_transients (MetaWindow *window)
++{
++  MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
++  if (priv->transient_children)
++    {
++      g_ptr_array_foreach (priv->transient_children,
++                           (GFunc) queue_waiting_transient,
++                           NULL);
++    }
++}
++
+ static void
+ enter_suspend_state_cb (gpointer user_data)
+ {
+@@ -2714,6 +2848,18 @@ implement_showing (MetaWindow *window,
+ void
+ meta_window_update_visibility (MetaWindow  *window)
+ {
++  if (meta_window_is_waiting_for_parent (window))
++    {
++      /* Hiding the window here would place it, and set it as mapped, for which
++       * the activation of the window waits.
++       */
++      if (window->transient_for &&
++          !can_show_over_window (window->transient_for))
++        return;
++
++      stop_waiting_for_parent (window);
++    }
++
+   implement_showing (window, meta_window_should_be_showing (window));
+ }
+ 
+diff --git a/src/tests/wayland-test-clients/meson.build b/src/tests/wayland-test-clients/meson.build
+index 684f8b8..e6cc955 100644
+--- a/src/tests/wayland-test-clients/meson.build
++++ b/src/tests/wayland-test-clients/meson.build
+@@ -90,6 +90,9 @@ wayland_test_clients = [
+   {
+     'name': 'toplevel-reuse-surface',
+   },
++  {
++    'name': 'toplevel-parent-shown-later',
++  },
+   {
+     'name': 'toplevel-show-states',
+   },
+diff --git a/src/tests/wayland-test-clients/toplevel-parent-shown-later.c b/src/tests/wayland-test-clients/toplevel-parent-shown-later.c
+new file mode 100644
+index 0000000..474928a
+--- /dev/null
++++ b/src/tests/wayland-test-clients/toplevel-parent-shown-later.c
+@@ -0,0 +1,102 @@
++/*
++ * Copyright (C) 2026 Mitar
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, see <http://www.gnu.org/licenses/>.
++ */
++
++#include "config.h"
++
++#include <glib.h>
++
++#include "wayland-test-client-utils.h"
++
++static WaylandSurface *
++create_window (WaylandDisplay *display,
++               const char     *title,
++               WaylandSurface *parent,
++               int             width,
++               int             height)
++{
++  WaylandSurface *surface;
++
++  surface = wayland_surface_new (display, title, width, height, 0xffffffff);
++  surface->manual_paint = TRUE;
++  if (parent)
++    xdg_toplevel_set_parent (surface->xdg_toplevel, parent->xdg_toplevel);
++  wl_surface_commit (surface->wl_surface);
++  wait_for_window_configured (display, surface);
++
++  return surface;
++}
++
++static void
++draw_window (WaylandSurface *surface)
++{
++  draw_surface (surface->display,
++                surface->wl_surface,
++                surface->width, surface->height,
++                surface->color);
++  wayland_surface_commit (surface);
++}
++
++int
++main (int    argc,
++      char **argv)
++{
++  g_autoptr (WaylandDisplay) display = NULL;
++  g_autoptr (WaylandSurface) parent = NULL;
++  g_autoptr (WaylandSurface) dialog = NULL;
++  g_autoptr (WaylandSurface) subdialog = NULL;
++  const char *mode;
++
++  g_assert_cmpint (argc, ==, 2);
++  mode = argv[1];
++
++  display = wayland_display_new (WAYLAND_DISPLAY_CAPABILITY_TEST_DRIVER);
++  parent = create_window (display, "parent", NULL, 300, 200);
++
++  if (g_strcmp0 (mode, "maximized") == 0)
++    {
++      xdg_toplevel_set_maximized (parent->xdg_toplevel);
++      wait_for_window_configured (display, parent);
++    }
++
++  dialog = create_window (display, "dialog", parent, 200, 120);
++  subdialog = create_window (display, "subdialog", dialog, 100, 60);
++
++  if (g_strcmp0 (mode, "in-order") == 0)
++    {
++      draw_window (parent);
++      draw_window (dialog);
++      draw_window (subdialog);
++      test_driver_sync_point (display->test_driver, 0, NULL);
++      wait_for_sync_event (display, 0);
++    }
++  else
++    {
++      draw_window (subdialog);
++      draw_window (dialog);
++      test_driver_sync_point (display->test_driver, 0, NULL);
++      wait_for_sync_event (display, 0);
++
++      if (!g_str_has_prefix (mode, "never"))
++        draw_window (parent);
++    }
++
++  wait_for_window_shown (display, subdialog->wl_surface);
++  test_driver_sync_point (display->test_driver, 1, NULL);
++  wait_for_sync_event (display, 1);
++
++  return EXIT_SUCCESS;
++}
+diff --git a/src/tests/wayland-unit-tests.c b/src/tests/wayland-unit-tests.c
+index d25928e..31bce3c 100644
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -2369,6 +2369,175 @@ on_toplevel_suspended_sync_point (MetaWaylandTestDriver *driver,
+     }
+ }
+ 
++static void
++assert_centered_over (MetaWindow *window,
++                      MetaWindow *parent)
++{
++  MtkRectangle rect;
++  MtkRectangle parent_rect;
++
++  meta_window_get_frame_rect (window, &rect);
++  meta_window_get_frame_rect (parent, &parent_rect);
++
++  g_assert_cmpint (rect.x + rect.width / 2,
++                   ==,
++                   parent_rect.x + parent_rect.width / 2);
++  g_assert_cmpint (rect.y,
++                   ==,
++                   parent_rect.y + (parent_rect.height - rect.height) / 3);
++}
++
++static void
++on_window_shown (MetaWindow *window)
++{
++  g_object_set_data (G_OBJECT (window), "shown-time-ms",
++                     GSIZE_TO_POINTER (g_get_monotonic_time () / 1000));
++}
++
++static void
++on_window_created (MetaDisplay *display,
++                   MetaWindow  *window)
++{
++  g_signal_connect (window, "shown", G_CALLBACK (on_window_shown), NULL);
++}
++
++static void
++assert_shown_right_after (MetaWindow *window,
++                          MetaWindow *parent)
++{
++  gsize time_ms;
++  gsize parent_time_ms;
++
++  time_ms = GPOINTER_TO_SIZE (g_object_get_data (G_OBJECT (window),
++                                                 "shown-time-ms"));
++  parent_time_ms = GPOINTER_TO_SIZE (g_object_get_data (G_OBJECT (parent),
++                                                        "shown-time-ms"));
++
++  /* A window which is not shown because its parent is shown, but because it
++   * waited too long, is shown a second after it is drawn.
++   */
++  g_assert_cmpuint (time_ms, >=, parent_time_ms);
++  g_assert_cmpuint (time_ms, <, parent_time_ms + 500);
++}
++
++static void
++toplevel_parent_shown_later (gconstpointer user_data)
++{
++  const char *mode = user_data;
++  gboolean is_modal = g_strcmp0 (mode, "never-modal") == 0;
++  gboolean is_parent_drawn = !g_str_has_prefix (mode, "never");
++  g_autoptr (GSettings) settings = g_settings_new ("org.gnome.mutter");
++  MetaDisplay *display = meta_context_get_display (test_context);
++  gulong window_created_id;
++  MetaWaylandTestClient *wayland_test_client;
++  MetaWindow *parent;
++  MetaWindow *dialog;
++  MetaWindow *subdialog;
++
++  g_assert_true (g_settings_set_boolean (settings, "center-new-windows", FALSE));
++  g_assert_true (g_settings_set_boolean (settings, "attach-modal-dialogs", TRUE));
++
++  window_created_id = g_signal_connect (display, "window-created",
++                                        G_CALLBACK (on_window_created),
++                                        NULL);
++
++  wayland_test_client =
++    meta_wayland_test_client_new_with_args (test_context,
++                                            "toplevel-parent-shown-later",
++                                            mode,
++                                            NULL);
++
++  wait_for_sync_point (0);
++  wait_until_after_paint ();
++
++  parent = find_client_window ("parent");
++  dialog = find_client_window ("dialog");
++  subdialog = find_client_window ("subdialog");
++
++  g_assert_true (meta_window_get_transient_for (dialog) == parent);
++  g_assert_true (meta_window_get_transient_for (subdialog) == dialog);
++
++  if (g_strcmp0 (mode, "in-order") != 0)
++    {
++      /* The dialogs are drawn, but wait for the parent to be drawn. */
++      g_assert_true (meta_window_should_show (dialog));
++      g_assert_false (meta_window_should_be_showing (dialog));
++      g_assert_false (meta_window_should_be_showing (subdialog));
++      g_assert_false (dialog->mapped);
++      g_assert_false (subdialog->mapped);
++    }
++
++  if (is_modal)
++    {
++      meta_window_set_type (dialog, META_WINDOW_MODAL_DIALOG);
++      g_assert_true (meta_window_is_attached_dialog (dialog));
++    }
++
++  meta_wayland_test_driver_emit_sync_event (test_driver, 0);
++  wait_for_sync_point (1);
++  wait_until_after_paint ();
++
++  g_assert_true (meta_window_should_be_showing (dialog));
++  g_assert_true (meta_window_should_be_showing (subdialog));
++  g_assert_true (dialog->mapped);
++  g_assert_true (subdialog->mapped);
++  assert_centered_over (subdialog, dialog);
++  assert_shown_right_after (subdialog, dialog);
++
++  if (!is_parent_drawn)
++    {
++      MtkRectangle work_area;
++      MtkRectangle rect;
++
++      g_assert_false (meta_window_should_be_showing (parent));
++
++      meta_window_get_work_area_current_monitor (dialog, &work_area);
++      meta_window_get_frame_rect (dialog, &rect);
++      g_assert_true (mtk_rectangle_contains_rect (&work_area, &rect));
++
++      if (is_modal)
++        {
++          g_assert_cmpint (rect.x + rect.width / 2,
++                           ==,
++                           work_area.x + work_area.width / 2);
++          g_assert_cmpint (rect.y + rect.height / 2,
++                           ==,
++                           work_area.y + work_area.height / 2);
++        }
++    }
++  else
++    {
++      MtkRectangle waiting_rect;
++      MtkRectangle parent_rect;
++
++      /* The waiting dialogs, which have no position, do not occupy the first
++       * free spot, in which the parent is placed.
++       */
++      meta_window_get_frame_rect (dialog, &waiting_rect);
++      waiting_rect.x = 0;
++      waiting_rect.y = 0;
++      meta_window_get_frame_rect (parent, &parent_rect);
++      g_assert_true (mtk_rectangle_overlap (&parent_rect, &waiting_rect));
++
++      g_assert_true (meta_window_should_be_showing (parent));
++      g_assert_cmpint (meta_window_is_maximized (parent),
++                       ==,
++                       g_strcmp0 (mode, "maximized") == 0);
++
++      assert_centered_over (dialog, parent);
++      assert_shown_right_after (dialog, parent);
++    }
++
++  g_assert_true (meta_window_has_focus (subdialog));
++
++  meta_wayland_test_driver_emit_sync_event (test_driver, 1);
++  meta_wayland_test_client_finish (wayland_test_client);
++
++  g_signal_handler_disconnect (display, window_created_id);
++  g_settings_reset (settings, "attach-modal-dialogs");
++  g_settings_reset (settings, "center-new-windows");
++}
++
+ static void
+ toplevel_suspended (void)
+ {
+@@ -2828,6 +2997,21 @@ init_tests (void)
+                    xdg_foreign_set_parent_of);
+   g_test_add_func ("/wayland/toplevel/show-states",
+                    toplevel_show_states);
++  g_test_add_data_func ("/wayland/toplevel/parent-shown-later/in-order",
++                        "in-order",
++                        toplevel_parent_shown_later);
++  g_test_add_data_func ("/wayland/toplevel/parent-shown-later/floating",
++                        "floating",
++                        toplevel_parent_shown_later);
++  g_test_add_data_func ("/wayland/toplevel/parent-shown-later/maximized",
++                        "maximized",
++                        toplevel_parent_shown_later);
++  g_test_add_data_func ("/wayland/toplevel/parent-shown-later/never",
++                        "never",
++                        toplevel_parent_shown_later);
++  g_test_add_data_func ("/wayland/toplevel/parent-shown-later/never-modal",
++                        "never-modal",
++                        toplevel_parent_shown_later);
+   g_test_add_func ("/wayland/toplevel/suspended",
+                    toplevel_suspended);
+   g_test_add_func ("/wayland/cursor/shape",
+diff --git a/src/wayland/meta-window-wayland.c b/src/wayland/meta-window-wayland.c
+index 7d9da59..e2a1722 100644
+--- a/src/wayland/meta-window-wayland.c
++++ b/src/wayland/meta-window-wayland.c
+@@ -1710,7 +1710,8 @@ meta_window_wayland_finish_move_resize (MetaWindow              *window,
+                 {
+                   flags |= META_MOVE_RESIZE_CONSTRAIN;
+                 }
+-              else if (!window->placed && !window->minimized)
++              else if (!window->placed && !window->minimized &&
++                       !meta_window_wait_for_parent (window))
+                 {
+                   place_flags |= META_PLACE_FLAG_CALCULATE;
+                   flags |= META_MOVE_RESIZE_CONSTRAIN;
+@@ -1732,7 +1733,8 @@ meta_window_wayland_finish_move_resize (MetaWindow              *window,
+       else
+         {
+           if (!window->placed &&
+-              meta_window_config_is_floating (window->config))
++              meta_window_config_is_floating (window->config) &&
++              !meta_window_wait_for_parent (window))
+             {
+               place_flags |= META_PLACE_FLAG_CALCULATE;
+               flags |= META_MOVE_RESIZE_CONSTRAIN;

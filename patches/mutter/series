@@ -20,3 +20,4 @@ forward-key-event.patch
 center-fixed-size-windows.patch
 timeline-overshoot-overflow.patch
 throttle-undamaged-timelines.patch
+show-dialog-after-parent.patch
