@@ -356,6 +356,7 @@ test_session:
           - overview-launch-focus
           - launch-focus-window-closed
           - focus-after-close
+          - firefox-primary-password
           - login-desktop-focus
           - portal-inhibit
           - overview-thumbnails
@@ -383,6 +384,8 @@ test_session:
         SESSION_TEST_APPS: signal
       - TEST: calculator-focus
         SESSION_TEST_APPS: calculator
+      - TEST: thunderbird-primary-password
+        SESSION_TEST_APPS: thunderbird
 
   before_script:
     - !reference [.cores, before_script]

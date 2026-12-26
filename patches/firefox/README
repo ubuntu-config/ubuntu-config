@@ -264,6 +264,42 @@ build-id-from-changelog.patch (debian-series)
     To discard them by hand, start Firefox once with -purgecaches, or remove the profile's startupCache directory
     in ~/.cache/mozilla/firefox/ while Firefox is not running.
 
+primary-password-desktop-dialog.patch
+    Asks for the primary password with the password dialog of GNOME Shell, which also asks for the passphrases of SSH
+    and GPG keys. Firefox's own prompt is a window which belongs to no other window. With focus-new-windows set to
+    strict, a prompt which opened while another program was in use opened behind its window, without the focus, and the
+    windows of Firefox stayed usable meanwhile, so it was easy to overlook. Without strict, it received the focus while
+    the user typed into the other program. The dialog is modal to the whole desktop, so it cannot be covered, but it
+    also interrupts the user, and the characters typed at that moment go into the dialog.
+
+    Firefox loads libgcr-4, which GNOME Shell depends on, at runtime, and uses its own prompt only when the library is
+    missing or the desktop does not offer the dialog, so on GNOME the password is asked for in one way only. GNOME Shell
+    closes the dialog when the screen is locked, and Firefox opens it again after the screen is unlocked. After a wrong
+    password the dialog says so, which the prompt does not. Setting security.password_prompt.use_desktop_dialog to false
+    in about:config brings the prompt back. The dialog has no checkbox to keep the password in the keyring. Mozilla bug
+    https://bugzilla.mozilla.org/show_bug.cgi?id=1586072 adds a setting for that, but still uses the prompt otherwise.
+
+    The patch needs patches/gcr4/secret-exchange-initialize-libgcrypt.patch. Without it, Firefox crashes when its key
+    store, which uses libsecret, is used for the first time while the dialog is open.
+
+    The dialog says what the password is needed for: to use the password saved for a site, which it names, to save a
+    password, to use the list of saved passwords, or for Sync. For everything else, like a certificate, it asks only for
+    the password. The texts are in security/manager/locales/en-US/security/pipnss/passwordPrompt.ftl, in English only.
+
+    The dialog is in security/manager/ssl/DesktopPasswordPrompt.cpp, and PK11PasswordPromptRunnable in
+    nsNSSCallbacks.cpp, through which NSS asks for every password, opens it. storage-json.sys.mjs in
+    toolkit/components/passwordmgr/ makes the text, and nsILoginManagerCrypto and nsISecretDecoderRing have a parameter
+    for it. It stays with the request, so when two requests overlap, the dialog says what the one it belongs to needs.
+    The session test firefox-primary-password checks the dialog, its text, a wrong password, and the focus of the window
+    after the right one, with strict.
+
+    Firefox has newer code which asks for the password with a prompt of its own and not through NSS. All of it is
+    disabled in releases: the Rust storage of logins (signon.storage.rust.enabled, which is enabled in the versions
+    before a release), the one of addresses and cards (extensions.formautofill.addresses.storage.rust.enabled and
+    extensions.formautofill.creditCards.storage.rust.enabled), and unlocking the profile's lockstore at startup
+    (security.lockstore.unlock.enabled). Once a release enables one of them, the patch has to change that place too. The
+    session test notices it only for the logins.
+
 Check by hand after a rebuild and a restart of Firefox:
 
   strings /usr/lib/firefox/libxul.so /usr/lib/firefox/liblgpllibs.so | grep -o 'rlbox_wasm2c_[a-z0-9]*' | sort -u

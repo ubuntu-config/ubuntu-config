@@ -148,6 +148,15 @@ The tests:
                   installs with configure-ptyxis.sh, as on the desktop. Each command receives a token of its own, and
                   one which runs without Return being pressed receives none. Only the user can read the file with the
                   token, and it is gone when the terminal is closed.
+  firefox-primary-password
+                  With focus-new-windows set to strict, Firefox, launched from the dock with a primary password, asks
+                  for it with the password dialog of GNOME Shell and not with a window, and the dialog names the site
+                  whose saved password it needs. After a wrong password the dialog asks again and says so, and after
+                  the right one the window of Firefox has the focus. This needs
+                  patches/firefox/primary-password-desktop-dialog.patch.
+  thunderbird-primary-password
+                  The same for Thunderbird, which asks before it opens a window, with
+                  patches/thunderbird/primary-password-desktop-dialog.patch.
   calculator-focus
                   With focus-new-windows set to strict, Calculator receives the focus when it is clicked in the dock
                   while it does not run, and while it runs, from the workspace of its window and from another one, and
@@ -475,8 +484,9 @@ SESSION_TEST_APPS names them: calculator for calculator-focus, signal for dock-l
 global-menu-login, global-menu-signal and global-menu-reenable, gtk for looking-glass-focus, text-editor-focus,
 xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar,
 global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory and global-menu-registrar, gtk and
-ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which installs Thunderbird from the
-.deb files built here, as Ubuntu has it only as a snap.
+ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird for global-menu-thunderbird and
+thunderbird-primary-password, which installs Thunderbird from the .deb files built here, as Ubuntu has it only as a
+snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

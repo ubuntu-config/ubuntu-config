@@ -12,5 +12,17 @@ system-prompt-complete-timed-out-open-once.patch
     gcr/test-system-prompt.c and runs during the build. Without the change to
     gcr/gcr-system-prompt.c, the test fails.
 
-Drop the patch once Ubuntu ships a gcr4 which includes the merge request. If upstream changes the
+secret-exchange-initialize-libgcrypt.patch
+    Keeps a program which asks for a password with the dialog of GNOME Shell from crashing when it
+    uses libsecret for the first time while the dialog is open. Both libraries use libgcrypt, and
+    libgcr did not initialize it, so libsecret did, with functions of its own for secure memory,
+    which then freed the key libgcr had made before. Firefox crashed this way with
+    patches/firefox/primary-password-desktop-dialog.patch, when its key store, which encrypts saved
+    cards, was used while the dialog was open. The patch is
+    https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/177, for
+    https://gitlab.gnome.org/GNOME/gcr/-/work_items/152. It has no test upstream, so the patch adds
+    one to gcr/test-secret-exchange.c, which runs during the build. Without the change to
+    gcr/gcr-secret-exchange.c, the test fails.
+
+Drop each patch once Ubuntu ships a gcr4 which includes its merge request. If upstream changes the
 commit before merging it, compare the merged code with the patch first.

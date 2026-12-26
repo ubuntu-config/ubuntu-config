@@ -1150,6 +1150,22 @@ second program's request fails. The fix is proposed upstream in [gcr merge reque
 174](https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/174), and the patch can be dropped once Ubuntu ships a gcr which
 includes it.
 
+### Firefox and Thunderbird ask for the primary password with GNOME's password dialog
+
+Firefox and Thunderbird keep saved passwords encrypted with a primary password, and asked for it in a window of their
+own. That window could open behind the windows of other programs, or receive the focus while the user typed into one of
+them. Both are patched to ask with the password dialog of GNOME Shell, which also asks for the passphrases of SSH and
+GPG keys and which no window can cover (`patches/firefox/primary-password-desktop-dialog.patch` and
+`patches/thunderbird/primary-password-desktop-dialog.patch`). The dialog says what the password is needed for, for
+example which site or mail server a saved password belongs to. When the screen is locked, the dialog closes, and it
+opens again after the screen is unlocked. Setting `security.password_prompt.use_desktop_dialog` to `false` in
+`about:config` brings the window back.
+
+The dialog uses gcr, and Firefox also uses libsecret, for example for saved cards. Firefox crashed when it used
+libsecret for the first time while the dialog was open, so gcr is patched too
+(`patches/gcr4/secret-exchange-initialize-libgcrypt.patch`), with the fix proposed upstream in [gcr merge request
+177](https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/177).
+
 ### Only the working internal microphone is offered
 
 The audio coprocessor of the APU exposes a digital microphone which has no microphones wired to it on this laptop,

@@ -10,3 +10,4 @@ quit-action.patch
 global-menu-command-items.patch
 global-menu-item-marks.patch
 global-menu-item-shortcuts.patch
+primary-password-desktop-dialog.patch

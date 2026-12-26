@@ -1,1 +1,2 @@
 system-prompt-complete-timed-out-open-once.patch
+secret-exchange-initialize-libgcrypt.patch

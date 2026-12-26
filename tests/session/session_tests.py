@@ -5647,6 +5647,144 @@ def ptyxis_command_focus(session, checks, out_dir):
     return {}
 
 
+def password_dialog(session):
+    """Returns the texts of the password dialog of GNOME Shell while it is open, or None."""
+    return session.eval("""(() => {
+        const texts = [];
+        const visit = actor => {
+            if (!actor.visible)
+                return;
+            if (typeof actor.text === 'string' && actor.text !== '')
+                texts.push(actor.text);
+            actor.get_children().forEach(visit);
+        };
+        Main.layoutManager.modalDialogGroup.get_children().forEach(visit);
+        return Main.modalCount > 0 && texts.length > 0 ? texts : null;
+    })()""")
+
+
+def primary_password(session, checks, app, name, reason):
+    """Checks the password dialog of the program with the primary password "secret", which starts when its icon is clicked
+    in Ubuntu Dock, see firefox_primary_password. name is the name of the program in its dialog and its windows, and reason
+    the text of the dialog, which says what the password is needed for."""
+    def windows():
+        return [window_summary(w) for w in session.windows()]
+
+    session.call("activateWorkspace", 1)
+    clicked = time.monotonic()
+    session.call("pointAtDockIconAndClick", app)
+    dialog = wait_for(lambda: password_dialog(session), 30)
+    checks.check("the password dialog of GNOME Shell asks for the primary password", bool(dialog) and f"Password Required - {name}" in dialog, str(dialog))
+    checks.check("the dialog says what the password is needed for", bool(dialog) and reason in dialog, str(dialog))
+    checks.check("no window asks for it", not any("Password Required" in (w["title"] or "") for w in session.windows()), str(windows()))
+    if not dialog:
+        return
+    time.sleep(0.5)
+    session.type_text("wrong\n")
+    wait_for(lambda: any("did not enter the correct" in text for text in password_dialog(session) or []), 10)
+    dialog = password_dialog(session)
+    checks.check("after a wrong password, the dialog asks again and says so",
+                 bool(dialog) and reason in dialog and any("did not enter the correct" in text for text in dialog), str(dialog))
+    time.sleep(0.5)
+    # mutter does not accept the token of the launch after 15 seconds, so a window which opens later has no focus.
+    answered = time.monotonic()
+    session.type_text("secret\n")
+    # A window has the focus also while the dialog is open.
+    checks.check("after the right password, the dialog closes", bool(wait_for(lambda: password_dialog(session) is None, 10)),
+                 f"{password_dialog(session)} after {time.monotonic() - answered:.1f} seconds")
+    time.sleep(1)
+    main = shown_window(session, app, lambda w: name in (w["title"] or ""))
+    checks.check("after the password, the window has the focus and no dialog is open", password_dialog(session) is None and bool(main and main["focused"]),
+                 f"answered {answered - clicked:.1f} seconds after the click: {password_dialog(session)}, {windows()}")
+
+
+def profile_with_primary_password(path):
+    """Creates a profile whose key database has the primary password "secret"."""
+    path.mkdir()
+    password = path / "password.txt"
+    password.write_text("secret\n")
+    subprocess.run(["certutil", "-N", "-d", f"sql:{path}", "-f", str(password)], check=True, capture_output=True)
+    password.unlink()
+
+
+def launch_with_arguments(app, arguments):
+    """Gives the program of a desktop file, launched from the dock, further arguments."""
+    applications = pathlib.Path.home() / ".local/share/applications"
+    applications.mkdir(parents=True, exist_ok=True)
+    text = pathlib.Path("/usr/share/applications", app).read_text()
+    (applications / app).write_text(re.sub(r"^(Exec=\S+)", rf"\1 {arguments}", text, flags=re.MULTILINE))
+
+
+# Saves a login for the page with a login form of firefox_primary_password, and sets the primary password "secret".
+FIREFOX_SAVE_LOGIN = """
+    const resolve = arguments[arguments.length - 1];
+    (async () => {
+        const origin = "http://localhost:%d";
+        const login = Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
+        login.init(origin, origin, null, "user", "saved", "user", "password");
+        await Services.logins.addLoginAsync(login);
+        const token = Cc["@mozilla.org/security/internalkeytoken;1"].createInstance(Ci.nsIPKCS11Token);
+        await token.changePassword("", "secret");
+        return token.hasPassword;
+    })().then(resolve, error => resolve(String(error)));
+""" % WEB_PORT
+
+
+@test
+def firefox_primary_password(session, checks, out_dir):
+    """Firefox asks for the primary password with the password dialog of GNOME Shell, which also asks for the passphrases
+    of SSH and GPG keys and which no window can cover, with
+    patches/firefox/primary-password-desktop-dialog.patch. After a wrong password the dialog asks again, and after the
+    right one the window of Firefox has the focus, also with focus-new-windows set to strict. Firefox asks as it opens a
+    page with a login form for which it has a saved login."""
+    home = pathlib.Path.home()
+    profile = home / "firefox-profile"
+    profile.mkdir()
+    pages = home / "pages"
+    pages.mkdir()
+    (pages / "login.html").write_text('<!DOCTYPE html><title>login</title><form method="post" action="/">'
+                                      '<input name="user"><input name="password" type="password"></form>\n')
+    server = serve(pages)
+    launch_with_arguments(FIREFOX, f"--profile {profile} http://localhost:{WEB_PORT}/login.html")
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{FIREFOX}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    try:
+        session.login()
+        session.call("spawnCommandLine", f"env MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 firefox --headless --marionette --profile {profile} about:blank")
+        marionette = Marionette()
+        saved = marionette.command("WebDriver:ExecuteAsyncScript", {"script": FIREFOX_SAVE_LOGIN, "args": []})["value"]
+        checks.check("Firefox saves a login and has a primary password", saved is True, str(saved))
+        marionette.command("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+        running = r"^/usr/lib/firefox/firefox( |$)"
+        checks.check("Firefox quit", bool(wait_for(lambda: not processes(running), 30)), str(processes(running)))
+        primary_password(session, checks, FIREFOX, "Mozilla Firefox",
+                         f"Please enter your Primary Password to use the password saved for localhost:{WEB_PORT}.")
+        session.logout()
+    finally:
+        server.terminate()
+    return {}
+
+
+@test
+def thunderbird_primary_password(session, checks, out_dir):
+    """Thunderbird asks for the primary password with the password dialog of GNOME Shell, as firefox_primary_password
+    checks for Firefox, with patches/thunderbird/primary-password-desktop-dialog.patch. Thunderbird asks before it opens a
+    window, and with a prompt in a window of its own, neither a second prompt nor its main window received the focus with
+    focus-new-windows set to strict."""
+    app = "thunderbird.desktop"
+    profile = pathlib.Path.home() / "thunderbird-profile"
+    profile_with_primary_password(profile)
+    (profile / "prefs.js").write_text(THUNDERBIRD_PREFS)
+    launch_with_arguments(app, f"--profile {profile}")
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{app}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    primary_password(session, checks, app, "Mozilla Thunderbird",
+                     "Please enter your Primary Password. It is needed at startup to use the passwords saved for your accounts.")
+    session.logout()
+    return {}
+
+
 @test
 def calculator_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, Calculator receives the focus when it is clicked in Ubuntu Dock while it does
