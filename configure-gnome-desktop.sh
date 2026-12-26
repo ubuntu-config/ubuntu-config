@@ -982,7 +982,7 @@ set_key org.gnome.desktop.media-handling autorun-x-content-start-app      "@as [
 
 echo "=== dock and desktop icons ==="
 set_key org.gnome.shell favorite-apps                                            "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'thunderbird.desktop']"
-set_key org.gnome.shell.extensions.dash-to-dock click-action                     "'launch'"
+set_key org.gnome.shell.extensions.dash-to-dock click-action                     "'skip'"
 set_key org.gnome.shell.extensions.dash-to-dock hot-keys                         "false"
 set_key org.gnome.shell.extensions.dash-to-dock isolate-workspaces               "true"
 set_key org.gnome.shell.extensions.dash-to-dock preferred-monitor-by-connector   "'eDP-1'"
@@ -1045,11 +1045,11 @@ install_user_unit stop-application-scopes-before-shutdown.service
 install_libexec wait-for-status-notifier-watcher.sh wait-for-status-notifier-watcher
 install_autostart claude-desktop.desktop
 install_autostart slack.desktop
-# A click in the dock on the icon of Signal, FreeTube or Zoom, which each run only once, otherwise starts a second
-# process, and GNOME refuses the focus to the window which the first one then shows. With StartupNotify, the second
-# process receives an activation token, with which GNOME focuses the window. With SingleMainWindow, the dock starts no
-# second process and activates the window itself. FreeTube can open several windows, so it does not have that key. Zoom
-# does not pass the token on to its first process, so it needs the key.
+# Launching Signal, FreeTube or Zoom, which each run only once, from the overview, or from the dock on a workspace
+# without their window, otherwise starts a second process, and GNOME refuses the focus to the window which the first one
+# then shows. With StartupNotify, the second process receives an activation token, with which GNOME focuses the window.
+# With SingleMainWindow, the dock starts no second process and activates the window itself. FreeTube can open several
+# windows, so it does not have that key. Zoom does not pass the token on to its first process, so it needs the key.
 override_desktop_entry signal-desktop.desktop SingleMainWindow=true StartupNotify=true
 override_desktop_entry freetube.desktop StartupNotify=true
 override_desktop_entry Zoom.desktop SingleMainWindow=true StartupNotify=true

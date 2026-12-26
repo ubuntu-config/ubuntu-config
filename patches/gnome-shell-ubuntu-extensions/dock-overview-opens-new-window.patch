@@ -1,0 +1,43 @@
+Description: Ubuntu Dock: Search results and the app grid open a new window with isolate-workspaces.
+ An icon in the search results or in the app grid of the overview calls Shell.App.activate() when it is clicked. With
+ isolate-workspaces, the dock replaces that function: it activates the window which the application has on the current
+ workspace, and opens a new one only when there is none. For the file manager, the dock replaces it with another
+ function, which activates a window on any workspace.
+ .
+ The icons now open a new window of an application which runs and can open one, and do not call Shell.App.activate()
+ for it. This holds for the file manager too. Neither of the two functions is changed, because GNOME Shell calls them
+ also to show the window of an application, such as after a click on one of its notifications.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/subprojects/dash-to-dock/appIconsDecorator.js
++++ b/subprojects/dash-to-dock/appIconsDecorator.js
+@@ -1,6 +1,8 @@
+ // -*- mode: js; js-indent-level: 4; indent-tabs-mode: nil -*-
+ 
+ 
++import {Shell} from './dependencies/gi.js';
++
+ import {
+     AppIconIndicators,
+     AppIcons,
+@@ -120,6 +122,18 @@
+                     return;
+                 }
+ 
++                // An icon in the overview opens a new window, for the file
++                // manager too. this.app.activate() would show a window which the
++                // app has already, as the notifications of an app need it to.
++                if (Docking.DockManager.settings.isolateWorkspaces &&
++                    this.app.state === Shell.AppState.RUNNING &&
++                    this.app.can_open_new_window()) {
++                    this.animateLaunch();
++                    this.app.open_new_window(-1);
++                    Main.overview.hide();
++                    return;
++                }
++
+                 originalFunction.call(this, ...args);
+                 /* eslint-enable no-invalid-this */
+             });

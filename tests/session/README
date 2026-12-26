@@ -79,12 +79,12 @@ The tests:
                   patches/ptyxis/quit-action.patch. The dock otherwise closes them one by one, and Ptyxis leaves each
                   closed window out of its session.
   dock-launch-new-window
-                  On a workspace with a window of Ptyxis, a click on Ptyxis's icon in Ubuntu Dock, whose click-action
-                  configure-gnome-desktop.sh sets to launch, opens a new window, and so does its icon among the search
-                  results of the overview, which needs
-                  patches/gnome-shell-ubuntu-extensions/dock-overview-icons-follow-click-action.patch. Activating
-                  Ptyxis as a click on a notification does opens no new window, and neither does the search with
-                  click-action set to skip.
+                  For Ptyxis and Files, a click on the icon in Ubuntu Dock, whose click-action
+                  configure-gnome-desktop.sh sets to skip, focuses the window used last on the workspace, also while
+                  the overview is open, and opens a new one on a workspace without any. The icon in the search results
+                  of the overview opens a new window also on a workspace with one, which needs
+                  patches/gnome-shell-ubuntu-extensions/dock-overview-opens-new-window.patch. Activating the
+                  application as a click on a notification does opens no new window.
   dock-launch-single-window
                   With another window focused, a click on Signal's icon in Ubuntu Dock focuses the one window Signal
                   has, on its workspace and from another one, with the keys configure-gnome-desktop.sh adds to

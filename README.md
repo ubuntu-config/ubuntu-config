@@ -344,14 +344,16 @@ open already, when its window is shown (`patches/gnome-text-editor/launch-opens-
 For the terminal, started from the dock or with a directory from the file manager, the new window holds a new shell
 (`patches/ptyxis/launch-opens-new-window.patch`).
 
-A click on an application's icon in the dock opens a new window also when the application has one on the current
-workspace already (`click-action` of Ubuntu Dock set to `launch`), and so does its icon in the overview, in the search
-results and in the app grid (`patches/gnome-shell-ubuntu-extensions/`). Scrolling on the icon in the dock switches
-between the windows of the application on the workspace. An application which GNOME knows to have only one window,
-such as Settings, shows that window.
+A click on an application's icon in the dock focuses the window of the application used last on the current workspace,
+and opens a new one when it has none there (`click-action` of Ubuntu Dock set to `skip`, with `isolate-workspaces`). Its
+icon in the search results and in the app grid of the overview always opens a new window
+(`patches/gnome-shell-ubuntu-extensions/`), and so does a click on the icon in the dock with the middle button, or with
+Shift or Ctrl held. Scrolling on the icon switches between the windows of the application on the workspace. An
+application which GNOME knows to have only one window, such as Settings, shows that window.
 
-Signal, FreeTube and Zoom run only once, but their desktop entries do not tell GNOME so. A click on the icon in the dock
-started them a second time, and GNOME refused the focus to the window which the running application then showed.
+Signal, FreeTube and Zoom run only once, but their desktop entries do not tell GNOME so. A launch from the overview, or
+from the dock on another workspace, started them a second time, and GNOME refused the focus to the window which the
+running application then showed.
 `configure-gnome-desktop.sh` therefore writes copies of their entries with the missing keys (`SingleMainWindow` and
 `StartupNotify`) into `/usr/local/share/applications`, where they hide the entries of the packages. After an update
 which changes the entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland`

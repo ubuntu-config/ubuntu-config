@@ -281,6 +281,7 @@ def workspace_attention(session, checks, out_dir):
 
 PTYXIS = "org.gnome.Ptyxis.desktop"
 CALCULATOR = "org.gnome.Calculator.desktop"
+FILES = "org.gnome.Nautilus.desktop"
 
 
 def saved_screens(home):
@@ -5943,6 +5944,8 @@ def calculator_focus(session, checks, out_dir):
     Editor which opens no window, as a button of a notification can do, while Text Editor did not run, it does not show
     Text Editor as starting, with patches/gnome-shell/action-token-without-application.patch."""
     session.gsettings("org.gnome.shell", "favorite-apps", f"['{CALCULATOR}', '{PTYXIS}']")
+    # The configured click action focuses a window which is on the workspace, and here each click is to open one.
+    session.gsettings("org.gnome.shell.extensions.dash-to-dock", "click-action", "'launch'")
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
     session.login()
 
@@ -6092,53 +6095,93 @@ def slow_launch_focus(session, checks, out_dir):
 
 @test
 def dock_launch_new_window(session, checks, out_dir):
-    """With the click action of Ubuntu Dock set to launch, as the configured desktop has it, a click on Ptyxis's icon in
-    the dock opens a new window also on a workspace which has a window of Ptyxis, and so does its icon among the search
-    results of the overview, with
-    patches/gnome-shell-ubuntu-extensions/dock-overview-icons-follow-click-action.patch. Activating Ptyxis as GNOME
-    Shell does after a click on one of its notifications still shows its window, and with another click action, the
-    icon in the overview does so too."""
+    """With the click action of Ubuntu Dock set to skip, as the configured desktop has it, a click on the icon of Ptyxis or
+    of Files in the dock focuses the window of it used last on the workspace, also while the overview is open, and opens a
+    new one on a workspace without any. The icon among the search results of the overview opens a new window also on a
+    workspace which has one, with patches/gnome-shell-ubuntu-extensions/dock-overview-opens-new-window.patch. The dock
+    handles Files on its own, as it shows the windows of drives and of the trash apart from it. Activating the application as
+    GNOME Shell does after a click on one of its notifications still shows its window."""
     schema = "org.gnome.shell.extensions.dash-to-dock"
-    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}', '{FILES}']")
     session.login()
     action = subprocess.run(["gsettings", "get", schema, "click-action"], capture_output=True, text=True, check=True).stdout.strip()
-    checks.check("the configured click action is launch", action == "'launch'", action)
-    session.call("activateWorkspace", 1)
+    checks.check("the configured click action is skip", action == "'skip'", action)
+    # A new pointer appears in the hot corner, which would close the overview while it is open.
+    session.call("movePointerAway")
 
-    def search():
-        checks.check("the search of the overview finds Ptyxis first", launch_from_overview(session, PTYXIS, "ptyxis"))
+    def launches(app, name, workspace):
+        def state():
+            return str([window_summary(w) for w in session.windows()])
 
-    def opened(what, launch, expected):
-        """Launches Ptyxis and checks whether that opened a new window, focused, or focused the one it had."""
-        known = {w["id"] for w in session.windows(PTYXIS)}
-        launch()
-        if expected:
-            shown_window(session, PTYXIS, lambda w: w["id"] not in known)
-        else:
-            time.sleep(4)
-        wait_for(lambda: not session.eval("Main.overview.visible"), 10)
-        windows = session.windows(PTYXIS)
-        new = [w for w in windows if w["id"] not in known]
-        checks.check(f"{what} {'opens a new window on the current workspace' if expected else 'opens no new window'}",
-                     len(new) == int(expected) and all(w["workspace"] == 1 for w in windows), str([window_summary(w) for w in windows]))
-        checks.check(f"{what} leaves the focus with a window of Ptyxis{', the new one' if expected else ''}",
-                     any(w["focused"] for w in (new if expected else windows)), str([window_summary(w) for w in windows]))
+        def after(launch):
+            """Launches the application and returns its new windows and its focused one, once the overview is closed."""
+            known = {w["id"] for w in session.windows(app)}
+            launch()
+            shown_window(session, app, lambda w: w["id"] not in known, 5)
+            wait_for(lambda: not session.eval("Main.overview.visible"), 10)
+            time.sleep(1)
+            windows = session.windows(app)
+            return [w for w in windows if w["id"] not in known], find(windows, lambda w: w["focused"])
 
-    opened("a click in the dock while Ptyxis does not run", lambda: session.call("clickDockIcon", PTYXIS), True)
-    opened("a click in the dock while Ptyxis has a window on the workspace", lambda: session.call("clickDockIcon", PTYXIS), True)
-    opened("the search of the overview while Ptyxis has a window on the workspace", search, True)
-    opened("activating Ptyxis as a notification does", lambda: session.call("activateApp", PTYXIS), False)
-    session.gsettings(schema, "click-action", "'skip'")
-    opened("the search of the overview with the click action skip", search, False)
+        def opens(what, launch, where):
+            new, focused = after(launch)
+            checks.check(f"{name}: {what} opens a new window on the current workspace, which has the focus",
+                         len(new) == 1 and focused == new[0] and new[0]["workspace"] == where and session.call("workspaces")["active"] == where, state())
+            return new[0] if new else None
+
+        def focuses(what, launch, window):
+            new, focused = after(launch)
+            checks.check(f"{name}: {what} focuses its window used last there, and opens none",
+                         not new and bool(focused) and focused["id"] == window["id"], state())
+
+        def search():
+            checks.check(f"{name}: the search of the overview finds it first", launch_from_overview(session, app, name.lower()))
+
+        def dock_in_overview():
+            session.eval("Main.overview.show(); true")
+            wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
+            session.call("pointAtDockIconAndClick", app)
+
+        def click():
+            session.call("clickDockIcon", app)
+
+        session.call("activateWorkspace", workspace)
+        first = opens("a click in the dock while it does not run", click, workspace)
+        opens("the search of the overview, with a window on the workspace,", search, workspace)
+        if not first:
+            return
+        # The first window is used after the second one, and then another application.
+        session.call("activateWindow", first["id"])
+        wait_for(lambda: find(session.windows(app), lambda w: w["id"] == first["id"] and w["focused"]), 10)
+        time.sleep(1)
+        known = {w["id"] for w in session.windows(TEXT_EDITOR)}
+        session.call("openNewWindow", TEXT_EDITOR)
+        other = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["id"] not in known and w["focused"]), 20)
+        checks.check(f"{name}: another application has the focus", bool(other), state())
+        focuses("a click in the dock", click, first)
+        focuses("another click in the dock", click, first)
+        session.call("activateWindow", other["id"] if other else first["id"])
+        time.sleep(1)
+        focuses("its icon in the dock, clicked in the overview,", dock_in_overview, first)
+        opens("a click in the dock with the middle button", lambda: session.call("clickDockIcon", app, 2), workspace)
+        session.call("activateWorkspace", workspace + 1)
+        time.sleep(1)
+        opens("a click in the dock on a workspace without its windows", click, workspace + 1)
+        last = find(session.windows(app), lambda w: w["focused"])
+        if last:
+            focuses("activating it as a notification does", lambda: session.call("activateApp", app), last)
+
+    launches(PTYXIS, "Ptyxis", 1)
+    launches(FILES, "Files", 4)
     session.logout()
     return {}
 
 
 @test
 def dock_launch_single_window(session, checks, out_dir):
-    """A click on Signal's icon in Ubuntu Dock, whose click action is launch as on the configured desktop, focuses the one
-    window Signal has, on the current workspace and from another one, with the keys which configure-gnome-desktop.sh adds
-    to its desktop entry. Without them, the dock starts Signal again, and the window does not receive the focus."""
+    """A click on Signal's icon in Ubuntu Dock focuses the one window Signal has, on the current workspace and from another
+    one, with the keys which configure-gnome-desktop.sh adds to its desktop entry. Without them, a click on another workspace
+    starts Signal again, and the window does not receive the focus."""
     app = f"{SIGNAL}.desktop"
     session.gsettings("org.gnome.shell", "favorite-apps", f"['{app}', '{PTYXIS}']")
     session.login()

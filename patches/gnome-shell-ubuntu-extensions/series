@@ -7,4 +7,4 @@ ding-keyboard-and-mouse-select-alike.patch
 ding-return-focus-to-desktop.patch
 ding-leave-focus-to-launches.patch
 dock-quit-requests-app-quit.patch
-dock-overview-icons-follow-click-action.patch
+dock-overview-opens-new-window.patch
