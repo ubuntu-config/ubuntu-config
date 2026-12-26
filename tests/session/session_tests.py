@@ -5515,6 +5515,58 @@ def text_editor_focus(session, checks, out_dir):
 
 
 @test
+def gtk_activation_token(session, checks, out_dir):
+    """A GTK 4 application which activates itself, apps/activationapp.py, presents its window with the focus: for a key
+    pressed in another window of it, after it was started with an activation token, after a request with a token, and
+    after one whose token no window used, and while it handles a request with a token. This needs
+    patches/gtk4/application-keep-startup-id.patch and patches/gtk4/application-clear-startup-id.patch. With GTK alone
+    the application sends the token it was started with each time, and with only the first patch that of the last
+    request, and mutter ignores a token which was used already or has expired."""
+    app_id = "com.example.Activation"
+    session.login()
+    session.call("activateWorkspace", 1)
+
+    def window(title):
+        return find(session.windows(), lambda w: w["title"] == title and w["width"] > 0)
+
+    def check_second_focused(what):
+        wait_for(lambda: window("activation-second")["focused"], 5)
+        checks.check(f"{what}, its window receives the focus", window("activation-second")["focused"],
+                     f"focused {window_summary(find(session.windows(), lambda w: w['focused']))}")
+
+    def activate_itself(what):
+        """Presses Return in the first window, for which the application presents the second one."""
+        first = window("activation-first")
+        session.call("activateWindow", first["id"])
+        wait_for(lambda: window("activation-first")["focused"], 10)
+        time.sleep(0.5)
+        session.press("Return")
+        check_second_focused(f"when the application activates itself for a key press {what}")
+
+    command_window(session, checks, "command-1", "python3", f"{APPS_DIR}/activationapp.py")
+    session.press("Return")
+    opened = wait_for(lambda: window("activation-first") and window("activation-second"), 20)
+    checks.check("the application opens its windows", bool(opened), str([window_summary(w) for w in session.windows()]))
+    if not opened:
+        return {}
+    time.sleep(1)
+    activate_itself("after it was started with a token")
+
+    command_window(session, checks, "command-2", "gapplication", "action", app_id, "activate-itself")
+    session.press("Return")
+    check_second_focused("when the application activates itself for a request with a token")
+    activate_itself("after a request with a token")
+
+    command_window(session, checks, "command-3", "gapplication", "action", app_id, "nothing")
+    session.press("Return")
+    # mutter accepts a token for 15 seconds.
+    time.sleep(17)
+    activate_itself("after a request whose token no window used")
+    session.logout()
+    return {}
+
+
+@test
 def xdg_open_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, Text Editor receives the focus for a file opened with xdg-open, while it does
     not run, while it runs, and when the file is open already, with patches/glib2.0/gio-pass-activation-token.patch, as

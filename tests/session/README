@@ -134,6 +134,13 @@ The tests:
                   and for New Window in its menu, which needs application-keep-startup-id.patch and
                   toplevel-focus-from-menu.patch of patches/gtk4/. apps/commandwindow.py runs the command line with an
                   activation token.
+  gtk-activation-token
+                  The GTK 4 application apps/activationapp.py activates itself, for a key pressed in one of its windows
+                  and while it handles a request with an activation token, and the window it presents receives the
+                  focus. This also holds after it was started with a token, after a request with a token, and after a
+                  request whose token no window used, which needs application-keep-startup-id.patch and
+                  application-clear-startup-id.patch of patches/gtk4/. Otherwise the application sends an earlier token
+                  again, which mutter ignores.
   xdg-open-focus
                   With focus-new-windows set to strict, Text Editor receives the focus for a file opened with xdg-open
                   while it does not run, while it runs, and when the file is open already, which needs
@@ -489,11 +496,11 @@ prepare-container.sh installs the session and the patched packages, so it needs 
 Chromium from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
 SESSION_TEST_APPS names them: calculator for calculator-focus, signal for dock-launch-single-window,
 global-menu-login, global-menu-signal and global-menu-reenable, gtk for looking-glass-focus, text-editor-focus,
-xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu, global-menu-top-bar,
-global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory and global-menu-registrar, gtk and
-ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird for global-menu-thunderbird and
-thunderbird-primary-password, which installs Thunderbird from the .deb files built here, as Ubuntu has it only as a
-snap.
+gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu,
+global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory and
+global-menu-registrar, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird for
+global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb files built here,
+as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

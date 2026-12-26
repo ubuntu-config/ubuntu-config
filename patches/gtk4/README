@@ -97,7 +97,7 @@ toplevel-focus-from-menu.patch
     None of these three patches adds a test to GTK's test suite. The session test text-editor-focus in
     tests/session/ checks application-keep-startup-id.patch and toplevel-focus-from-menu.patch with strict: Text
     Editor launched from the dock, a file from a command line while it runs, also one which is open already, and New
-    Window in its menu. No test checks application-clear-startup-id.patch.
+    Window in its menu. The session test gtk-activation-token checks both application-*-startup-id.patch.
 
 application-save-restore-symbols.patch (debian-series)
     Lists gtk_application_save, gtk_application_forget and gtk_restore_reason_get_type in

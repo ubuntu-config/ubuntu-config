@@ -378,6 +378,7 @@ test_session:
           - looking-glass-focus
           - fixed-size-window-centered
           - text-editor-focus
+          - gtk-activation-token
           - xdg-open-focus
           - ptyxis-command-focus
         SESSION_TEST_APPS: gtk
