@@ -9,9 +9,12 @@ Description: Start commands run from the Shell in their systemd scope.
  shell_util_spawn_command_async() builds the GAppInfo from the command line, quoting arguments where needed and
  escaping %, which starts a field code in the Exec key. The rlimit nofile is reset in the child as before, and the
  child stays a child of the Shell, which reaps it, as polkit relies on.
+ .
+ The command also receives an activation token, which the Shell did not request for it. With focus-new-windows set to
+ strict, the window of a command run with Alt+F2 opened without the focus.
 Author: Mitar
 Forwarded: no
-Last-Update: 2026-11-06
+Last-Update: 2026-12-26
 
 diff --git a/js/misc/util.js b/js/misc/util.js
 index 8fb35d0..458222a 100644
@@ -69,7 +72,7 @@ diff --git a/src/shell-util.c b/src/shell-util.c
 index 17af147..8ba9106 100644
 --- a/src/shell-util.c
 +++ b/src/shell-util.c
-@@ -1018,3 +1018,90 @@ shell_util_spawn_async (const char          *working_directory,
+@@ -1018,3 +1018,93 @@ shell_util_spawn_async (const char          *working_directory,
    return shell_util_spawn_async_with_pipes (working_directory, argv, envp,
                                              flags, NULL, NULL, NULL, error);
  }
@@ -145,8 +148,11 @@ index 17af147..8ba9106 100644
 +  /* The command line becomes the Exec key, in which % starts a field code. */
 +  g_string_replace (command_line, "%", "%%", 0);
 +
++  /* With startup notification, the command receives an activation token, so
++   * that its window can receive the focus. */
 +  info = g_app_info_create_from_commandline (command_line->str, NULL,
-+                                             G_APP_INFO_CREATE_NONE, error);
++                                             G_APP_INFO_CREATE_SUPPORTS_STARTUP_NOTIFICATION,
++                                             error);
 +  if (info == NULL)
 +    return FALSE;
 +

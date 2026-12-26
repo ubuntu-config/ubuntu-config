@@ -386,19 +386,20 @@ class SessionTest {
      *
      * @param {string} appId - the ID of the application's desktop file
      */
-    openNewWindow(appId) {
-        appById(appId).open_new_window(-1);
+    async openNewWindow(appId) {
+        await this._duringClick(() => appById(appId).open_new_window(-1));
     }
 
     /**
-     * Clicks an application's icon in the Ubuntu Dock, which then does what its settings say, as a click of the mouse
-     * does. The dock shows an icon for every favorite and running application.
+     * Clicks an application's icon in the Ubuntu Dock with the virtual pointer, and the dock then does what its settings
+     * say. The dock shows an icon for every favorite and running application.
      *
      * @param {string} appId - the ID of the application's desktop file
      * @param {number} button - the mouse button, 1 for the left one and 2 for the middle one
      */
     async clickDockIcon(appId, button = 1) {
-        (await dockAppIcon(appId)).activate(button);
+        const [x, y, width, height] = await this._placeOf(await dockAppIcon(appId));
+        await this.clickAt(x + width / 2, y + height / 2, button === 2 ? Clutter.BUTTON_MIDDLE : Clutter.BUTTON_PRIMARY);
     }
 
     /**
@@ -462,12 +463,23 @@ class SessionTest {
     }
 
     /**
+     * @returns {Promise<string>} a new activation token, as GNOME Shell requests one for an application the user launches
+     */
+    async activationToken() {
+        let token = null;
+        await this._duringClick(() => {
+            token = global.create_app_launch_context(0, -1).get_startup_notify_id(null, []);
+        });
+        return token;
+    }
+
+    /**
      * Runs a command, as the Alt+F2 dialog does.
      *
      * @param {string} commandLine - the command, which is parsed as a shell would
      */
-    spawnCommandLine(commandLine) {
-        Util.trySpawnCommandLine(commandLine);
+    async spawnCommandLine(commandLine) {
+        await this._duringClick(() => Util.trySpawnCommandLine(commandLine));
     }
 
     /**
@@ -833,13 +845,16 @@ class SessionTest {
      */
     _ensurePointer() {
         if (!this._pointerReady) {
+            // The new pointer appears in the hot corner, which would open the overview, or close it while it is open.
+            const setCornerSize = size => Main.layoutManager.hotCorners.forEach(corner => corner?.setBarrierSize(size));
+            setCornerSize(0);
             const seat = Clutter.get_default_backend().get_default_seat();
             this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
             this._pointerReady = sleep(500).then(() => {
                 this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
                     global.stage.height / 2);
                 return sleep(300);
-            });
+            }).then(() => setCornerSize(Main.layoutManager.panelBox.height));
         }
         return this._pointerReady;
     }
@@ -873,27 +888,48 @@ class SessionTest {
      *
      * @param {number} x - the point, in stage coordinates
      * @param {number} y - the point
+     * @param {number} button - the button, as Clutter numbers them
      */
-    async clickAt(x, y) {
+    async clickAt(x, y, button = Clutter.BUTTON_PRIMARY) {
         await this._ensurePointer();
         this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         await sleep(200);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        this._pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.PRESSED);
         await sleep(50);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        this._pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.RELEASED);
     }
 
     /**
-     * Clicks an application's icon in the Ubuntu Dock with the virtual pointer. Unlike with clickDockIcon(), the launch
-     * has the time of an event of the user, which mutter compares with the last activity of the user.
+     * Runs a function while GNOME Shell handles a click of the virtual pointer on a button added for it, as the code does
+     * which runs when the user clicks or presses something. An activation token requested in it has the time of that click.
+     * Mutter refuses a token without one, and with focus-new-windows set to strict, the window then opens without the focus.
      *
-     * @param {string} appId - the ID of the application's desktop file
+     * @param {Function} callback - the function
+     * @throws {Error} when the click does not reach the button, as while a menu or a dialog is open
      */
-    async pointAtDockIconAndClick(appId) {
-        const icon = await dockAppIcon(appId);
-        const [x, y] = icon.get_transformed_position();
-        const [width, height] = icon.get_transformed_size();
-        await this.clickAt(x + width / 2, y + height / 2);
+    async _duringClick(callback) {
+        const button = new St.Button({width: 40, height: 40});
+        const {primaryMonitor} = Main.layoutManager;
+        const [x, y] = [primaryMonitor.x + primaryMonitor.width - 40, primaryMonitor.y + primaryMonitor.height - 40];
+        Main.layoutManager.addTopChrome(button);
+        button.set_position(x, y);
+        try {
+            const clicked = new Promise((resolve, reject) => {
+                button.connect('clicked', () => {
+                    try {
+                        resolve(callback());
+                    } catch (e) {
+                        reject(e);
+                    }
+                });
+            });
+            await this.clickAt(x + 20, y + 20);
+            await Promise.race([clicked, sleep(3000).then(() => {
+                throw new Error('The click did not reach the button');
+            })]);
+        } finally {
+            button.destroy();
+        }
     }
 
     /**

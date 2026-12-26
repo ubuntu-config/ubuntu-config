@@ -1611,7 +1611,9 @@ def chromium(session, checks, out_dir):
 
         session.login()
         session.call("activateWorkspace", 10)
-        session.call("clickDockIcon", CHROMIUM)
+        # Without a click, the launch has no activation token which mutter accepts. With one, Chromium activates a restored
+        # window with it, on the workspace of that window.
+        session.call("activateApp", CHROMIUM)
         wait_for(lambda: find(session.windows(CHROMIUM), titled("page-two")), 60)
         time.sleep(3)
         after = session.windows(CHROMIUM)
@@ -1867,7 +1869,9 @@ def chromium_quit(session, checks, out_dir):
         checks.check("Chromium recorded that the session ended, as at a logout", exit_type == "SessionEnded", str(exit_type))
 
         session.call("activateWorkspace", 10)
-        session.call("clickDockIcon", CHROMIUM)
+        # Without a click, the launch has no activation token which mutter accepts. With one, Chromium activates a restored
+        # window with it, on the workspace of that window.
+        session.call("activateApp", CHROMIUM)
         wait_for(lambda: find(session.windows(CHROMIUM), titled("page-two")), 60)
         time.sleep(3)
         after = session.windows(CHROMIUM)
@@ -3934,6 +3938,8 @@ def global_menu_vscode(session, checks, out_dir):
             print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
                   f"{state['menuKey']} instead of {menu_keys[state['focus']]} at {state['time']:.1f} ms", flush=True)
 
+    # Visual Studio Code does not use the activation token of its launch, so with strict its window has no focus.
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'smart'")
     return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
                                titles, "f",
                                [(new_window(lambda window: click_path(session, ["File", "New Window"])),
@@ -3988,7 +3994,11 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
 
     def open_editor_window(window):
         session.call("recordGlobalMenuTitles", True)
-        session.press("e", "Control_L", "Alt_L", "Shift_L")
+        # Visual Studio Code ignores the shortcut while it still starts.
+        for _ in range(3):
+            session.press("e", "Control_L", "Alt_L", "Shift_L")
+            if wait_for(lambda: len(session.windows(window["app"])) > 1, 5):
+                break
 
     def editor_window_open(window):
         others = [w for w in session.windows(window["app"]) if w["id"] != window["id"]]
@@ -4015,6 +4025,8 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
                 print(f"VS Code: while window {state['focus']} had the focus, the top bar showed the menu "
                       f"{state['menuKey']} with the titles {state['titles']} at {state['time']:.1f} ms", flush=True)
 
+    # Visual Studio Code does not use the activation token of its launch, so with strict its window has no focus.
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'smart'")
     return electron_or_browser(session, checks, "VS Code", "code --ozone-platform=wayland --new-window", "Visual Studio Code",
                                titles, "f",
                                [(open_editor_window,
@@ -4957,6 +4969,8 @@ def global_menu_libreoffice(session, checks, out_dir):
         f'<value>{version.group(1) if version else ""}</value></prop></item>\n'
         '</oor:items>\n')
     # The splash screen, which comes first, has the title "LibreOffice" with the version.
+    # Started by a command, the window of the document does not use the activation token, as the splash screen comes first.
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'smart'")
     return electron_or_browser(session, checks, "LibreOffice", "env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore",
                                "LibreOffice Writer", None, "f", [(["Window", "New Window"], "opens a second window",
                                                                   more_windows(session))])
@@ -5358,9 +5372,6 @@ def overview_launch_focus(session, checks, out_dir):
     checks.check("Text Editor has a window on workspace 2", bool(editor), str(window_summary(editor)))
     if not editor:
         return {}
-    # The click above has no event of the user behind it, so mutter does not focus the window.
-    session.call("activateWindow", editor["id"])
-    wait_for(lambda: (focused() or {}).get("id") == editor["id"], 10)
 
     session.eval("Main.overview.show(); true")
     wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
@@ -5450,7 +5461,7 @@ def launch_focus_window_closed(session, checks, out_dir):
     wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] == focused["id"] and w["focused"]), 10)
     time.sleep(1)
 
-    session.call("pointAtDockIconAndClick", "slow-start.desktop")
+    session.call("clickDockIcon", "slow-start.desktop")
     time.sleep(1)
     checks.check("a window closes while the application starts", close_window(session, PTYXIS, closing) and not session.windows(TEXT_EDITOR),
                  str([window_summary(w) for w in session.windows()]))
@@ -5491,7 +5502,7 @@ def text_editor_focus(session, checks, out_dir):
     def focused():
         return find(session.windows(), lambda w: w["focused"])
 
-    session.call("pointAtDockIconAndClick", TEXT_EDITOR)
+    session.call("clickDockIcon", TEXT_EDITOR)
     first = shown_window(session, TEXT_EDITOR, lambda w: True)
     checks.check("clicked in the dock while it does not run, Text Editor receives the focus", bool(first and first["focused"]),
                  str(window_summary(first)))
@@ -5722,7 +5733,7 @@ def primary_password(session, checks, app, name, reason, answer_after=0):
 
     session.call("activateWorkspace", 1)
     clicked = time.monotonic()
-    session.call("pointAtDockIconAndClick", app)
+    session.call("clickDockIcon", app)
     dialog = wait_for(lambda: password_dialog(session), 30)
     checks.check("the password dialog of GNOME Shell asks for the primary password", bool(dialog) and f"Password Required - {name}" in dialog, str(dialog))
     checks.check("the dialog says what the password is needed for", bool(dialog) and reason in dialog, str(dialog))
@@ -5954,7 +5965,7 @@ def calculator_focus(session, checks, out_dir):
 
     def click(what, workspace):
         known = {w["id"] for w in session.windows(CALCULATOR)}
-        session.call("pointAtDockIconAndClick", CALCULATOR)
+        session.call("clickDockIcon", CALCULATOR)
         new = shown_window(session, CALCULATOR, lambda w: w["id"] not in known, 10)
         checks.check(f"clicked in the dock {what}, Calculator opens a window on the current workspace, which receives the focus",
                      bool(new and new["focused"] and new["workspace"] == workspace), f"{window_summary(new)}, focused {window_summary(focused())}")
@@ -5981,11 +5992,7 @@ def calculator_focus(session, checks, out_dir):
         session.call("activateWorkspace", workspace)
         known = {w["id"] for w in session.windows(PTYXIS)}
         session.call("openNewWindow", PTYXIS)
-        other = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] not in known and w["width"] > 0), 20)
-        if other:
-            # The launch above has no event of the user behind it, so mutter does not have to focus the window.
-            session.call("activateWindow", other["id"])
-            wait_for(lambda: (focused() or {}).get("id") == other["id"], 10)
+        other = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
         checks.check(f"another window has the focus on workspace {workspace + 1}", bool(other) and (focused() or {}).get("id") == other["id"],
                      str(window_summary(focused())))
         click(what, workspace)
@@ -6049,6 +6056,31 @@ def focus_after_close(session, checks, out_dir):
 
 
 @test
+def run_dialog_focus(session, checks, out_dir):
+    """The window of a program started with the Alt+F2 dialog receives the focus while another window had it, with
+    focus-new-windows set to strict and with patches/gnome-shell/spawn-commands-in-scope.patch, which requests an activation
+    token for the command. GNOME Shell itself requests none."""
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+    session.call("openNewWindow", PTYXIS)
+    terminal = shown_window(session, PTYXIS, lambda w: True)
+    checks.check("a window has the focus", bool(terminal and terminal["focused"]), str(window_summary(terminal)))
+    session.press("F2", "Alt_L")
+    checks.check("Alt+F2 opens the dialog", bool(wait_for(lambda: session.eval("Main.modalCount") == 1, 10)))
+    time.sleep(0.5)
+    session.type_text("gnome-text-editor --standalone --new-window")
+    # The entry can receive the text after the key presses, and Return runs the text it has.
+    time.sleep(0.5)
+    session.press("Return")
+    window = shown_window(session, None, lambda w: "Text Editor" in (w["title"] or ""))
+    checks.check("the window of the program started in the dialog receives the focus", bool(window and window["focused"]),
+                 str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
 def slow_launch_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the window of a program launched from the dock has the focus also when it opens
     after more than 15 seconds, when mutter forgot the launch, with patches/mutter/strict-focus-while-unset.patch. GNOME
@@ -6067,7 +6099,7 @@ def slow_launch_focus(session, checks, out_dir):
     def launch(meanwhile=lambda: None):
         """Launches the program and returns its window, once it is open for a second."""
         known = {w["id"] for w in session.windows()}
-        session.call("pointAtDockIconAndClick", app)
+        session.call("clickDockIcon", app)
         time.sleep(1)
         meanwhile()
         window = wait_for(lambda: find(session.windows(), lambda w: w["id"] not in known and w["width"] > 0), 40)
@@ -6106,8 +6138,6 @@ def dock_launch_new_window(session, checks, out_dir):
     session.login()
     action = subprocess.run(["gsettings", "get", schema, "click-action"], capture_output=True, text=True, check=True).stdout.strip()
     checks.check("the configured click action is skip", action == "'skip'", action)
-    # A new pointer appears in the hot corner, which would close the overview while it is open.
-    session.call("movePointerAway")
 
     def launches(app, name, workspace):
         def state():
@@ -6140,7 +6170,7 @@ def dock_launch_new_window(session, checks, out_dir):
         def dock_in_overview():
             session.eval("Main.overview.show(); true")
             wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
-            session.call("pointAtDockIconAndClick", app)
+            session.call("clickDockIcon", app)
 
         def click():
             session.call("clickDockIcon", app)

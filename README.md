@@ -26,8 +26,6 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     whole session.
   - [A launch opens a new window](#a-launch-opens-a-new-window): Firefox, Text Editor and the terminal open pages,
     files and shells in a new window on the current workspace.
-  - [A new window does not interrupt typing](#a-new-window-does-not-interrupt-typing): it receives the focus only when
-    the user opened it, or when nothing else has it.
   - [Text Editor keeps unsaved documents without warnings](#text-editor-keeps-unsaved-documents-without-warnings): no
     entry in the logout dialog and no banner for them.
   - [Text Editor closes a window with its last tab](#text-editor-closes-a-window-with-its-last-tab): Ctrl+W on the
@@ -74,6 +72,18 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
       the desktop icons extension does not move to a window which demands attention.
     - [Documents and terminal tabs return also after a crash](#documents-and-terminal-tabs-return-also-after-a-crash):
       Text Editor and the terminal save their state a few seconds after every change.
+  - [Strict focus mode works across applications](#strict-focus-mode-works-across-applications): a new window receives
+    the focus only when the user opened it, so none interrupts typing, and those which the user opens do receive it.
+    - [A launched application receives the focus](#a-launched-application-receives-the-focus): from the dock, the
+      overview and menus, also when it is slow to start.
+    - [Commands and links in the terminal pass the focus on](#commands-and-links-in-the-terminal-pass-the-focus-on): to
+      the program they start or the window they open.
+    - [Firefox and Thunderbird ask for the primary password with GNOME's password dialog](#firefox-and-thunderbird-ask-for-the-primary-password-with-gnomes-password-dialog):
+      it says what the password is needed for, and no window covers it.
+    - [Questions before quitting open in front](#questions-before-quitting-open-in-front): Calculator, Text Editor and
+      the terminal ask in one window, which comes to the front.
+    - [Keys reach the window focused right after the login](#keys-reach-the-window-focused-right-after-the-login):
+      Looking Glass, which Just Perfection creates hidden at every login, leaves the keyboard with the focused window.
   - [Firefox runs with its whole sandbox](#firefox-runs-with-its-whole-sandbox): WebAssembly sandboxed libraries,
     Ubuntu's AppArmor profile, and user namespaces for its content processes.
   - [Container tabs open in the window of their page](#container-tabs-open-in-the-window-of-their-page): Firefox
@@ -98,8 +108,8 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     timeout turns off its own core dumps before it passes on the signal which killed the command.
   - [Software rendering does not write into freed memory](#software-rendering-does-not-write-into-freed-memory):
     llvmpipe's threads finish with a fence before it is freed, so GNOME Shell without a GPU does not crash at random.
-  - [Keys reach the window focused right after the login](#keys-reach-the-window-focused-right-after-the-login):
-    Looking Glass, which Just Perfection creates hidden at every login, leaves the keyboard with the focused window.
+  - [The ROCm runtime does not print debug messages](#the-rocm-runtime-does-not-print-debug-messages): it is built
+    without its debugging code.
   - [The screen turns on when the lid opens](#the-screen-turns-on-when-the-lid-opens): also when the lid was closed while
     Firefox played audio.
   - [Programs which start right before a logout do not abort](#programs-which-start-right-before-a-logout-do-not-abort):
@@ -231,10 +241,7 @@ the window closed last, Electron applications keep running in the tray, and Libr
 documents. The Quit of the dash and of the app grid does the same, and so does the Quit of Ubuntu Dock when the dock
 shows all windows of the application (`patches/gnome-shell-ubuntu-extensions/`). With isolate-workspaces, while the
 application has windows on other workspaces, the dock's Quit closes only the windows on the active workspace, one by
-one. Calculator, Text Editor and Ptyxis ask before they quit when they have several windows, unsaved documents or running
-programs. The window which asks comes to the front, also when Quit was chosen in the dock while another application had the
-focus, and only one window asks at a time (`patches/gnome-calculator/`, `patches/gnome-shell/quit-action-token.patch`).
-A tap of the Alt key (which after the key rotation of [Keyboard like on macOS](#keyboard-like-on-macos) is only the
+one. A tap of the Alt key (which after the key rotation of [Keyboard like on macOS](#keyboard-like-on-macos) is only the
 left physical Win key) or F10 opens the menu of the title under the pointer, or else of the application's name, and Alt
 with the underlined letter of a menu opens that menu. In an open menu the letters are underlined while Alt is held, and
 once the keyboard opened the menu or was used in it, and pressing the letter of an item acts on that item, while a
@@ -306,8 +313,8 @@ Ptyxis, Ubuntu's terminal, is patched and configured (`patches/ptyxis/`, `config
 - Ctrl+Q quits with every window kept for the next start, after asking once while programs run in any tab. The quit
   action is also what Quit in the dash, the dock and the top bar runs.
 - Palettes can set the selection highlight colours.
-- A program started from a command line receives the focus, also when it opens a file in a window which is already open
-  (`ptyxis/activation-token.bash`, [VTE issue 2788](https://gitlab.gnome.org/GNOME/vte/-/work_items/2788)).
+- A program started from a command line receives the focus (see [Commands and links in the terminal pass the focus
+  on](#commands-and-links-in-the-terminal-pass-the-focus-on)).
 
 Its windows return with their tabs and the last screen of each, also after a crash (see
 [Documents and terminal tabs return also after a crash](#documents-and-terminal-tabs-return-also-after-a-crash)), and
@@ -352,45 +359,6 @@ icon in the search results and in the app grid of the overview always opens a ne
 (`patches/gnome-shell-ubuntu-extensions/`), and so does a click on the icon in the dock with the middle button, or with
 Shift or Ctrl held. Scrolling on the icon switches between the windows of the application on the workspace. An
 application which GNOME knows to have only one window, such as Settings, shows that window.
-
-Signal, FreeTube and Zoom run only once, but their desktop entries do not tell GNOME so. A launch from the overview, or
-from the dock on another workspace, started them a second time, and GNOME refused the focus to the window which the
-running application then showed.
-`configure-gnome-desktop.sh` therefore writes copies of their entries with the missing keys (`SingleMainWindow` and
-`StartupNotify`) into `/usr/local/share/applications`, where they hide the entries of the packages. After an update
-which changes the entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland`
-set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use the activation token of its launch.
-
-A link clicked in the terminal reaches the browser with an activation token from the terminal's window, so that GNOME
-focuses the browser's window for the click, but not when the user has clicked or typed elsewhere since. The terminal
-opens links through libportal, which is patched to request the token for a GTK 4 window (`patches/libportal/`).
-
-### A new window does not interrupt typing
-
-By default, GNOME gives the focus to almost every new window, also to one of an application launched a while ago, so the
-keys typed into another window meanwhile go to the new one. `configure-gnome-desktop.sh` sets `focus-new-windows` to
-`strict`. A new window then receives the focus only when the user opened it and used no other window since, when it is a
-dialog of the focused window, or when nothing has the focus. Otherwise it opens without the focus.
-
-An application shows that the user opened its window with an activation token, which it receives with the launch, the
-click or the key. GNOME and some applications lost the token on the way, so with `strict` also windows which the user
-opened had no focus:
-
-- Mutter forgot a launch after 15 seconds, also while a password dialog of GNOME waited for an answer, and refused the
-  focus to a new window also when no window had it (`patches/mutter/`).
-- GNOME Shell passed no token to a running application which opens a new window, like Calculator
-  (`patches/gnome-shell/`), and Desktop Icons NG activated another window right after a launch from the overview
-  (`patches/gnome-shell-ubuntu-extensions/`).
-- GTK 4 replaced the token of a launch, as of Text Editor from the dock, and requested none for a window opened from a
-  menu (`patches/gtk4/`).
-- `gio open`, which `xdg-open` runs, passed none on (`patches/glib2.0/`), and neither did the terminal to a command
-  typed in it (`ptyxis/activation-token.bash`).
-- Firefox and Thunderbird asked for the primary password in a window of their own (see [Firefox and Thunderbird ask for
-  the primary password with GNOME's password
-  dialog](#firefox-and-thunderbird-ask-for-the-primary-password-with-gnomes-password-dialog)).
-
-Visual Studio Code and VLC do not use the token yet, so their windows receive the focus only when nothing else has it,
-as after a launch from the dock.
 
 ### Text Editor keeps unsaved documents without warnings
 
@@ -968,6 +936,102 @@ window the next start opens just a new one. Quitting asks once while programs ru
 ![A terminal window after logging out and in again: the commands and the output of its last screen dimmed, followed by
 the prompt of a new shell in the same directory](docs/terminal-restored.png)
 
+### Strict focus mode works across applications
+
+By default, GNOME gives the focus to almost every new window, also to one of an application launched a while ago, so the
+keys typed into another window meanwhile go to the new one. With `focus-new-windows` set to `strict`, which
+`configure-gnome-desktop.sh` sets, a new window receives the focus only when the user opened it and used no other window
+since, when it is a dialog of the focused window, or when nothing has the focus. Otherwise it opens without the focus.
+
+An application shows that the user opened its window with an activation token, which it receives with the launch, the
+click or the key. In Ubuntu 26.04, GNOME and many applications lose the token on the way, and with `strict`, windows
+which the user opened then have no focus. The patches and settings here pass it on, so that the setting can be used
+every day.
+
+Some windows which the user opens still have no focus: of Visual Studio Code, VLC and other applications whose desktop
+entries do not announce that they use the token (`StartupNotify`), of LibreOffice started by a command, of a program
+which a keyboard shortcut of GNOME starts, and of a result of an application's search provider in the overview, like a
+web search with Firefox.
+
+#### A launched application receives the focus
+
+- Mutter forgets a launch after 15 seconds. It is patched not to count the time while GNOME Shell shows a dialog, like
+  the one for a password ([mutter issue 5340](https://gitlab.gnome.org/GNOME/mutter/-/work_items/5340)), and to give the
+  focus to a new window when nothing else has it, as after the launch of an application which needs longer to start
+  ([mutter issue 5341](https://gitlab.gnome.org/GNOME/mutter/-/work_items/5341), `patches/mutter/`).
+- GNOME Shell passed no token to a running application which opens a new window, like Calculator. It is patched with the
+  fix of GNOME 51 ([merge request 4071](https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4071),
+  `patches/gnome-shell/`).
+- Desktop Icons NG activated the previous window right after a launch from the overview, which counted as the user
+  having turned to it. It is patched to leave the focus to the launch (`patches/gnome-shell-ubuntu-extensions/`).
+- GNOME Shell requested no token for a command run with Alt+F2 either, and does with
+  `patches/gnome-shell/spawn-commands-in-scope.patch`.
+- GTK 4 replaced the token of a launch, so Text Editor launched from the dock had no focus, and requested none for a
+  window opened from a menu. It is patched with [merge request
+  9269](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269) and [merge request
+  7257](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/7257) (`patches/gtk4/`).
+
+Signal, FreeTube and Zoom run only once, but their desktop entries do not tell GNOME so. A launch from the overview, or
+from the dock on another workspace, started them a second time, and GNOME refused the focus to the window which the
+running application then showed. `configure-gnome-desktop.sh` therefore writes copies of their entries with the missing
+keys (`SingleMainWindow` and `StartupNotify`) into `/usr/local/share/applications`, where they hide the entries of the
+packages. After an update which changes the entry of a package, run the script again. The script also has Zoom run
+natively on Wayland (`xwayland` set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use the
+activation token of its launch.
+
+#### Commands and links in the terminal pass the focus on
+
+A program started by a command typed in the terminal receives the focus, also when it opens a file in a window which is
+open already. The terminal requests a token when Return is pressed, and bash passes it to the command
+(`patches/ptyxis/activation-token-for-commands.patch`, `ptyxis/activation-token.bash`, [VTE issue
+2788](https://gitlab.gnome.org/GNOME/vte/-/work_items/2788)). `gio open`, which `xdg-open` runs, is patched to pass it
+on to the application which opens the file ([GLib issue 3759](https://gitlab.gnome.org/GNOME/glib/-/work_items/3759),
+`patches/glib2.0/`).
+
+A link clicked in the terminal reaches the browser with an activation token from the terminal's window, so that GNOME
+focuses the browser's window for the click, but not when the user has clicked or typed elsewhere since. The terminal
+opens links through libportal, which is patched to request the token for a GTK 4 window (`patches/libportal/`).
+
+#### Firefox and Thunderbird ask for the primary password with GNOME's password dialog
+
+Firefox and Thunderbird keep saved passwords encrypted with a primary password, and asked for it in a window of their
+own. That window could open behind the windows of other programs, or receive the focus while the user typed into one of
+them. Both are patched to ask with the password dialog of GNOME Shell, which also asks for the passphrases of SSH and
+GPG keys and which no window can cover (`patches/firefox/primary-password-desktop-dialog.patch` and
+`patches/thunderbird/primary-password-desktop-dialog.patch`). The dialog says what the password is needed for, for
+example which site or mail server a saved password belongs to. When the screen is locked, the dialog closes, and it
+opens again after the screen is unlocked. Setting `security.password_prompt.use_desktop_dialog` to `false` in
+`about:config` brings the window back.
+
+The dialog uses gcr, and Firefox also uses libsecret, for example for saved cards. Firefox crashed when it used
+libsecret for the first time while the dialog was open, so gcr is patched too
+(`patches/gcr4/secret-exchange-initialize-libgcrypt.patch`), with the fix proposed upstream in [gcr merge request
+177](https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/177).
+
+#### Questions before quitting open in front
+
+Calculator, Text Editor and Ptyxis ask before they quit when they have several windows, unsaved documents or running
+programs. When Quit was chosen in the dock while another application had the focus, the window which asked stayed behind
+the other ones, and nothing seemed to happen. GNOME Shell is patched to pass a token with Quit ([GNOME Shell issue
+9603](https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9603), `patches/gnome-shell/quit-action-token.patch`), and
+the three applications to bring that window to the front with it. When Quit is chosen again from another window, only
+that one asks ([Calculator issue 552](https://gitlab.gnome.org/GNOME/gnome-calculator/-/work_items/552), [Text Editor
+issue 891](https://gitlab.gnome.org/GNOME/gnome-text-editor/-/work_items/891), `patches/gnome-calculator/`,
+`patches/gnome-text-editor/`, `patches/ptyxis/`).
+
+#### Keys reach the window focused right after the login
+
+GNOME Shell creates Looking Glass, its debugger, hidden the first time `Main.createLookingGlass()` is called, and
+creating it moved the key focus to its hidden notebook, so the keys typed afterwards reached no window until another
+window received the focus. [Just Perfection](https://extensions.gnome.org/extension/3843/just-perfection/) calls it a
+second after it is enabled at every login, so the keys typed into the window focused by then were lost, and a menu of
+the top bar opened then lost its keyboard focus. [Just Perfection issue
+319](https://gitlab.gnome.org/jrahmatzadeh/just-perfection/-/work_items/319) asks it to resize Looking Glass without
+creating it. GNOME Shell is patched to leave the key focus where it is while Looking Glass is hidden
+(`patches/gnome-shell/`). The fix is proposed upstream in [GNOME Shell issue
+9554](https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9554), and the patch can be dropped once Ubuntu ships a
+GNOME Shell which includes it.
+
 ### Firefox runs with its whole sandbox
 
 Firefox's build from the Mozilla Team PPA is brought closer to Mozilla's in two ways. The libraries Mozilla runs in a
@@ -1139,19 +1203,6 @@ thousands of "Signal 0x... time stamps may be invalid." lines to its standard er
 Debian and Ubuntu share, in [merge request 23](https://salsa.debian.org/rocm-team/rocr-runtime/-/merge_requests/23), and
 the patch can be dropped once Ubuntu's ROCr is built with it.
 
-### Keys reach the window focused right after the login
-
-GNOME Shell creates Looking Glass, its debugger, hidden the first time `Main.createLookingGlass()` is called, and
-creating it moved the key focus to its hidden notebook, so the keys typed afterwards reached no window until another
-window received the focus. [Just Perfection](https://extensions.gnome.org/extension/3843/just-perfection/) calls it a
-second after it is enabled at every login, so the keys typed into the window focused by then were lost, and a menu of
-the top bar opened then lost its keyboard focus. [Just Perfection issue
-319](https://gitlab.gnome.org/jrahmatzadeh/just-perfection/-/work_items/319) asks it to resize Looking Glass without
-creating it. GNOME Shell is patched to leave the key focus where it is while Looking Glass is hidden
-(`patches/gnome-shell/`). The fix is proposed upstream in [GNOME Shell issue
-9554](https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9554), and the patch can be dropped once Ubuntu ships a
-GNOME Shell which includes it.
-
 ### The screen turns on when the lid opens
 
 When the lid was closed while an application inhibited suspending, as Firefox does while it plays audio, the screen could
@@ -1183,22 +1234,6 @@ and the keys unlocked in it were lost. gcr is patched to report the timeout only
 second program's request fails. The fix is proposed upstream in [gcr merge request
 174](https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/174), and the patch can be dropped once Ubuntu ships a gcr which
 includes it.
-
-### Firefox and Thunderbird ask for the primary password with GNOME's password dialog
-
-Firefox and Thunderbird keep saved passwords encrypted with a primary password, and asked for it in a window of their
-own. That window could open behind the windows of other programs, or receive the focus while the user typed into one of
-them. Both are patched to ask with the password dialog of GNOME Shell, which also asks for the passphrases of SSH and
-GPG keys and which no window can cover (`patches/firefox/primary-password-desktop-dialog.patch` and
-`patches/thunderbird/primary-password-desktop-dialog.patch`). The dialog says what the password is needed for, for
-example which site or mail server a saved password belongs to. When the screen is locked, the dialog closes, and it
-opens again after the screen is unlocked. Setting `security.password_prompt.use_desktop_dialog` to `false` in
-`about:config` brings the window back.
-
-The dialog uses gcr, and Firefox also uses libsecret, for example for saved cards. Firefox crashed when it used
-libsecret for the first time while the dialog was open, so gcr is patched too
-(`patches/gcr4/secret-exchange-initialize-libgcrypt.patch`), with the fix proposed upstream in [gcr merge request
-177](https://gitlab.gnome.org/GNOME/gcr/-/merge_requests/177).
 
 ### Only the working internal microphone is offered
 
