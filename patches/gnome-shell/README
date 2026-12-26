@@ -54,7 +54,11 @@ spawn-commands-in-scope.patch
     The command also receives an activation token, with which its window receives the focus with
     focus-new-windows set to strict. GNOME Shell requests none for it. The session test
     run-dialog-focus checks this.
-    Commented on https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/7704#note_2976978.
+    A command which opens no window does not use its token. The busy pointer is not shown for it,
+    because mutter 50 ignores launches without an application ID when it chooses the pointer. GNOME
+    Shell merge request 3360, open since June 2024, gives the command a token too.
+    Commented on https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/7704#note_2976978 and
+    https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/3360#note_2976983.
 
     The patch adds no test to GNOME Shell's, which do not run commands, but tests/glib2.0/
     launches a command line the way shell_util_spawn_command_async() does, in its scenario
