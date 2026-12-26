@@ -1,0 +1,219 @@
+Description: Pass the activation token of gio on to the application it launches over D-Bus.
+ A program which runs gio open or gio launch, also through xdg-open, passes an activation token in XDG_ACTIVATION_TOKEN,
+ with which the compositor focuses the window the application opens. An application which gio spawns inherits the
+ variable, but one which it activates over D-Bus receives a token only from the launch context, and gio open had none
+ and gio launch one without a token. gio has no window, so it cannot request a token itself. Both commands now use a
+ launch context which returns the token from the environment, or else the startup ID in DESKTOP_STARTUP_ID, the two
+ variables which gapplication reads too.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/glib/-/issues/3759
+Forwarded: no
+Last-Update: 2026-12-26
+---
+diff --git a/docs/reference/gio/gio.rst b/docs/reference/gio/gio.rst
+--- a/docs/reference/gio/gio.rst
++++ b/docs/reference/gio/gio.rst
+@@ -375,7 +375,10 @@ COMMANDS
+   type.
+ 
+   Environment variables will not be set on the application, as it may be an
+-  existing process which is activated to handle the new file.
++  existing process which is activated to handle the new file. The exception is
++  the activation token in ``XDG_ACTIVATION_TOKEN`` or ``DESKTOP_STARTUP_ID``,
++  which is passed on to an application whose desktop file enables
++  ``StartupNotify``, so that its window can receive the focus.
+ 
+ ``rename`` *LOCATION* *NAME*
+ 
+diff --git a/gio/gio-tool-launch.c b/gio/gio-tool-launch.c
+--- a/gio/gio-tool-launch.c
++++ b/gio/gio-tool-launch.c
+@@ -131,7 +131,7 @@ handle_launch (int argc, char *argv[], gboolean do_help)
+               args = g_list_append (args, g_file_get_uri (file));
+               g_object_unref (file);
+             }
+-          app_context = g_app_launch_context_new ();
++          app_context = launch_context_new ();
+ 
+           /* Launch asynchronously to wait for the reply of an application which
+            * is activated over D-Bus. If gio exited before the application, which
+diff --git a/gio/gio-tool-open.c b/gio/gio-tool-open.c
+--- a/gio/gio-tool-open.c
++++ b/gio/gio-tool-open.c
+@@ -62,6 +62,7 @@ int
+ handle_open (int argc, char *argv[], gboolean do_help)
+ {
+   GOptionContext *context;
++  GAppLaunchContext *launch_context;
+   gchar *param;
+   GError *error = NULL;
+   int i;
+@@ -102,6 +103,8 @@ handle_open (int argc, char *argv[], gboolean do_help)
+ 
+   g_option_context_free (context);
+ 
++  launch_context = launch_context_new ();
++
+   for (i = 1; i < argc; i++)
+     {
+       char *uri = NULL;
+@@ -125,7 +128,7 @@ handle_open (int argc, char *argv[], gboolean do_help)
+       g_free (uri_scheme);
+ 
+       g_app_info_launch_default_for_uri_async (uri,
+-                                               NULL,
++                                               launch_context,
+                                                NULL,
+                                                launch_default_for_uri_cb,
+                                                g_strdup (uri));
+@@ -138,5 +141,7 @@ handle_open (int argc, char *argv[], gboolean do_help)
+   while (n_outstanding > 0)
+     g_main_context_iteration (NULL, TRUE);
+ 
++  g_object_unref (launch_context);
++
+   return success ? 0 : 2;
+ }
+diff --git a/gio/gio-tool.c b/gio/gio-tool.c
+--- a/gio/gio-tool.c
++++ b/gio/gio-tool.c
+@@ -197,6 +197,61 @@ file_is_dir (GFile *file)
+   return res;
+ }
+ 
++typedef GAppLaunchContext GioToolLaunchContext;
++typedef GAppLaunchContextClass GioToolLaunchContextClass;
++
++static GType gio_tool_launch_context_get_type (void);
++G_DEFINE_TYPE (GioToolLaunchContext, gio_tool_launch_context, G_TYPE_APP_LAUNCH_CONTEXT)
++
++static char *
++gio_tool_launch_context_get_startup_notify_id (GAppLaunchContext *context,
++                                               GAppInfo          *info,
++                                               GList             *files)
++{
++  const char *startup_id;
++
++  startup_id = g_getenv ("XDG_ACTIVATION_TOKEN");
++  if (startup_id == NULL || *startup_id == '\0')
++    startup_id = g_getenv ("DESKTOP_STARTUP_ID");
++
++  /* The ID is sent over D-Bus, which requires strings to be valid UTF-8. */
++  if (startup_id == NULL || *startup_id == '\0' ||
++      !g_utf8_validate (startup_id, -1, NULL))
++    return NULL;
++
++  return g_strdup (startup_id);
++}
++
++static void
++gio_tool_launch_context_init (GioToolLaunchContext *context)
++{
++}
++
++static void
++gio_tool_launch_context_class_init (GioToolLaunchContextClass *klass)
++{
++  klass->get_startup_notify_id = gio_tool_launch_context_get_startup_notify_id;
++}
++
++/*
++ * launch_context_new:
++ *
++ * Creates a launch context which passes the activation token `gio` was started
++ * with on to the launched application.
++ *
++ * `gio` has no window which the user interacted with, so it cannot request an
++ * activation token itself. A spawned application inherits the token with the
++ * environment, but an application which is activated over D-Bus receives it
++ * only from the launch context.
++ *
++ * Returns: (transfer full): a new launch context
++ */
++GAppLaunchContext *
++launch_context_new (void)
++{
++  return g_object_new (gio_tool_launch_context_get_type (), NULL);
++}
++
+ 
+ static int
+ handle_version (int argc, char *argv[], gboolean do_help)
+diff --git a/gio/gio-tool.h b/gio/gio-tool.h
+--- a/gio/gio-tool.h
++++ b/gio/gio-tool.h
+@@ -36,6 +36,8 @@ char               *attribute_flags_to_string  (GFileAttributeInfoFlags  flags);
+ 
+ gboolean file_is_dir (GFile *file);
+ 
++GAppLaunchContext *launch_context_new (void);
++
+ int handle_cat     (int argc, char *argv[], gboolean do_help);
+ int handle_copy    (int argc, char *argv[], gboolean do_help);
+ int handle_info    (int argc, char *argv[], gboolean do_help);
+diff --git a/gio/tests/dbus-appinfo.c b/gio/tests/dbus-appinfo.c
+--- a/gio/tests/dbus-appinfo.c
++++ b/gio/tests/dbus-appinfo.c
+@@ -760,6 +760,7 @@ test_portal_open_uri_async (void)
+ 
+ typedef struct
+ {
++  const char *variable;  /* the variable with the startup ID for gio */
+   const char *args[4];  /* the arguments of gio */
+   gboolean opened;
+   gboolean gio_finished;
+@@ -807,6 +808,11 @@ on_gio_tool_app_activate (GApplication *app,
+   g_subprocess_launcher_setenv (launcher, "XDG_DATA_HOME", g_get_user_data_dir (), TRUE);
+   g_subprocess_launcher_setenv (launcher, "XDG_DATA_DIRS", g_get_user_data_dir (), TRUE);
+ 
++  g_subprocess_launcher_unsetenv (launcher, "XDG_ACTIVATION_TOKEN");
++  g_subprocess_launcher_unsetenv (launcher, "DESKTOP_STARTUP_ID");
++  g_subprocess_launcher_setenv (launcher, test->variable, "expected startup id", TRUE);
++  saw_startup_id = FALSE;
++
+   /* Released in on_gio_tool_app_open() and on_gio_tool_finished() */
+   g_application_hold (app);
+   g_application_hold (app);
+@@ -840,6 +846,7 @@ on_gio_tool_app_open (GApplication  *app,
+   gboolean timed_out = FALSE;
+ 
+   g_assert_cmpint (n_files, ==, 1);
++  g_assert_true (saw_startup_id);
+   test->opened = TRUE;
+ 
+   /* The application replies once this handler returns. dbus-daemon drops a
+@@ -870,8 +877,10 @@ test_gio_tool (void)
+   char *applications_dir, *desktop_file, *mimeapps_file;
+   GError *error = NULL;
+ 
+-  g_test_summary ("Test that `gio open` and `gio launch` wait for the reply of "
+-                  "an application which they activate over D-Bus.");
++  g_test_summary ("Test that `gio open` and `gio launch` pass the startup ID "
++                  "they were started with on to an application which they "
++                  "activate over D-Bus, and wait for its reply.");
++  g_test_bug ("https://gitlab.gnome.org/GNOME/glib/-/issues/3759");
+   g_test_bug ("https://gitlab.gnome.org/GNOME/glib/-/issues/3874");
+ 
+   applications_dir = g_build_filename (g_get_user_data_dir (), "applications", NULL);
+@@ -886,8 +895,10 @@ test_gio_tool (void)
+   g_assert_no_error (error);
+ 
+   GioToolTest tests[] = {
+-    { { "open", "glib-gio-tool-test:location", NULL }, FALSE, FALSE },
+-    { { "launch", desktop_file, "file", NULL }, FALSE, FALSE },
++    { "XDG_ACTIVATION_TOKEN", { "open", "glib-gio-tool-test:location", NULL }, FALSE, FALSE },
++    { "XDG_ACTIVATION_TOKEN", { "launch", desktop_file, "file", NULL }, FALSE, FALSE },
++    { "DESKTOP_STARTUP_ID", { "open", "glib-gio-tool-test:location", NULL }, FALSE, FALSE },
++    { "DESKTOP_STARTUP_ID", { "launch", desktop_file, "file", NULL }, FALSE, FALSE },
+   };
+ 
+   for (size_t i = 0; i < G_N_ELEMENTS (tests); i++)
+@@ -896,7 +907,7 @@ test_gio_tool (void)
+       GApplication *app;
+       int status;
+ 
+-      g_test_message ("gio %s", tests[i].args[0]);
++      g_test_message ("gio %s with %s", tests[i].args[0], tests[i].variable);
+ 
+       app = g_object_new (test_sandboxed_application_get_type (),
+                           "application-id", app_id,

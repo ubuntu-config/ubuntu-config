@@ -130,3 +130,35 @@ executable-shell-quoting.patch
     /appinfo/executable-quoted to gio/tests/appinfo.c, which fails without the fix, and the session
     test firefox-local-handler of tests/session/ checks the name of the scope of a handler which
     Firefox launches. Not proposed upstream yet. Drop the patch once GLib fixes issue 2930.
+
+gio-launch-wait-for-reply.patch
+    Makes gio launch wait for the reply of an application which it activates over D-Bus, as gio open
+    does. It sent the message and exited, and dbus-daemon drops a message whose sender is gone
+    before the message is delivered (https://gitlab.freedesktop.org/dbus/dbus/-/issues/72). An
+    application which the bus had to start first was therefore started, but opened no window, as
+    Text Editor did, and for a running application the message was sometimes lost too. gio launch
+    now also reports an error when the activation fails, and waits up to 25 seconds, the time limit
+    of a D-Bus call, for an application which does not reply. GLib issue
+    https://gitlab.gnome.org/GNOME/glib/-/issues/3874 describes the cause and suggests this fix. Not
+    proposed upstream yet. Drop the patch once GLib fixes the issue.
+
+gio-pass-activation-token.patch
+    Makes gio open and gio launch pass the activation token they were started with on to an
+    application which they activate over D-Bus, like Text Editor and Files (GLib issue
+    https://gitlab.gnome.org/GNOME/glib/-/issues/3759). xdg-open runs gio open, so this holds for
+    every program which opens a file with xdg-open and a token. Without the token, a file which was
+    open already did not receive the focus, and with focus-new-windows set to strict, no window of
+    such an application did. An application which gio spawns, like Firefox, inherits the token with
+    the environment. gio passes a token only to an application whose desktop entry has
+    StartupNotify=true, as every launcher which uses GLib does.
+
+    The token comes from a subclass of GAppLaunchContext in gio/gio-tool.c. GLib's maintainers
+    declined to read the variable in GAppLaunchContext itself
+    (https://gitlab.gnome.org/GNOME/glib/-/merge_requests/4647), as GAppLaunchContext is for
+    platforms without such tokens too, and gapplication reads the same variables. Not proposed
+    upstream yet. Drop the patch once GLib fixes issue 3759.
+
+    The two patches add the test /appinfo/gio-tool to gio/tests/dbus-appinfo.c, which runs both
+    commands for an application on a test bus and checks that they wait for its reply and pass the
+    token on. The session test xdg-open-focus of tests/session/ checks both patches with Text
+    Editor. Both tests fail without either patch.

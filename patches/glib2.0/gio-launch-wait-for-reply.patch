@@ -1,0 +1,274 @@
+Description: Wait in gio launch for the reply of an application activated over D-Bus.
+ gio launch sent the message which activates the application and exited. dbus-daemon drops a message whose sender is gone
+ before the message is delivered, so an application which the bus had to start first was started, but never told to open
+ a window or a file, and the message was sometimes lost for a running application too. gio launch now launches the
+ application asynchronously and waits for the result, as gio open does, so it also reports an error when the activation
+ fails.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/glib/-/issues/3874
+Forwarded: no
+Last-Update: 2026-12-26
+---
+diff --git a/gio/gio-tool-launch.c b/gio/gio-tool-launch.c
+--- a/gio/gio-tool-launch.c
++++ b/gio/gio-tool-launch.c
+@@ -35,6 +35,18 @@ static const GOptionEntry entries[] = {
+   G_OPTION_ENTRY_NULL
+ };
+ 
++#if defined(G_OS_UNIX) && !defined(__APPLE__)
++static void
++launch_uris_cb (GObject      *source_object,
++                GAsyncResult *result,
++                gpointer      user_data)
++{
++  GAsyncResult **result_out = user_data;
++
++  *result_out = g_object_ref (result);
++}
++#endif
++
+ int
+ handle_launch (int argc, char *argv[], gboolean do_help)
+ {
+@@ -47,6 +59,7 @@ handle_launch (int argc, char *argv[], gboolean do_help)
+   GKeyFile *keyfile = NULL;
+   GList *args = NULL;
+   char *desktop_file = NULL;
++  GAsyncResult *result = NULL;
+ #endif
+   int retval;
+ 
+@@ -113,16 +126,30 @@ handle_launch (int argc, char *argv[], gboolean do_help)
+         {
+           for (i = 2; i < argc; i++)
+             {
+-              args = g_list_append (args, g_file_new_for_commandline_arg (argv[i]));
++              GFile *file = g_file_new_for_commandline_arg (argv[i]);
++
++              args = g_list_append (args, g_file_get_uri (file));
++              g_object_unref (file);
+             }
+           app_context = g_app_launch_context_new ();
+-          if (!g_app_info_launch (app, args, app_context, &error))
++
++          /* Launch asynchronously to wait for the reply of an application which
++           * is activated over D-Bus. If gio exited before the application, which
++           * the bus might have to start first, received the message, dbus-daemon
++           * would drop the message. */
++          g_app_info_launch_uris_async (app, args, app_context, NULL,
++                                        launch_uris_cb, &result);
++          while (result == NULL)
++            g_main_context_iteration (NULL, TRUE);
++
++          if (!g_app_info_launch_uris_finish (app, result, &error))
+             {
+               print_error (_("Unable to launch application ‘%s’: %s"), desktop_file, error->message);
+               g_clear_error (&error);
+               retval = 1;
+             }
+-          g_list_free_full (args, g_object_unref);
++          g_object_unref (result);
++          g_list_free_full (args, g_free);
+           g_clear_object (&app_context);
+         }
+       g_clear_object (&app);
+diff --git a/gio/tests/dbus-appinfo.c b/gio/tests/dbus-appinfo.c
+--- a/gio/tests/dbus-appinfo.c
++++ b/gio/tests/dbus-appinfo.c
+@@ -23,6 +23,7 @@
+ 
+ #include <gio/gio.h>
+ #include <gio/gdesktopappinfo.h>
++#include <glib/gstdio.h>
+ 
+ #include "gdbus-sessionbus.h"
+ #include "fake-desktop-portal.h"
+@@ -757,6 +758,168 @@ test_portal_open_uri_async (void)
+   g_clear_object (&thread);
+ }
+ 
++typedef struct
++{
++  const char *args[4];  /* the arguments of gio */
++  gboolean opened;
++  gboolean gio_finished;
++} GioToolTest;
++
++static void
++on_gio_tool_finished (GObject      *object,
++                      GAsyncResult *result,
++                      gpointer      user_data)
++{
++  GApplication *app = g_application_get_default ();
++  GioToolTest *test = user_data;
++  GError *error = NULL;
++
++  g_subprocess_wait_check_finish (G_SUBPROCESS (object), result, &error);
++  g_assert_no_error (error);
++  test->gio_finished = TRUE;
++
++  g_application_release (app);
++}
++
++static void
++on_gio_tool_app_activate (GApplication *app,
++                          gpointer      user_data)
++{
++  GioToolTest *test = user_data;
++  GSubprocessLauncher *launcher;
++  GSubprocess *subprocess;
++  GPtrArray *argv;
++  GError *error = NULL;
++  char *gio;
++
++  argv = g_ptr_array_new ();
++
++  /* Installed tests use the installed gio */
++  gio = g_test_build_filename (G_TEST_BUILT, "..", "gio", NULL);
++  g_ptr_array_add (argv, g_file_test (gio, G_FILE_TEST_IS_REGULAR) ? gio : "gio");
++  for (size_t i = 0; test->args[i] != NULL; i++)
++    g_ptr_array_add (argv, (char *) test->args[i]);
++  g_ptr_array_add (argv, NULL);
++
++  /* The isolated directories of the test are not in its environment */
++  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_NONE);
++  g_subprocess_launcher_setenv (launcher, "XDG_CONFIG_HOME", g_get_user_config_dir (), TRUE);
++  g_subprocess_launcher_setenv (launcher, "XDG_DATA_HOME", g_get_user_data_dir (), TRUE);
++  g_subprocess_launcher_setenv (launcher, "XDG_DATA_DIRS", g_get_user_data_dir (), TRUE);
++
++  /* Released in on_gio_tool_app_open() and on_gio_tool_finished() */
++  g_application_hold (app);
++  g_application_hold (app);
++
++  subprocess = g_subprocess_launcher_spawnv (launcher, (const char * const *) argv->pdata, &error);
++  g_assert_no_error (error);
++  g_subprocess_wait_check_async (subprocess, NULL, on_gio_tool_finished, test);
++
++  g_object_unref (subprocess);
++  g_object_unref (launcher);
++  g_ptr_array_unref (argv);
++  g_free (gio);
++}
++
++static void
++on_timeout (gpointer user_data)
++{
++  gboolean *timed_out = user_data;
++
++  *timed_out = TRUE;
++}
++
++static void
++on_gio_tool_app_open (GApplication  *app,
++                      GFile        **files,
++                      gint           n_files,
++                      const char    *hint,
++                      gpointer       user_data)
++{
++  GioToolTest *test = user_data;
++  gboolean timed_out = FALSE;
++
++  g_assert_cmpint (n_files, ==, 1);
++  test->opened = TRUE;
++
++  /* The application replies once this handler returns. dbus-daemon drops a
++   * message whose sender is gone before the message is delivered, so gio has to
++   * wait for the reply. */
++  g_timeout_add_once (100, on_timeout, &timed_out);
++  while (!timed_out)
++    g_main_context_iteration (NULL, TRUE);
++  g_assert_false (test->gio_finished);
++
++  g_application_release (app);
++}
++
++static void
++test_gio_tool (void)
++{
++  const char *app_id = "org.gtk.test.dbusappinfo.giotool";
++  const char *desktop_entry =
++    "[Desktop Entry]\n"
++    "Type=Application\n"
++    "Name=Test\n"
++    "StartupNotify=true\n"
++    "DBusActivatable=true\n"
++    "MimeType=x-scheme-handler/glib-gio-tool-test;\n";
++  const char *mimeapps =
++    "[Default Applications]\n"
++    "x-scheme-handler/glib-gio-tool-test=org.gtk.test.dbusappinfo.giotool.desktop\n";
++  char *applications_dir, *desktop_file, *mimeapps_file;
++  GError *error = NULL;
++
++  g_test_summary ("Test that `gio open` and `gio launch` wait for the reply of "
++                  "an application which they activate over D-Bus.");
++  g_test_bug ("https://gitlab.gnome.org/GNOME/glib/-/issues/3874");
++
++  applications_dir = g_build_filename (g_get_user_data_dir (), "applications", NULL);
++  g_assert_no_errno (g_mkdir_with_parents (applications_dir, 0700));
++  desktop_file = g_build_filename (applications_dir, "org.gtk.test.dbusappinfo.giotool.desktop", NULL);
++  g_file_set_contents (desktop_file, desktop_entry, -1, &error);
++  g_assert_no_error (error);
++
++  g_assert_no_errno (g_mkdir_with_parents (g_get_user_config_dir (), 0700));
++  mimeapps_file = g_build_filename (g_get_user_config_dir (), "mimeapps.list", NULL);
++  g_file_set_contents (mimeapps_file, mimeapps, -1, &error);
++  g_assert_no_error (error);
++
++  GioToolTest tests[] = {
++    { { "open", "glib-gio-tool-test:location", NULL }, FALSE, FALSE },
++    { { "launch", desktop_file, "file", NULL }, FALSE, FALSE },
++  };
++
++  for (size_t i = 0; i < G_N_ELEMENTS (tests); i++)
++    {
++      const char *argv[] = { "myapp", NULL };
++      GApplication *app;
++      int status;
++
++      g_test_message ("gio %s", tests[i].args[0]);
++
++      app = g_object_new (test_sandboxed_application_get_type (),
++                          "application-id", app_id,
++                          "flags", G_APPLICATION_HANDLES_OPEN,
++                          NULL);
++      g_signal_connect (app, "activate", G_CALLBACK (on_gio_tool_app_activate), &tests[i]);
++      g_signal_connect (app, "open", G_CALLBACK (on_gio_tool_app_open), &tests[i]);
++
++      status = g_application_run (app, 1, (char **) argv);
++      g_assert_cmpint (status, ==, 0);
++      g_assert_true (tests[i].opened);
++
++      g_object_unref (app);
++    }
++
++  g_assert_no_errno (g_unlink (mimeapps_file));
++  g_assert_no_errno (g_unlink (desktop_file));
++
++  g_free (mimeapps_file);
++  g_free (desktop_file);
++  g_free (applications_dir);
++}
++
+ int
+ main (int argc, char **argv)
+ {
+@@ -769,6 +932,7 @@ main (int argc, char **argv)
+   g_test_add_func ("/appinfo/flatpak-missing-doc-export", test_flatpak_missing_doc_export);
+   g_test_add_func ("/appinfo/snap-doc-export", test_snap_doc_export);
+   g_test_add_func ("/appinfo/snap-missing-doc-export", test_snap_missing_doc_export);
++  g_test_add_func ("/appinfo/gio-tool", test_gio_tool);
+   g_test_add_func ("/appinfo/portal-open-file", test_portal_open_file);
+   g_test_add_func ("/appinfo/portal-open-uri", test_portal_open_uri);
+   g_test_add_func ("/appinfo/portal-open-file-async", test_portal_open_file_async);
+diff --git a/gio/tests/meson.build b/gio/tests/meson.build
+--- a/gio/tests/meson.build
++++ b/gio/tests/meson.build
+@@ -621,6 +621,7 @@ if host_machine.system() != 'windows'
+           ],
+         },
+         'dbus-appinfo' : {
++          'depends' : gio_tool,
+           'extra_sources' : [extra_sources, fake_document_portal_sources],
+         },
+         'desktop-app-info' : {

@@ -5464,6 +5464,19 @@ def launch_focus_window_closed(session, checks, out_dir):
     return {}
 
 
+def command_window(session, checks, title, *command):
+    """Opens a window of apps/commandwindow.py, which runs command with an activation token when Return is pressed, and
+    focuses it, as the test starts it without an event of the user."""
+    session.call("spawnCommandLine", f"python3 {APPS_DIR}/commandwindow.py {title} {' '.join(command)}")
+    window = wait_for(lambda: find(session.windows(), lambda w: w["title"] == title and w["width"] > 0), 20)
+    if window:
+        session.call("activateWindow", window["id"])
+        wait_for(lambda: find(session.windows(), lambda w: w["id"] == window["id"] and w["focused"]), 10)
+        time.sleep(0.5)
+    focused = find(session.windows(), lambda w: w["focused"])
+    checks.check(f"the window {title} has the focus", bool(window and focused) and focused["id"] == window["id"], str(window_summary(focused)))
+
+
 @test
 def text_editor_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the windows of Text Editor receive the focus when it is clicked in Ubuntu
@@ -5481,25 +5494,13 @@ def text_editor_focus(session, checks, out_dir):
     def focused():
         return find(session.windows(), lambda w: w["focused"])
 
-    def command_window(title, *command):
-        """Opens the window which runs command when Return is pressed, and focuses it, as the test starts it without an
-        event of the user."""
-        session.call("spawnCommandLine", f"python3 {APPS_DIR}/commandwindow.py {title} {' '.join(command)}")
-        window = wait_for(lambda: find(session.windows(), lambda w: w["title"] == title and w["width"] > 0), 20)
-        if window:
-            session.call("activateWindow", window["id"])
-            wait_for(lambda: (focused() or {}).get("id") == window["id"], 10)
-            time.sleep(0.5)
-        checks.check(f"the window {title} has the focus", bool(window) and (focused() or {}).get("id") == window["id"],
-                     str(window_summary(focused())))
-
     session.call("pointAtDockIconAndClick", TEXT_EDITOR)
     first = shown_window(session, TEXT_EDITOR, lambda w: True)
     checks.check("clicked in the dock while it does not run, Text Editor receives the focus", bool(first and first["focused"]),
                  str(window_summary(first)))
 
     for title, what in (("command-1", "a file from a command line, while Text Editor runs,"), ("command-2", "a file which is open already")):
-        command_window(title, "gnome-text-editor", str(home / "one.txt"))
+        command_window(session, checks, title, "gnome-text-editor", str(home / "one.txt"))
         session.press("Return")
         opened = shown_window(session, TEXT_EDITOR, lambda w: "one.txt" in (w["title"] or ""))
         checks.check(f"{what} receives the focus", bool(opened and opened["focused"]), f"{window_summary(opened)}, focused {window_summary(focused())}")
@@ -5514,6 +5515,40 @@ def text_editor_focus(session, checks, out_dir):
     new = shown_window(session, TEXT_EDITOR, lambda w: w["id"] not in known)
     checks.check("New Window in the menu opens a window, which receives the focus", bool(new and new["focused"]),
                  str([window_summary(w) for w in session.windows(TEXT_EDITOR)]))
+    session.logout()
+    return {}
+
+
+@test
+def xdg_open_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, Text Editor receives the focus for a file opened with xdg-open, while it does
+    not run, while it runs, and when the file is open already, with patches/glib2.0/gio-pass-activation-token.patch, as
+    xdg-open runs gio open. Text Editor launched with gio launch while it does not run opens a window, with
+    patches/glib2.0/gio-launch-wait-for-reply.patch, and receives the focus."""
+    home = pathlib.Path.home()
+    for name in ("one.txt", "two.txt"):
+        (home / name).write_text("text\n")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+    subprocess.run(["gio", "mime", "text/plain", TEXT_EDITOR], check=True, capture_output=True)
+
+    def opened(number, what, command, title):
+        command_window(session, checks, f"command-{number}", *command)
+        session.press("Return")
+        window = shown_window(session, TEXT_EDITOR, lambda w: title in (w["title"] or ""), 10)
+        checks.check(f"{what} receives the focus", bool(window and window["focused"]),
+                     f"{window_summary(window)}, focused {window_summary(find(session.windows(), lambda w: w['focused']))}")
+
+    opened(1, "a file opened with xdg-open while Text Editor does not run", ("xdg-open", str(home / "one.txt")), "one.txt")
+    opened(2, "a file opened with xdg-open while Text Editor runs", ("xdg-open", str(home / "two.txt")), "two.txt")
+    opened(3, "a file opened with xdg-open which is open already", ("xdg-open", str(home / "one.txt")), "one.txt")
+
+    subprocess.run(["gapplication", "action", TEXT_EDITOR.removesuffix(".desktop"), "quit"], check=True, capture_output=True)
+    stopped = wait_for(lambda: subprocess.run(["busctl", "--user", "status", TEXT_EDITOR.removesuffix(".desktop")],
+                                              capture_output=True).returncode != 0, 20)
+    checks.check("Text Editor quit", bool(stopped))
+    opened(4, "Text Editor launched with gio launch while it does not run", ("gio", "launch", f"/usr/share/applications/{TEXT_EDITOR}"), "")
     session.logout()
     return {}
 
