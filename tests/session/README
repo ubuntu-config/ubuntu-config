@@ -134,6 +134,13 @@ The tests:
                   and for New Window in its menu, which needs application-pass-activation-token-on.patch and
                   toplevel-focus-from-menu.patch of patches/gtk4/. apps/commandwindow.py runs the command line with an
                   activation token.
+  calculator-focus
+                  With focus-new-windows set to strict, Calculator receives the focus when it is clicked in the dock
+                  while it does not run, and while it runs, from the workspace of its window and from another one, and
+                  a window of it launched on another workspace opens there, which needs
+                  patches/gnome-shell/new-window-action-token.patch. After GNOME Shell activated an action of Text
+                  Editor which opens no window, while Text Editor did not run, it does not show Text Editor as
+                  starting, which needs patches/gnome-shell/action-token-without-application.patch.
   focus-after-close
                   When the focused one of two windows closes, the other one receives the focus, and once the last window
                   of the workspace is minimized or closed, the desktop has it.
@@ -450,11 +457,12 @@ serve their pages from a web server on localhost, and set Firefox as the default
 
 prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and
 Chromium from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
-SESSION_TEST_APPS names them: signal for dock-launch-single-window, global-menu-login, global-menu-signal and
-global-menu-reenable, gtk for looking-glass-focus, text-editor-focus, the tests of GTK, global-menu-date-menu,
-global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory and
-global-menu-registrar, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird, which
-installs Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
+SESSION_TEST_APPS names them: calculator for calculator-focus, signal for dock-launch-single-window,
+global-menu-login, global-menu-signal and global-menu-reenable, gtk for looking-glass-focus, text-editor-focus, the
+tests of GTK, global-menu-date-menu, global-menu-top-bar, global-menu-activities, global-menu-lock,
+global-menu-overflow, global-menu-memory and global-menu-registrar, gtk and ibus for global-menu-input-method, qt,
+vscode and libreoffice, and thunderbird, which installs Thunderbird from the .deb files built here, as Ubuntu has it
+only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

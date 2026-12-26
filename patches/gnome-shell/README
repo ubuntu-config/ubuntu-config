@@ -256,3 +256,26 @@ reply-to-lock-while-shown.patch
 
     Check by hand after a rebuild and a new login: play audio in Firefox, close the lid and open it
     again after a few seconds. The lock screen should be shown within about 2 seconds.
+
+action-token-without-application.patch
+    Backport of GNOME Shell commits 086c2849 and 38780b22 from its gnome-50 branch, merge request 4325.
+    GNOME Shell requests an activation token when it activates an action of an application, like a
+    button of a notification or Quit of a background application in quick settings, and it passed the
+    application along. The pointer was then busy, and an application which did not run was shown as
+    starting, until a window used the token or 15 seconds passed, also after an action which opens no
+    window. The next patch requests its token with the same function. Drop the patch once Ubuntu ships
+    GNOME Shell 50.5, 51.0 or newer.
+
+new-window-action-token.patch
+    Backport of GNOME Shell commits 13d52b31 and cdda970e from its gnome-50 branch, merge request 4071.
+    For an application which runs and has an action app.new-window, but none in its desktop entry, like
+    Calculator, GNOME Shell opens a new window by activating that action, and it passed no activation
+    token. With focus-new-windows set to strict, a window of Calculator opened from the dock while
+    Calculator ran did not receive the focus, and with any setting, dragging the icon to another
+    workspace in the overview opened the window on the current one. The action is now activated with a
+    token. Drop the patch once Ubuntu ships GNOME Shell 50.5, 51.0 or newer.
+
+    The session test calculator-focus checks both patches: Calculator clicked in the dock while it runs,
+    on the workspace of its window and on another one, a window launched on another workspace, and the
+    state of Text Editor, which does not run, after GNOME Shell activated an action of it which opens no
+    window. Those checks fail without the patches.

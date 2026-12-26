@@ -12,3 +12,5 @@ ctrl-alt-tab-numbered-desktops.patch
 workspace-switch-primary-last.patch
 workspace-switch-vertical-adjustment.patch
 reply-to-lock-while-shown.patch
+action-token-without-application.patch
+new-window-action-token.patch

@@ -1,0 +1,153 @@
+Description: Open a new window through an application's new-window action with an activation token.
+ For an application which runs and exports the action app.new-window, but has no such action in its desktop entry, like
+ Calculator, GNOME Shell opens a new window by activating that action, and it passed no activation token. With
+ focus-new-windows set to strict, mutter did not focus the window, and a window launched on another workspace, as when
+ its icon is dragged there in the overview, opened on the current one. The action is now activated with the token of a
+ launch, for the workspace of the launch.
+Author: Sebastian Keller <skeller@gnome.org>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/13d52b3122ea158402ff4d97ee1ac9e3583aa9be, https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/cdda970e91fc8c991a441d53193c0e274751cccf
+Bug: https://gitlab.gnome.org/GNOME/gtk/-/issues/8022
+Applied-Upstream: 50.5
+Last-Update: 2026-12-26
+
+diff --git a/src/gtkactionmuxer.c b/src/gtkactionmuxer.c
+--- a/src/gtkactionmuxer.c
++++ b/src/gtkactionmuxer.c
+@@ -917,6 +917,30 @@ gtk_action_muxer_get_primary_accel (GtkActionMuxer *muxer,
+   return gtk_action_muxer_get_primary_accel (muxer->parent, action_and_target);
+ }
+ 
++void
++gtk_action_muxer_activate_action_full (GtkActionMuxer *muxer,
++                                       const gchar    *action_name,
++                                       GVariant       *parameter,
++                                       GVariant       *platform_data)
++{
++  Group *group;
++  const gchar *unprefixed_name;
++
++  group = gtk_action_muxer_find_group (muxer, action_name, &unprefixed_name);
++
++  if (group)
++    {
++      if (G_IS_REMOTE_ACTION_GROUP (group->group))
++        g_remote_action_group_activate_action_full (G_REMOTE_ACTION_GROUP (group->group),
++                                                    unprefixed_name, parameter,
++                                                    platform_data);
++      else
++        g_action_group_activate_action (group->group, unprefixed_name, parameter);
++    }
++  else if (muxer->parent)
++    g_action_group_activate_action (G_ACTION_GROUP (muxer->parent), action_name, parameter);
++}
++
+ gchar *
+ gtk_print_action_and_target (const gchar *action_namespace,
+                              const gchar *action_name,
+diff --git a/src/gtkactionmuxer.h b/src/gtkactionmuxer.h
+--- a/src/gtkactionmuxer.h
++++ b/src/gtkactionmuxer.h
+@@ -53,6 +53,11 @@ void                    gtk_action_muxer_set_primary_accel              (GtkActi
+ const gchar *           gtk_action_muxer_get_primary_accel              (GtkActionMuxer *muxer,
+                                                                          const gchar    *action_and_target);
+ 
++void                    gtk_action_muxer_activate_action_full           (GtkActionMuxer *muxer,
++                                                                         const gchar    *action_name,
++                                                                         GVariant       *parameter,
++                                                                         GVariant       *platform_data);
++
+ /* No better place for this... */
+ gchar *                 gtk_print_action_and_target                     (const gchar    *action_namespace,
+                                                                          const gchar    *action_name,
+diff --git a/src/shell-app.c b/src/shell-app.c
+--- a/src/shell-app.c
++++ b/src/shell-app.c
+@@ -534,6 +534,38 @@ shell_app_activate_full (ShellApp      *app,
+     }
+ }
+ 
++static GVariant *
++get_platform_data (ShellApp *app,
++                   guint     timestamp,
++                   int       workspace)
++{
++  GVariantBuilder builder;
++  ShellGlobal *global;
++  g_autoptr (GAppLaunchContext) context = NULL;
++  gchar *startup_id;
++
++  g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
++
++  global = shell_global_get ();
++  context = shell_global_create_app_launch_context (global, timestamp, workspace);
++
++  if (!context)
++    return g_variant_builder_end (&builder);
++
++  startup_id = g_app_launch_context_get_startup_notify_id (context, NULL, NULL);
++
++  if (!startup_id)
++    return g_variant_builder_end (&builder);
++
++
++  g_variant_builder_add (&builder, "{sv}",
++      "desktop-startup-id", g_variant_new_string (startup_id));
++  g_variant_builder_add (&builder, "{sv}",
++      "activation-token", g_variant_new_take_string (g_steal_pointer (&startup_id)));
++
++  return g_variant_builder_end (&builder);
++}
++
+ /**
+  * shell_app_open_new_window:
+  * @app: a #ShellApp
+@@ -574,8 +606,8 @@ shell_app_open_new_window (ShellApp      *app,
+       g_action_group_has_action (group, "app.new-window") &&
+       g_action_group_get_action_parameter_type (group, "app.new-window") == NULL)
+     {
+-      g_action_group_activate_action (group, "app.new-window", NULL);
+-
++      gtk_action_muxer_activate_action_full (GTK_ACTION_MUXER (group), "app.new-window",
++                                             NULL, get_platform_data (app, 0, workspace));
+       return;
+     }
+ 
+@@ -1468,38 +1500,6 @@ object_path_from_app_id (const gchar *app_id)
+   return app_id_path;
+ }
+ 
+-static GVariant *
+-get_platform_data (ShellApp *app,
+-                   guint     timestamp,
+-                   int       workspace)
+-{
+-  GVariantBuilder builder;
+-  ShellGlobal *global;
+-  g_autoptr (GAppLaunchContext) context = NULL;
+-  gchar *startup_id;
+-
+-  g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+-
+-  global = shell_global_get ();
+-  context = shell_global_create_app_launch_context (global, timestamp, workspace);
+-
+-  if (!context)
+-    return g_variant_builder_end (&builder);
+-
+-  startup_id = g_app_launch_context_get_startup_notify_id (context, NULL, NULL);
+-
+-  if (!startup_id)
+-    return g_variant_builder_end (&builder);
+-
+-
+-  g_variant_builder_add (&builder, "{sv}",
+-      "desktop-startup-id", g_variant_new_string (startup_id));
+-  g_variant_builder_add (&builder, "{sv}",
+-      "activation-token", g_variant_new_take_string (g_steal_pointer (&startup_id)));
+-
+-  return g_variant_builder_end (&builder);
+-}
+-
+ static void
+ on_activate_action_cb (GObject      *source,
+                        GAsyncResult *res,

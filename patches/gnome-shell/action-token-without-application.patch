@@ -1,0 +1,46 @@
+Description: Request the activation token of an action without the application.
+ GNOME Shell requests an activation token when it activates an action of an application, like a button of a
+ notification, and passed the application along with the request. Mutter then showed the busy pointer, and GNOME Shell an
+ application which did not run as starting, until a window used the token or 15 seconds passed, also for an application
+ which does not support startup notification, and for an action which opens no window. The token is now requested
+ without the application, which a window can use the same way. new-window-action-token.patch requests its token with the
+ same function.
+Author: Sebastian Keller <skeller@gnome.org>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/086c284926b4cdae35ecf3b8662a05f3e6dc42a8, https://gitlab.gnome.org/GNOME/gnome-shell/-/commit/38780b223e3e226d76d636d4ba54b26991da5528
+Applied-Upstream: 50.5
+Last-Update: 2026-12-26
+
+diff --git a/js/ui/notificationDaemon.js b/js/ui/notificationDaemon.js
+--- a/js/ui/notificationDaemon.js
++++ b/js/ui/notificationDaemon.js
+@@ -309,8 +309,7 @@ class FdoNotificationDaemon {
+ 
+     _emitActivationToken(source, id) {
+         const context = global.create_app_launch_context(0, -1);
+-        const appInfo = source.app?.get_app_info() ?? null;
+-        const token = context.get_startup_notify_id(appInfo, []);
++        const token = context.get_startup_notify_id(null, []);
+         this._dbusImpl.emit_signal('ActivationToken',
+             GLib.Variant.new('(us)', [id, token]));
+     }
+diff --git a/src/shell-app.c b/src/shell-app.c
+--- a/src/shell-app.c
++++ b/src/shell-app.c
+@@ -1479,8 +1479,6 @@ get_platform_data (ShellApp *app,
+   gchar *startup_id;
+ 
+   g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+-  if (!app->info)
+-    return g_variant_builder_end (&builder);
+ 
+   global = shell_global_get ();
+   context = shell_global_create_app_launch_context (global, timestamp, workspace);
+@@ -1488,7 +1486,7 @@ get_platform_data (ShellApp *app,
+   if (!context)
+     return g_variant_builder_end (&builder);
+ 
+-  startup_id = g_app_launch_context_get_startup_notify_id (context, G_APP_INFO (app->info), NULL);
++  startup_id = g_app_launch_context_get_startup_notify_id (context, NULL, NULL);
+ 
+   if (!startup_id)
+     return g_variant_builder_end (&builder);

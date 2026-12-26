@@ -279,6 +279,7 @@ def workspace_attention(session, checks, out_dir):
 
 
 PTYXIS = "org.gnome.Ptyxis.desktop"
+CALCULATOR = "org.gnome.Calculator.desktop"
 
 
 def saved_screens(home):
@@ -5513,6 +5514,76 @@ def text_editor_focus(session, checks, out_dir):
     new = shown_window(session, TEXT_EDITOR, lambda w: w["id"] not in known)
     checks.check("New Window in the menu opens a window, which receives the focus", bool(new and new["focused"]),
                  str([window_summary(w) for w in session.windows(TEXT_EDITOR)]))
+    session.logout()
+    return {}
+
+
+@test
+def calculator_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, Calculator receives the focus when it is clicked in Ubuntu Dock while it does
+    not run, and while it runs, from the workspace of its window and from another one, and a window launched on another
+    workspace opens there, with patches/gnome-shell/new-window-action-token.patch. Calculator has an action for a new
+    window, but not in its desktop entry, so GNOME Shell activates that action. After GNOME Shell activated an action of Text
+    Editor which opens no window, as a button of a notification can do, while Text Editor did not run, it does not show
+    Text Editor as starting, with patches/gnome-shell/action-token-without-application.patch."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{CALCULATOR}', '{PTYXIS}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+
+    def focused():
+        return find(session.windows(), lambda w: w["focused"])
+
+    def click(what, workspace):
+        known = {w["id"] for w in session.windows(CALCULATOR)}
+        session.call("pointAtDockIconAndClick", CALCULATOR)
+        new = shown_window(session, CALCULATOR, lambda w: w["id"] not in known, 10)
+        checks.check(f"clicked in the dock {what}, Calculator opens a window on the current workspace, which receives the focus",
+                     bool(new and new["focused"] and new["workspace"] == workspace), f"{window_summary(new)}, focused {window_summary(focused())}")
+
+    def clicked(app, call):
+        """Calls a method of the application in GNOME Shell when a button of the test is clicked. The activation token
+        GNOME Shell requests then has the time of an event of the user, as it has when the user drags an icon in the
+        overview or clicks a notification. Mutter refuses a token without one, and lets it expire within a second."""
+        session.eval(f"""(() => {{
+            const {{Shell, St}} = imports.gi;
+            const button = new St.Button({{x: 900, y: 500, width: 100, height: 100}});
+            button.connect('clicked', () => {{
+                Shell.AppSystem.get_default().lookup_app('{app}').{call};
+                button.destroy();
+            }});
+            Main.layoutManager.addTopChrome(button);
+            return true;
+        }})()""")
+        session.call("clickAt", 950, 550)
+
+    session.call("activateWorkspace", 1)
+    click("while it does not run", 1)
+    for workspace, what in ((1, "while it runs"), (2, "while it runs on another workspace")):
+        session.call("activateWorkspace", workspace)
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        session.call("openNewWindow", PTYXIS)
+        other = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] not in known and w["width"] > 0), 20)
+        if other:
+            # The launch above has no event of the user behind it, so mutter does not have to focus the window.
+            session.call("activateWindow", other["id"])
+            wait_for(lambda: (focused() or {}).get("id") == other["id"], 10)
+        checks.check(f"another window has the focus on workspace {workspace + 1}", bool(other) and (focused() or {}).get("id") == other["id"],
+                     str(window_summary(focused())))
+        click(what, workspace)
+
+    known = {w["id"] for w in session.windows(CALCULATOR)}
+    clicked(CALCULATOR, "open_new_window(3)")
+    wait_for(lambda: find(session.windows(CALCULATOR), lambda w: w["id"] not in known and w["workspace"] == 3), 10)
+    launched = find(session.windows(CALCULATOR), lambda w: w["id"] not in known)
+    checks.check("a window of Calculator launched on workspace 4 from workspace 3 opens there", bool(launched and launched["workspace"] == 3),
+                 str(window_summary(launched)))
+
+    # GNOME Shell shows an application which did not run as starting for the 15 seconds in which no window uses the token.
+    clicked(TEXT_EDITOR, "activate_action('clear-history', null, 0, -1, null).catch(e => console.error(e))")
+    time.sleep(3)
+    state = session.eval(f"imports.gi.Shell.AppSystem.get_default().lookup_app('{TEXT_EDITOR}').state")
+    checks.check("after an action which opens no window, GNOME Shell shows Text Editor, which did not run, as stopped and not as starting",
+                 state == 0 and not session.windows(TEXT_EDITOR), f"state {state}, windows {[window_summary(w) for w in session.windows(TEXT_EDITOR)]}")
     session.logout()
     return {}
 

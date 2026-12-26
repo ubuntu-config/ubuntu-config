@@ -379,6 +379,8 @@ test_session:
         SESSION_TEST_APPS: gtk
       - TEST: dock-launch-single-window
         SESSION_TEST_APPS: signal
+      - TEST: calculator-focus
+        SESSION_TEST_APPS: calculator
 
   before_script:
     - !reference [.cores, before_script]
