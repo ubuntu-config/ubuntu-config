@@ -502,6 +502,8 @@ strict-focus-while-unset.patch
     its window after 17 seconds. Both fail without the patch. After a version bump, check that
     window_state_on_map() in src/core/window.c still decides whether a new window receives the focus.
 
+    Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5341.
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu

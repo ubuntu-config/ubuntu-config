@@ -11,6 +11,7 @@ Description: Focus a new window with strict when nothing has the focus.
  The test /wayland/toplevel/strict-focus-while-unset opens a window while nothing has the focus, while a window has it,
  and while an actor has it. It fails without the change.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5341
 Forwarded: no
 Last-Update: 2026-12-26
 ---
