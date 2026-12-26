@@ -297,15 +297,22 @@ def continued(earlier, later):
     return bool(earlier) and all(any(screen.startswith(old + "\n") for screen in later) for old in earlier)
 
 
-def copy_terminal_text(session, window):
-    """Activates a Ptyxis window and returns the text of its terminal, as selecting all and copying gives it."""
+def pwd_and_copy_terminal(session, window):
+    """Runs pwd in the shell of a Ptyxis window and returns the text of its terminal, as selecting all and copying gives
+    it, or an empty string when the clipboard has no text within 10 seconds."""
     session.call("activateWindow", window["id"])
     wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] == window["id"] and w["focused"]), 10)
-    time.sleep(0.5)
+    time.sleep(1)
+    # Ptyxis can stand still for a second or more on a busy machine, and then handles shortcuts pressed meanwhile before
+    # the output of the command. They are pressed only once Ptyxis saved the screen with the output.
+    shown = f"shown{window['id']}"
+    session.type_text(f"pwd; echo {shown}\n")
+    wait_for(lambda: any(f"\n{shown}" in screen for screen in saved_screens(pathlib.Path.home())), 15)
+    # The copy can come late too. The clipboard is cleared, so that the text in it is the one copied here.
+    session.call("clearClipboard")
     session.press("a", "Control_L", "Shift_L")
     session.press("c", "Control_L", "Shift_L")
-    time.sleep(0.5)
-    return session.call("clipboardText") or ""
+    return wait_for(lambda: session.call("clipboardText"), 10) or ""
 
 
 @test
@@ -412,10 +419,7 @@ def ptyxis(session, checks, out_dir):
     for name, window, directory in (("first", restored_first, "one"), ("second", restored_second, "two")):
         if not window:
             continue
-        session.call("activateWindow", window["id"])
-        time.sleep(1)
-        session.type_text("pwd\n")
-        text = copy_terminal_text(session, window)
+        text = pwd_and_copy_terminal(session, window)
         texts[name] = text
         checks.check(f"the {name} window shows its screen from before logging out", f"{name} screen" in text, repr(text[-300:]))
         checks.check(f"the {name} window's new shell is in the directory of the old one", f"{home}/{directory}\n" in text,
@@ -438,12 +442,6 @@ def ptyxis_quick_end(session, checks, out_dir):
     session.gsettings("org.gnome.shell", "favorite-apps", f"['{PTYXIS}']")
     second_geometry = (100, 120, 1000, 600)
     third_geometry = (300, 200, 900, 500)
-
-    def directory_of(window):
-        session.call("activateWindow", window["id"])
-        time.sleep(1)
-        session.type_text("pwd\n")
-        return copy_terminal_text(session, window)
 
     session.login()
     session.call("activateWorkspace", 1)
@@ -481,7 +479,7 @@ def ptyxis_quick_end(session, checks, out_dir):
         placed = (restored["x"], restored["y"], restored["width"], restored["height"])
         checks.check("the window opened right before logging out returns to its position and size",
                      placed == second_geometry, f"{placed}, was {second_geometry}")
-        text = directory_of(restored)
+        text = pwd_and_copy_terminal(session, restored)
         checks.check("the shell of that window starts in the directory changed to right before logging out",
                      f"{home}/two\n" in text, repr(text[-200:]))
 
@@ -1815,10 +1813,7 @@ def terminal_reboot(session, checks, out_dir):
     if restored:
         placed = (restored["x"], restored["y"], restored["width"], restored["height"])
         checks.check("the window returns to its position and size", placed == geometry, f"{placed}, was {geometry}")
-        session.call("activateWindow", restored["id"])
-        time.sleep(1)
-        session.type_text("pwd\n")
-        text = copy_terminal_text(session, restored)
+        text = pwd_and_copy_terminal(session, restored)
         checks.check("the window's shell starts in the directory changed to a second before the announcement",
                      f"{home}/two\n" in text, repr(text[-200:]))
     session.logout()

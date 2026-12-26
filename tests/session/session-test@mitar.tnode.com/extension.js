@@ -440,6 +440,13 @@ class SessionTest {
     }
 
     /**
+     * Replaces the content of the clipboard with an empty text.
+     */
+    clearClipboard() {
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, '');
+    }
+
+    /**
      * Runs a command, as the Alt+F2 dialog does.
      *
      * @param {string} commandLine - the command, which is parsed as a shell would
