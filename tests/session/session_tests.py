@@ -6081,6 +6081,38 @@ def run_dialog_focus(session, checks, out_dir):
 
 
 @test
+def shortcut_focus(session, checks, out_dir):
+    """The windows which keyboard shortcuts of GNOME open receive the focus while another window had it, with
+    focus-new-windows set to strict and with patches/gnome-settings-daemon/shortcuts-pass-activation-token.patch: the window
+    of a command of a custom shortcut, and the one of the shortcut for the home folder, which Files opens after it is
+    activated over D-Bus. GNOME Shell sends an activation token with each shortcut, which gsd-media-keys ignores
+    otherwise."""
+    schema = "org.gnome.settings-daemon.plugins.media-keys"
+    path = f"/{schema.replace('.', '/')}/custom-keybindings/custom0/"
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.gsettings(schema, "home", "['<Super>F11']")
+    session.gsettings(schema, "custom-keybindings", f"['{path}']")
+    for key, value in (("name", "Editor"), ("command", "gnome-text-editor --standalone --new-window"), ("binding", "<Super>F9")):
+        session.gsettings(f"{schema}.custom-keybinding:{path}", key, f"'{value}'")
+    session.login()
+    session.call("activateWorkspace", 1)
+    # gsd-media-keys asks GNOME Shell for the shortcuts a moment after the login.
+    time.sleep(3)
+
+    for key, title, what in (("F9", "Text Editor", "the command of a custom shortcut"), ("F11", "Home", "the shortcut for the home folder")):
+        known = {w["id"] for w in session.windows()}
+        session.call("openNewWindow", PTYXIS)
+        terminal = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
+        checks.check(f"a window has the focus before {what}", bool(terminal and terminal["focused"]), str(window_summary(terminal)))
+        session.press(key, "Super_L")
+        window = shown_window(session, None, lambda w: title in (w["title"] or ""))
+        checks.check(f"the window which {what} opens receives the focus", bool(window and window["focused"]),
+                     str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
 def slow_launch_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the window of a program launched from the dock has the focus also when it opens
     after more than 15 seconds, when mutter forgot the launch, with patches/mutter/strict-focus-while-unset.patch. GNOME

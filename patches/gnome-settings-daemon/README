@@ -79,3 +79,12 @@ unidle-tests-timeout.patch
     which it waits for the plugin's own timeouts, so on a busy machine it exceeded the limit and failed
     the build although all of its tests had passed. The commit is on the main branch and in no release
     yet. Drop the patch once the limit of Unidle in plugins/power/meson.build is 180 seconds or more.
+
+shortcuts-pass-activation-token.patch
+    Passes the activation token which GNOME Shell sends with a keyboard shortcut on to the application
+    which the shortcut launches, by a custom command or by one of the shortcuts for the terminal,
+    Settings or the home folder. The media-keys plugin ignored the token, so with focus-new-windows set
+    to strict, the window opened without the focus. The main branch ignores it too (checked on
+    2026-12-26). The session test shortcut-focus checks a custom command, and the shortcut for the home
+    folder, with which Files is activated over D-Bus. Without the patch, neither window receives the
+    focus.

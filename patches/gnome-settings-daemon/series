@@ -3,3 +3,4 @@ leave-scope-to-glib.patch
 orca-fallback-in-scope.patch
 leave-idle-mode-on-resume.patch
 unidle-tests-timeout.patch
+shortcuts-pass-activation-token.patch

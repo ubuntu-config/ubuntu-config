@@ -360,6 +360,7 @@ test_session:
           - focus-after-close
           - slow-launch-focus
           - run-dialog-focus
+          - shortcut-focus
           - firefox-primary-password
           - login-desktop-focus
           - portal-inhibit

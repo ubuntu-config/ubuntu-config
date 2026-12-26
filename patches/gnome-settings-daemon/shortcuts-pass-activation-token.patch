@@ -1,0 +1,131 @@
+Description: Pass the activation token of a shortcut on to the application it launches.
+ GNOME Shell sends an activation token with each shortcut in the signal AcceleratorActivated, and gsd-media-keys
+ ignored it. An application launched with a shortcut, by a custom command or by one of the shortcuts for the terminal,
+ Settings or the home folder, therefore had no token, and with focus-new-windows set to strict, mutter did not give the
+ focus to its window.
+ .
+ The token is now passed on with the launch context, from which GLib puts it into the environment of the application,
+ or into the D-Bus call which activates it. A custom command is launched with support for startup notification, as GLib
+ requests no token from the launch context otherwise.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/plugins/media-keys/gsd-media-keys-manager.c
++++ b/plugins/media-keys/gsd-media-keys-manager.c
+@@ -185,6 +185,8 @@
+         /* Shell stuff */
+         GsdShell        *shell_proxy;
+         ShellKeyGrabber *key_grabber;
++        /* Of the shortcut which is being handled, or NULL */
++        char            *activation_token;
+         GCancellable    *grab_cancellable;
+         GHashTable      *keys_to_sync;
+         guint            keys_sync_source_id;
+@@ -292,6 +294,58 @@
+ 
+ G_DEFINE_AUTOPTR_CLEANUP_FUNC (GrabUngrabData, grab_ungrab_data_free)
+ 
++/* A launch context with the activation token which GNOME Shell sent with a
++ * shortcut, so that the window of the application can receive the focus */
++typedef struct {
++        GAppLaunchContext parent_instance;
++        char *activation_token;
++} GsdMediaKeysLaunchContext;
++
++typedef GAppLaunchContextClass GsdMediaKeysLaunchContextClass;
++
++static GType gsd_media_keys_launch_context_get_type (void);
++G_DEFINE_TYPE (GsdMediaKeysLaunchContext, gsd_media_keys_launch_context, G_TYPE_APP_LAUNCH_CONTEXT)
++
++static char *
++gsd_media_keys_launch_context_get_startup_notify_id (GAppLaunchContext *context,
++                                                     GAppInfo          *info,
++                                                     GList             *files)
++{
++        return g_strdup (((GsdMediaKeysLaunchContext *) context)->activation_token);
++}
++
++static void
++gsd_media_keys_launch_context_finalize (GObject *object)
++{
++        g_free (((GsdMediaKeysLaunchContext *) object)->activation_token);
++
++        G_OBJECT_CLASS (gsd_media_keys_launch_context_parent_class)->finalize (object);
++}
++
++static void
++gsd_media_keys_launch_context_init (GsdMediaKeysLaunchContext *context)
++{
++}
++
++static void
++gsd_media_keys_launch_context_class_init (GsdMediaKeysLaunchContextClass *klass)
++{
++        G_OBJECT_CLASS (klass)->finalize = gsd_media_keys_launch_context_finalize;
++        klass->get_startup_notify_id = gsd_media_keys_launch_context_get_startup_notify_id;
++}
++
++static GAppLaunchContext *
++launch_context_new (GsdMediaKeysManager *manager)
++{
++        GsdMediaKeysManagerPrivate *priv = GSD_MEDIA_KEYS_MANAGER_GET_PRIVATE (manager);
++        GsdMediaKeysLaunchContext *context;
++
++        context = g_object_new (gsd_media_keys_launch_context_get_type (), NULL);
++        context->activation_token = g_strdup (priv->activation_token);
++
++        return G_APP_LAUNCH_CONTEXT (context);
++}
++
+ static void
+ set_launch_context_env (GsdMediaKeysManager *manager,
+ 			GAppLaunchContext   *launch_context)
+@@ -1009,7 +1063,7 @@
+         g_autoptr (GAppLaunchContext) launch_context = NULL;
+ 
+         /* setup the launch context so the startup notification is correct */
+-        launch_context = g_app_launch_context_new ();
++        launch_context = launch_context_new (manager);
+         set_launch_context_env (manager, launch_context);
+ 
+         g_signal_connect_object (launch_context,
+@@ -1049,7 +1103,8 @@
+ 	}
+ 	*p = '\0';
+ 
+-	app_info = g_app_info_create_from_commandline (escaped, NULL, G_APP_INFO_CREATE_NONE, NULL);
++	/* Only with startup notification the command receives the activation token */
++	app_info = g_app_info_create_from_commandline (escaped, NULL, G_APP_INFO_CREATE_SUPPORTS_STARTUP_NOTIFICATION, NULL);
+ 	launch_app (manager, app_info, timestamp);
+ 	g_object_unref (app_info);
+ }
+@@ -1304,7 +1359,7 @@
+ 	file = g_file_new_for_path (g_get_home_dir ());
+ 	uri = g_file_get_uri (file);
+ 
+-	launch_context = g_app_launch_context_new ();
++	launch_context = launch_context_new (manager);
+ 
+ 	if (!g_app_info_launch_default_for_uri (uri, launch_context, &error))
+ 		g_warning ("Failed to launch '%s': %s", uri, error->message);
+@@ -2626,6 +2681,9 @@
+         if (!g_variant_dict_lookup (&dict, "action-mode", "u", &mode))
+               mode = 0;
+ 
++        g_clear_pointer (&priv->activation_token, g_free);
++        g_variant_dict_lookup (&dict, "activation-token", "s", &priv->activation_token);
++
+         g_debug ("Received accel id %u (device-id: %u, timestamp: %u, mode: 0x%X)",
+                  accel_id, deviceid, timestamp, mode);
+ 
+@@ -2647,6 +2705,9 @@
+                 else
+                         do_action (manager, device_node, mode, key->key_type, timestamp);
+ 
++                /* The token is for the application this shortcut launched */
++                g_clear_pointer (&priv->activation_token, g_free);
++
+                 g_free (device_node);
+                 return;
+         }
