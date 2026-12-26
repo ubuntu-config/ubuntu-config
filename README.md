@@ -950,7 +950,7 @@ every day.
 
 Some windows which the user opens still have no focus: of Visual Studio Code, VLC and other applications whose desktop
 entries do not announce that they use the token (`StartupNotify`), of LibreOffice started by a command, and of a result
-of an application's search provider in the overview, like a web search with Firefox.
+of an application's search provider in the overview, like a page of Settings.
 
 #### A launched application receives the focus
 
@@ -967,6 +967,8 @@ of an application's search provider in the overview, like a web search with Fire
   `patches/gnome-shell/spawn-commands-in-scope.patch`.
 - GNOME's settings daemon ignored the token of a keyboard shortcut, and is patched to pass it on to the application
   which the shortcut launches (`patches/gnome-settings-daemon/`).
+- Ubuntu's search extension, which adds "Search online" to the overview, requested a token without the time of the
+  click, which mutter refuses. It is patched to keep the time (`patches/gnome-shell-ubuntu-extensions/`).
 - GTK 4 replaced the token of a launch, so Text Editor launched from the dock had no focus, and requested none for a
   window opened from a menu. It is patched with [merge request
   9269](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269) and [merge request

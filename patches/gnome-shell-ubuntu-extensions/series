@@ -8,3 +8,4 @@ ding-return-focus-to-desktop.patch
 ding-leave-focus-to-launches.patch
 dock-quit-requests-app-quit.patch
 dock-overview-opens-new-window.patch
+web-search-keep-event-time.patch

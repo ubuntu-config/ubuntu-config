@@ -194,6 +194,10 @@ The tests:
                   With focus-new-windows set to strict, the windows which keyboard shortcuts of GNOME open receive the
                   focus, of a command of a custom shortcut and of the shortcut for the home folder, which needs
                   patches/gnome-settings-daemon/shortcuts-pass-activation-token.patch.
+  web-search-focus
+                  With focus-new-windows set to strict, the window which "Search online" in the search of the overview
+                  opens receives the focus, when Firefox starts and when it runs already, which needs
+                  patches/gnome-shell-ubuntu-extensions/web-search-keep-event-time.patch.
   login-desktop-focus
                   After logging in without any window, the overview is closed and the desktop has the keyboard focus, so
                   that Down and Return open the file on it, with Ubuntu's extensions alone and with Just Perfection and
@@ -533,7 +537,7 @@ their debug symbols:
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
         dock-launch-new-window ptyxis-quit shutdown lock-screen lock-reply lid-open resume-idle-mode \
         workspace-attention overview-launch-focus launch-focus-window-closed focus-after-close slow-launch-focus \
-        run-dialog-focus shortcut-focus firefox-primary-password login-desktop-focus portal-inhibit \
+        run-dialog-focus shortcut-focus web-search-focus firefox-primary-password login-desktop-focus portal-inhibit \
         overview-thumbnails restore-monitors desktop-keyboard-monitors desktop-click-and-arrows desktop-selection \
         desktop-preview-and-focus restart-bus portal-after-logout switcher-quick-release switcher-desktops \
         modal-reentrant-pop'

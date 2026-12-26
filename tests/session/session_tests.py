@@ -6113,6 +6113,40 @@ def shortcut_focus(session, checks, out_dir):
 
 
 @test
+def web_search_focus(session, checks, out_dir):
+    """The window of Firefox which "Search online" in the search of the overview opens receives the focus while another
+    window had it, with focus-new-windows set to strict, both when Firefox starts and when it runs already. Web Search
+    Provider requests the activation token after it looked up the default browser, when GNOME Shell no longer knows the time
+    of the key press (patches/gnome-shell-ubuntu-extensions/web-search-keep-event-time.patch)."""
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+    session.call("openNewWindow", TEXT_EDITOR)
+    editor = shown_window(session, TEXT_EDITOR, lambda w: True)
+    if not checks.check("Text Editor has a window", bool(editor), str(window_summary(editor))):
+        return {}
+
+    for state in ("starts", "runs already"):
+        session.call("activateWindow", editor["id"])
+        focused = wait_for(lambda: find(session.windows(), lambda w: w["focused"] and w["id"] == editor["id"]), 5)
+        checks.check(f"the window of Text Editor has the focus before the search, when Firefox {state}", bool(focused))
+        session.eval("Main.overview.show(); true")
+        wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
+        session.type_text("qqwebsearch")
+        # The provider of Firefox itself has the same ID, so the function which launches the browser tells them apart.
+        found = wait_for(lambda: session.eval(
+            "!!Main.overview._overview.controls._searchController._searchResults._defaultResult?.provider?._launchBrowser"), 10)
+        checks.check(f"the first result is the web search, when Firefox {state}", bool(found))
+        session.press("Return")
+        window = wait_for(lambda: find(session.windows(FIREFOX), lambda w: w["focused"] and w["width"] > 0), 40)
+        checks.check(f"the window of Firefox receives the focus, when Firefox {state}", bool(window),
+                     str([window_summary(w) for w in session.windows()]))
+        time.sleep(3)
+    session.logout()
+    return {}
+
+
+@test
 def slow_launch_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the window of a program launched from the dock has the focus also when it opens
     after more than 15 seconds, when mutter forgot the launch, with patches/mutter/strict-focus-while-unset.patch. GNOME

@@ -238,3 +238,12 @@ dock-overview-opens-new-window.patch
     Upstream dash-to-dock (github.com/micheleg/dash-to-dock) has the same code. The patch is not
     proposed there. The session test dock-launch-new-window checks the search, and the dock with and
     without the overview, with Ptyxis and Files.
+
+web-search-keep-event-time.patch
+    Gives the browser the focus when it opens for "Search online" in the search of the overview, with
+    focus-new-windows set to strict. Web Search Provider requested the activation token after it looked
+    up the default browser, when GNOME Shell no longer knew the time of the click or of the key press,
+    and mutter refuses a token without it. The patch reads the time when the result is activated.
+    Upstream (gitlab.gnome.org/Community/Ubuntu/gnome-shell-web-search-provider) has the same code
+    (checked on 2026-12-26). The session test web-search-focus checks it with Firefox closed and
+    running, and fails without the patch.

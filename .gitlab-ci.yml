@@ -361,6 +361,7 @@ test_session:
           - slow-launch-focus
           - run-dialog-focus
           - shortcut-focus
+          - web-search-focus
           - firefox-primary-password
           - login-desktop-focus
           - portal-inhibit

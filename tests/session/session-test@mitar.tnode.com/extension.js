@@ -982,9 +982,20 @@ class SessionTest {
 
     async _click(actor) {
         await this._ensurePointer();
-        const [x, y, width, height] = await this._placeOf(actor);
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
-        await sleep(200);
+        // An application can change its menu right after it opened, which moves the items below the change. Firefox does so
+        // when its File menu opens for the first time. The click would then fall on another item, so the pointer follows
+        // the actor until the actor stays where the pointer is.
+        let place = await this._placeOf(actor);
+        for (let i = 0; i < 5; i++) {
+            const [x, y, width, height] = place;
+            this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
+            // eslint-disable-next-line no-await-in-loop
+            await sleep(200);
+            // eslint-disable-next-line no-await-in-loop
+            place = await this._placeOf(actor);
+            if (place[0] === x && place[1] === y)
+                break;
+        }
         this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await sleep(50);
         this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);

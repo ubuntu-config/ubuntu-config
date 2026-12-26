@@ -1,0 +1,39 @@
+Description: Web Search Provider: Launch the browser with the time of the click.
+ The provider first looks up the default browser, which is asynchronous, and only then creates the launch context, with
+ the time 0 for the time of the event being handled. No event is being handled anymore by then, so the activation token
+ has no time, and mutter refuses it. With focus-new-windows set to strict, the browser therefore opened without the
+ focus. The time is now read when the result is activated.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/subprojects/web-search-provider/web-search-provider@ubuntu.com/webSearcherSearchProvider.js
++++ b/subprojects/web-search-provider/web-search-provider@ubuntu.com/webSearcherSearchProvider.js
+@@ -93,14 +93,15 @@
+   }
+ 
+   activateResult(id, terms) {
+-    this._launchBrowser(terms).catch(logError);
++    this._launchBrowser(terms, global.get_current_time()).catch(logError);
+   }
+ 
+   launchSearch(terms) {
+-    this._launchBrowser(terms).catch(logError);
++    this._launchBrowser(terms, global.get_current_time()).catch(logError);
+   }
+ 
+-  async _launchBrowser(terms) {
++  // GNOME Shell knows the time of the user's click or key press only while it handles it, so the callers pass it on.
++  async _launchBrowser(terms, timestamp) {
+     const browserApp = await WebSearcherSearchProvider.getDefaultBrowser(this._cancellable);
+ 
+     if (!browserApp) {
+@@ -112,7 +113,7 @@
+       this.appInfo = browserApp;
+ 
+     const searchTerms = terms.join(' ');
+-    const launchContext = global.create_app_launch_context(0, -1);
++    const launchContext = global.create_app_launch_context(timestamp, -1);
+ 
+     const appId = this.appInfo.get_id();
+     if (appId == 'firefox.desktop' ||
