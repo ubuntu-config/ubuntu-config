@@ -134,7 +134,8 @@ function describeLayout(menu) {
             icon: item.get_children().some(child => child instanceof St.Icon && child.gicon &&
                 child.has_style_class_name('popup-menu-icon')),
             underlined: item.label.clutter_text.use_markup,
-            ...item.menu?.isOpen ? {items: describeLayout(item.menu)} : {},
+            // A submenu which opened stays folded for a moment.
+            ...item.menu?.isOpen && item.menu.actor.height > 0 ? {items: describeLayout(item.menu)} : {},
         }));
 }
 
@@ -748,6 +749,19 @@ class SessionTest {
     }
 
     /**
+     * Sets how long a menu or a submenu of the global menu stays invisible after it opened, so that a test does not depend
+     * on how fast the application changes its items meanwhile.
+     *
+     * @param {number} ms - the time in milliseconds
+     */
+    async setGlobalMenuDrawDelay(ms) {
+        const {path} = Main.extensionManager.lookup('global-menu@mitar.tnode.com');
+        // The same module the extension imported.
+        const {drawDelay} = await import(`file://${path}/util.js`);
+        drawDelay.ms = ms;
+    }
+
+    /**
      * Starts recording the items of the open menu of the global menu each time GNOME Shell paints, or ends the
      * recording and returns it, so that a test sees also what the menu showed for a moment only.
      *
@@ -767,7 +781,9 @@ class SessionTest {
         }
         const recording = {states: [], last: null, id: 0};
         recording.id = global.stage.connect('after-paint', () => {
-            const open = [...globalMenuButtons() ?? [], globalMenuOverflow()].find(button => button?.menu.isOpen);
+            // A menu which opened is invisible for a moment.
+            const open = [...globalMenuButtons() ?? [], globalMenuOverflow()].find(
+                button => button?.menu.isOpen && button.menu.actor.get_paint_opacity() > 0);
             const items = open ? describeLayout(open.menu) : null;
             const key = JSON.stringify(items);
             if (key !== recording.last) {

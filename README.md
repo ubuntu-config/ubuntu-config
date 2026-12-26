@@ -269,6 +269,10 @@ menu, also a submenu inside another submenu, such as a folder of Thunderbird's f
 with a long title in Firefox's History and Bookmarks menus, ends with an ellipsis where Firefox ends its own menu items,
 so that its menu fits on the monitor.
 
+An application can change the items of a menu when the menu opens, as Firefox and Thunderbird do. So that such a menu
+does not first show its old items, a menu or submenu appears 30 milliseconds after it opened, with the items it has by
+then. Keys act on it from the start, and changes which come later are shown when they come.
+
 GTK 3 and GTK 4 applications, Qt applications, Chromium, Firefox, Thunderbird, LibreOffice and Electron applications
 such as Signal, Slack, Claude Desktop and Visual Studio Code show their menus there. GTK applications show their menu
 bars in their windows again as soon as the extension is disabled. Electron applications keep theirs hidden ([Electron

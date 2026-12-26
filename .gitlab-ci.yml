@@ -437,6 +437,7 @@ test_global_menu:
           - global-menu-overflow
           - global-menu-memory
           - global-menu-registrar
+          - global-menu-dynamic
         SESSION_TEST_APPS: gtk
       - TEST: global-menu-qt
         SESSION_TEST_APPS: qt

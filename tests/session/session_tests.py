@@ -3998,7 +3998,9 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
         for _ in range(3):
             session.press("e", "Control_L", "Alt_L", "Shift_L")
             if wait_for(lambda: len(session.windows(window["app"])) > 1, 5):
-                break
+                return
+        # What Visual Studio Code shows when it ignored all of them.
+        screenshot_area(session, out_dir / "shortcut-ignored.png", 0, 0, 1920, 1080)
 
     def editor_window_open(window):
         others = [w for w in session.windows(window["app"]) if w["id"] != window["id"]]
@@ -6595,6 +6597,99 @@ def global_menu_memory(session, checks, out_dir):
                      kept[kind]["followed"] >= least and kept[kind]["kept"] <= limit, str(kept[kind]))
     session.logout()
     return {"kept": kept}
+
+
+@test
+def global_menu_dynamic(session, checks, out_dir):
+    """A menu or a submenu which the application changes when it is told that it opened is drawn with its new items only,
+    and not with the old ones first, as it stays invisible for a moment after it opened. This holds for items which the
+    application replaces and for a label which it changes. A change which comes later is shown when it comes, and an
+    application which does not answer does not keep its menu from being drawn. The menu is open while it is invisible, so
+    a key pressed right after the one which opens it acts on the menu and not on the window, and when the pointer moves on
+    to other menus meanwhile, only the last one is drawn. The application is told once that a menu opened, and once that
+    it closed. The menus are those of apps/dynamicmenuapp.py. They stay invisible for longer than on the desktop, so that
+    the application has changed them by then also on a slow computer."""
+    delay = 0.6
+    install_global_menu(session)
+    session.login()
+    session.call("setGlobalMenuDrawDelay", int(delay * 1000))
+    session.call("spawnCommandLine", f"python3 {APPS_DIR}/dynamicmenuapp.py")
+
+    def app(method):
+        return session.bus.call_sync("local.DynamicMenuApp", "/local/DynamicMenuApp", "local.DynamicMenuApp", method, None,
+                                     None, Gio.DBusCallFlags.NONE, 10000, None).unpack()
+
+    def labels(items):
+        return [[item["label"], labels(item["items"])] if "items" in item else item["label"] for item in items]
+
+    def drawn(*actions):
+        """Performs actions, waiting after each until what it opened is drawn, and returns the items of the open menu each
+        time they changed on the screen."""
+        session.call("recordGlobalMenu", True)
+        for action in actions:
+            action()
+            time.sleep(delay + 1)
+        return [labels(items) for items in session.call("recordGlobalMenu", False) if items is not None]
+
+    window = shown_window(session, None, lambda w: w["title"] == "dynamic-menu-window", 30)
+    titles = ["Rows", "Marks", "Nested", "Later", "Silent"]
+    state = wait_menu(session, lambda s: s["titles"][1:] == titles, 20)
+    if not checks.check("the window opened, and the top bar shows its menus", bool(window) and state["titles"][1:] == titles,
+                        str([window_summary(window), state])):
+        return {}
+
+    states = drawn(lambda: session.call("clickGlobalMenu", "Rows"))
+    checks.check("a menu whose item is replaced when it opens is drawn with the new item only", states == [["Row 1", "Keep"]],
+                 str(states))
+    close_menus(session)
+    events = app("Events")[0]
+    checks.check("the application is told once that the menu opened and once that it closed",
+                 [e for e in events if e.endswith(" Rows")] == ["opened Rows", "closed Rows"], str(events))
+
+    states = drawn(lambda: session.call("clickGlobalMenu", "Marks"))
+    checks.check("a menu whose item changes its label when it opens is drawn with the new label only", states == [["Mark 1"]],
+                 str(states))
+    close_menus(session)
+
+    states = drawn(lambda: session.call("clickGlobalMenu", "Nested"), lambda: session.call("clickGlobalMenuItem", "Sub"))
+    checks.check("a submenu whose item is replaced when it opens is drawn with the new item only",
+                 states == [["Sub"], [["Sub", ["Sub row 1", "Sub keep"]]]], str(states))
+    close_menus(session)
+
+    states = drawn(lambda: session.call("clickGlobalMenu", "Later"), lambda: app("ChangeLater"))
+    checks.check("a change which comes after the menu was drawn is shown", states == [["Later 0"], ["Later 1"]], str(states))
+    close_menus(session)
+
+    states = drawn(lambda: session.call("clickGlobalMenu", "Silent"))
+    checks.check("a menu is drawn also when the application does not answer", states == [["Silent item"]], str(states))
+    close_menus(session)
+
+    # Both keys are pressed before the menu is drawn.
+    session.call("activateWindow", window["id"])
+    time.sleep(1)
+    session.press("r", "Alt_L")
+    session.press("k")
+    clicked = wait_for(lambda: "clicked Keep" in app("Events")[0], 5)
+    checks.check("a key pressed right after the one which opens a menu chooses an item of the menu",
+                 bool(clicked) and app("Text")[0] == "", str([app("Events")[0][-6:], app("Text")[0]]))
+    close_menus(session)
+
+    session.call("setGlobalMenuDrawDelay", 2000)
+    session.call("recordGlobalMenu", True)
+    session.call("clickGlobalMenu", "Later")
+    for title in ("Marks", "Rows"):
+        session.call("hoverTopBar", title)
+    state = wait_menu(session, lambda s: s["open"] == "Rows")
+    time.sleep(3)
+    states = [labels(items) for items in session.call("recordGlobalMenu", False) if items is not None]
+    checks.check("when the pointer moves over menus which are not drawn yet, only the last one is drawn",
+                 state["open"] == "Rows" and len(states) == 1 and states[0][1:] == ["Keep"], str([state["open"], states]))
+    close_menus(session)
+    events = wait_for(lambda: (lambda e: e if sum(x.startswith("opened") for x in e) == sum(x.startswith("closed") for x in e)
+                               else None)(app("Events")[0]), 5)
+    checks.check("the application is told that each menu which opened closed", bool(events), str(app("Events")[0]))
+    session.logout()
+    return {}
 
 
 @test

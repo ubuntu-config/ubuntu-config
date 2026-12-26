@@ -121,6 +121,10 @@ export class DbusMenuModel extends Signals.EventEmitter {
         // The paths of the open menus and submenus, see _pathEntry(), by their JSON. Their submenus can open next, so
         // they are filled whenever the layout is read.
         this._openPaths = new Map();
+        // The menus and submenus which opened and are not drawn yet, by the JSON of their paths, see _onOpened() and
+        // _onDrawn(), with whether their items are being read, and have to be read again afterwards, see
+        // _readOpening().
+        this._openings = new Map();
         this._layoutTimeoutId = 0;
         // The time of the first LayoutUpdated signal since the layout was last read, in microseconds of the monotonic
         // clock.
@@ -291,6 +295,10 @@ export class DbusMenuModel extends Signals.EventEmitter {
             await this._call('AboutToShow', new GLib.Variant('(i)', [child.id]), '(b)');
             await this._notify(child.id, 'opened');
             child.children = (await this._getLayout(child.id)).children;
+            // The items of the node can have been read anew meanwhile, see _readOpening().
+            const current = this._find(child.id);
+            if (current)
+                current.children = child.children;
             this._notify(child.id, 'closed');
             filled ||= child.children.length > 0;
         }
@@ -325,8 +333,10 @@ export class DbusMenuModel extends Signals.EventEmitter {
     _forgetOpen(path) {
         const prefix = JSON.stringify(path).slice(0, -1);
         for (const key of [...this._openPaths.keys()]) {
-            if (key.startsWith(prefix))
+            if (key.startsWith(prefix)) {
                 this._openPaths.delete(key);
+                this._openings.delete(key);
+            }
         }
     }
 
@@ -346,6 +356,8 @@ export class DbusMenuModel extends Signals.EventEmitter {
                 GLib.source_remove(this._propertiesTimeoutId);
             this._propertiesTimeoutId = 0;
             this._queueFetch();
+            for (const opening of this._openings.values())
+                this._readOpening(opening);
         } else if (signal === 'ItemsPropertiesUpdated') {
             if (this._stale)
                 return;
@@ -442,8 +454,19 @@ export class DbusMenuModel extends Signals.EventEmitter {
     }
 
     /**
-     * Asks the application to update a top-level menu, which is about to open, and reads its items again when the
-     * application says they changed.
+     * Whether an application can change a top-level menu when it is told that the menu opens, so that the menu is drawn
+     * only a moment later.
+     *
+     * @param {number} _index - the index of the top-level menu
+     * @returns {boolean} whether it can
+     */
+    changesOnOpen(_index) {
+        return true;
+    }
+
+    /**
+     * Tells the application that a top-level menu opens, and reads its items again when the application says they
+     * changed. Until drawn() is called, a new layout which the application announces is read right away.
      *
      * @param {number} index - the index of the top-level menu
      * @returns {Promise<boolean>} whether the items changed
@@ -452,12 +475,10 @@ export class DbusMenuModel extends Signals.EventEmitter {
         const node = this._topLevel()[index];
         if (!node)
             return false;
-        const path = [this._pathEntry(this._root, node)];
-        this._openPaths.set(JSON.stringify(path), path);
+        this._onOpened([this._pathEntry(this._root, node)]);
         let needUpdate = false;
         try {
-            [needUpdate] = (await this._call('AboutToShow', new GLib.Variant('(i)', [node.id]), '(b)')).deepUnpack();
-            this._notify(node.id, 'opened');
+            needUpdate = await this._sayOpened(node.id);
             // A menu without items is read also when the application says that it did not change, as one which opens
             // before _fetch() filled it after showing its title.
             if (needUpdate || !node.children.length) {
@@ -476,6 +497,79 @@ export class DbusMenuModel extends Signals.EventEmitter {
             return false;
         }
         return needUpdate;
+    }
+
+    // Notes that a menu or submenu opened, which is drawn a moment later, see _onDrawn().
+    _onOpened(path) {
+        const key = JSON.stringify(path);
+        this._openPaths.set(key, path);
+        this._openings.set(key, {key, path, reading: false, again: false});
+    }
+
+    // Tells the application that a menu or submenu opens, and returns whether it says that the items changed. Firefox
+    // updates a menu only when it is told that the menu opened, so it is told at once, without waiting for the answer
+    // to AboutToShow.
+    async _sayOpened(id) {
+        const answer = this._call('AboutToShow', new GLib.Variant('(i)', [id]), '(b)');
+        this._notify(id, 'opened');
+        const [needUpdate] = (await answer).deepUnpack();
+        return needUpdate;
+    }
+
+    // Reads the items of a menu or submenu which opened and is not drawn yet, so that the menu is drawn with them. It
+    // does not wait for LAYOUT_QUIET_MS, as _queueFetch() does, which would be too late, and which reads the whole
+    // layout afterwards. A read which ends after the menu was drawn is still shown. Electron can give the menu another
+    // ID meanwhile, and then answers with an error, which leaves the items as they are.
+    async _readOpening(opening) {
+        if (opening.reading) {
+            opening.again = true;
+            return;
+        }
+        opening.reading = true;
+        try {
+            do {
+                opening.again = false;
+                const id = this._lookup(this._root, opening.path)?.id;
+                if (id === undefined)
+                    return;
+                const {children} = await this._getLayout(id);
+                const node = this._openPaths.has(opening.key) ? this._lookup(this._root, opening.path) : null;
+                if (!node)
+                    return;
+                if (children.length)
+                    node.children = children;
+            } while (opening.again);
+            this._changed();
+        } catch (error) {
+            if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                console.debug(`global-menu: reading an opening menu of ${this._busName} failed: ${error.message}`);
+        } finally {
+            opening.reading = false;
+        }
+    }
+
+    /**
+     * Says that a top-level menu which opened is drawn now, and reports the changes so far.
+     *
+     * @param {number} index - the index of the top-level menu
+     */
+    drawn(index) {
+        const node = this._topLevel()[index];
+        if (node)
+            this._onDrawn([this._pathEntry(this._root, node)]);
+    }
+
+    // Reports the properties which changed since a menu or submenu opened, which is drawn now, without waiting for
+    // PROPERTIES_QUIET_MS, unless a new layout is still being read, which has the items in their right order.
+    _onDrawn(path) {
+        const key = JSON.stringify(path);
+        const reading = this._openings.get(key)?.reading;
+        this._openings.delete(key);
+        if (!this._propertiesTimeoutId || reading)
+            return;
+        GLib.source_remove(this._propertiesTimeoutId);
+        this._propertiesTimeoutId = 0;
+        this._changed();
     }
 
     /**
@@ -565,6 +659,7 @@ export class DbusMenuModel extends Signals.EventEmitter {
                 const submenu = spec.addSubmenu({
                     text, mnemonicIndex: index, enabled: props.enabled !== false, icon: iconOf(node),
                     onOpenStateChanged: open => this._submenuOpenStateChanged(path, open),
+                    onDrawn: () => this._onDrawn(path),
                 });
                 this._fillChildren(node, submenu, path);
                 continue;
@@ -584,30 +679,33 @@ export class DbusMenuModel extends Signals.EventEmitter {
         spec.trimSeparator();
     }
 
-    // Tells the application about a submenu which opened or closed, as prepare() and closed() do for a top-level
-    // menu, so that it can update the submenu, as Firefox does with the History and Bookmarks submenus. The layout is
-    // read again then, which also fills the empty submenus of an opened submenu, so that they can open too. The
-    // submenu is looked up by its path, as _activate() looks up an item.
+    // Tells the application about a submenu which opened or closed, as prepare() and closed() do for a top-level menu,
+    // so that it can update the submenu, as Firefox does with the History and Bookmarks submenus. The layout is read
+    // again then, which also fills the empty submenus of an opened submenu, so that they can open too. The submenu is
+    // looked up by its path in the layout read last, or in a new one while the application announced another.
     //
     // The layout is read once the application announced no change for LAYOUT_QUIET_MS, as for LayoutUpdated, and not
     // right away. Firefox lists the entries of Recently Closed Tabs and of the Bookmarks folders anew when they open,
     // and exports them first without their icons, which it adds a few milliseconds later, while it announces the
-    // changes after its layout already has them, so a read right away showed the entries without icons for a moment.
+    // changes after its layout already has them, so a read right away can lack the icons.
     async _submenuOpenStateChanged(path, open) {
         if (open)
-            this._openPaths.set(JSON.stringify(path), path);
+            this._onOpened(path);
         else
             this._forgetOpen(path);
         try {
-            const node = await this._findByPath(await this._getLayout(0), path);
+            const outdated = this._layoutTimeoutId || this._fetching;
+            const node = await this._findByPath(outdated ? await this._getLayout(0) : this._root, path);
             if (!node)
                 return;
             if (!open) {
                 await this._notify(node.id, 'closed');
                 return;
             }
-            await this._call('AboutToShow', new GLib.Variant('(i)', [node.id]), '(b)');
-            await this._notify(node.id, 'opened');
+            const needUpdate = await this._sayOpened(node.id);
+            const opening = this._openings.get(JSON.stringify(path));
+            if (needUpdate && opening)
+                this._readOpening(opening);
             this._forgetAsked(node);
             this._queueFetch();
         } catch (error) {

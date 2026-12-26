@@ -195,6 +195,26 @@ export class GtkMenuModel extends Signals.EventEmitter {
     }
 
     /**
+     * Whether an application can change a top-level menu when it is told that the menu opens, so that the menu is drawn
+     * only a moment later. Only LibreOffice is told, see prepare().
+     *
+     * @param {number} index - the index of the top-level menu
+     * @returns {boolean} whether it can
+     */
+    changesOnOpen(index) {
+        return !!this._topLevel()[index]?.submenuAction;
+    }
+
+    /**
+     * Says that a top-level menu which opened is drawn now, which changes nothing here, as each change is reported when
+     * it comes.
+     *
+     * @param {number} _index - the index of the top-level menu
+     */
+    drawn(_index) {
+    }
+
+    /**
      * Opens a submenu of LibreOffice, which fills it only then. Other applications have nothing to prepare.
      *
      * @param {number} index - the index of the top-level menu

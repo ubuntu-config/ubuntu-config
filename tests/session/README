@@ -476,6 +476,12 @@ and V-Shell has closed the dialog it opens meanwhile:
                   Studio Code does when it registers its first window again, and still shows it once the application
                   registered the menu of a second window which it did not open yet. Once the second window is open, the
                   top bar shows the menu of the one of the two windows which has the focus.
+  global-menu-dynamic
+                  apps/dynamicmenuapp.py changes its menus when they open, as Firefox and Thunderbird do. The global
+                  menu draws such a menu or submenu with its new items only, and shows a change which comes later when
+                  it comes. A menu is drawn also when the application does not answer, a key pressed before the menu is
+                  drawn acts on the menu, and of several menus which the pointer moves over meanwhile only the last one
+                  is drawn.
   global-menu-lock
                   Locking the screen hides the global menu and unlocking shows it again, right after the Activities
                   button, which GNOME Shell adds to the end of the left box of the top bar again at the unlock, while
@@ -520,8 +526,8 @@ SESSION_TEST_APPS names them: calculator for calculator-focus and dock-quit-ques
 dock-launch-single-window, global-menu-login, global-menu-signal and global-menu-reenable, gtk for
 looking-glass-focus, text-editor-focus, gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK,
 global-menu-date-menu, global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow,
-global-menu-memory and global-menu-registrar, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice,
-and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb
+global-menu-memory, global-menu-registrar and global-menu-dynamic, gtk and ibus for global-menu-input-method, qt,
+vscode and libreoffice, and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb
 files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a

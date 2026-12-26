@@ -12,7 +12,7 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
 import {fillAppMenu} from './appMenu.js';
 import {
-    activateMnemonic, addSubmenuItem, focusedSubmenuItem, hasModifiers, isWindowShortcut, setLabelMnemonic,
+    activateMnemonic, addSubmenuItem, drawDelay, focusedSubmenuItem, hasModifiers, isWindowShortcut, setLabelMnemonic,
     setMenuMnemonicsShown, setMnemonicShown, typedLetter,
 } from './util.js';
 
@@ -52,7 +52,10 @@ class MenuButton extends PanelMenu.Button {
         // menu opens through a click, the keyboard, or a move from another menu of the top bar. LibreOffice fills a
         // submenu only when its submenu action says that the submenu opens, so an empty menu opens once the
         // application filled it.
-        const open = animate => PopupMenu.PopupMenu.prototype.open.call(this.menu, animate);
+        const open = animate => {
+            this._animate = animate;
+            PopupMenu.PopupMenu.prototype.open.call(this.menu, animate);
+        };
         this.menu.open = animate => {
             fill(this.menu);
             if (!this.menu.isEmpty() || !prepare) {
@@ -67,7 +70,15 @@ class MenuButton extends PanelMenu.Button {
                 open(animate);
             });
         };
-        this.connect('destroy', () => (this._destroyed = true));
+        this._drawTimeoutId = 0;
+        this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
+            if (!isOpen)
+                this._cancelDrawing();
+        }, this);
+        this.connect('destroy', () => {
+            this._destroyed = true;
+            this._cancelDrawing();
+        });
         this.add_style_class_name('global-menu-button');
         this.label = new St.Label({text, y_align: Clutter.ActorAlign.CENTER, style_class: styleClass});
         this.add_child(this.label);
@@ -79,6 +90,30 @@ class MenuButton extends PanelMenu.Button {
         // onEvent is connected first.
         this.menu.actor.connect('captured-event', (actor, event) => onEvent(event));
         Main.panel.menuManager.addMenu(this.menu);
+    }
+
+    /**
+     * Keeps the menu, which just opened, invisible for drawDelay, and then shows it with the animation it opened with.
+     * It is open meanwhile, so that the keys act on it already and not on the window.
+     *
+     * @param {function(): void} beforeDrawing - called right before the menu is shown, unless it closed meanwhile
+     */
+    delayDrawing(beforeDrawing) {
+        this._cancelDrawing();
+        this.menu.actor.remove_all_transitions();
+        this.menu.actor.opacity = 0;
+        this._drawTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, drawDelay.ms, () => {
+            this._drawTimeoutId = 0;
+            beforeDrawing();
+            this.menu.actor.open(this._animate);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelDrawing() {
+        if (this._drawTimeoutId)
+            GLib.source_remove(this._drawTimeoutId);
+        this._drawTimeoutId = 0;
     }
 });
 
@@ -234,6 +269,9 @@ export class MenuBar extends Signals.EventEmitter {
         // and the button whose menu is engaged when it opens.
         this._engaged = false;
         this._engageOnOpen = null;
+        // The button whose menu opens after the application filled it, see _prepareEmpty(), which was told already that
+        // the menu opens.
+        this._preparedButton = null;
 
         this._box = new MenuBarBox();
         this._box.connectObject(
@@ -749,9 +787,16 @@ export class MenuBar extends Signals.EventEmitter {
             this._rebuildIfPending();
             return;
         }
+        const indexes = [...this._overflowItems.keys()];
+        if (indexes.some(index => model.changesOnOpen(index))) {
+            this._overflowButton.delayDrawing(() => {
+                if (this._model === model)
+                    indexes.forEach(index => model.drawn(index));
+            });
+        }
         if (this._focusOnOpen === this._overflowButton)
             this._focusFirstItem(this._overflowButton);
-        for (const index of this._overflowItems.keys()) {
+        for (const index of indexes) {
             model.prepare(index).then(changed => {
                 if (changed && this._model === model && this._overflowButton.menu.isOpen)
                     this._refillOverflow(index);
@@ -936,8 +981,26 @@ export class MenuBar extends Signals.EventEmitter {
             this._rebuildIfPending();
             return;
         }
-        if (this._focusOnOpen === button)
+        const focusFirst = this._focusOnOpen === button;
+        if (focusFirst)
             this._focusFirstItem(button);
+        const prepared = this._preparedButton === button;
+        this._preparedButton = null;
+        if (prepared) {
+            model.drawn(index);
+            return;
+        }
+        if (model.changesOnOpen(index)) {
+            const focused = global.stage.get_key_focus();
+            button.delayDrawing(() => {
+                if (this._model !== model)
+                    return;
+                model.drawn(this._buttons.indexOf(button));
+                // The application can have added items above the one which was the first.
+                if (focusFirst && global.stage.get_key_focus() === focused)
+                    button.menu.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+            });
+        }
         model.prepare(index).then(changed => {
             if (changed && this._model === model && button.menu.isOpen)
                 this._refill(index);
@@ -962,8 +1025,11 @@ export class MenuBar extends Signals.EventEmitter {
             model.disconnect(changedId);
             if (timeoutId)
                 GLib.source_remove(timeoutId);
-            if (this._model === model)
-                done();
+            if (this._model !== model)
+                return;
+            this._preparedButton = this._buttons[index] ?? null;
+            done();
+            this._preparedButton = null;
         };
         // The model reports a change also when only another menu received its items, as while it fills its menus after
         // showing their titles.

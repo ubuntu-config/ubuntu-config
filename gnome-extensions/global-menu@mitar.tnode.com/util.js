@@ -26,6 +26,17 @@ const labelMnemonics = new WeakMap();
 // The function of each item of addSubmenuItem() which is called when its submenu opens or closes.
 const submenuCallbacks = new WeakMap();
 
+/**
+ * How long a menu or a submenu which opened stays invisible, in milliseconds, while the application is told that it
+ * opened and can change its items, so that it is drawn with the items it has then. Changes which come later are shown
+ * when they come. Firefox and Thunderbird update a menu only when they are told, and need up to 20 ms. The session
+ * tests set another time.
+ */
+export const drawDelay = {ms: 30};
+
+// How long a submenu unfolds, as in PopupSubMenu.open() of GNOME Shell.
+const SUBMENU_ANIMATION_MS = 250;
+
 // The open submenu inside each submenu, see SubMenuMenuItem.
 const openNestedSubmenus = new WeakMap();
 
@@ -35,9 +46,55 @@ const openNestedSubmenus = new WeakMap();
  * (PopupSubMenuMenuItem._subMenuOpenStateChanged() and PopupMenu._setOpenedSubMenu() in popupMenu.js), also the
  * submenu around the one which opens, which hides it with it. A submenu inside another submenu instead closes only the
  * submenu open next to it, and closes when the submenu around it closes.
+ *
+ * A submenu which the application can change when it opens shows its items only after drawDelay, see addSubmenuItem().
  */
 const SubMenuMenuItem = GObject.registerClass(
 class SubMenuMenuItem extends PopupMenu.PopupSubMenuMenuItem {
+    _init(text, wantIcon) {
+        super._init(text, wantIcon);
+        this._drawTimeoutId = 0;
+        this.menu.open = animate => {
+            const wasOpen = this.menu.isOpen;
+            PopupMenu.PopupSubMenu.prototype.open.call(this.menu, animate);
+            if (!wasOpen && this.menu.isOpen && submenuCallbacks.get(this)?.onDrawn)
+                this._delayDrawing(animate);
+        };
+        this.menu.connect('open-state-changed', (_menu, open) => {
+            if (!open)
+                this._cancelDrawing();
+        });
+        this.connect('destroy', () => this._cancelDrawing());
+    }
+
+    // PopupSubMenu.open() unfolds the submenu to the height of the items it has at that moment, and does not do so for
+    // a submenu with a scrollbar. The submenu stays folded instead, and is unfolded the same way later.
+    _delayDrawing(animate) {
+        const actor = this.menu.actor;
+        actor.remove_transition('height');
+        actor.height = 0;
+        this._drawTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, drawDelay.ms, () => {
+            this._drawTimeoutId = 0;
+            submenuCallbacks.get(this)?.onDrawn?.();
+            actor.set_height(-1);
+            const [, height] = actor.get_preferred_height(-1);
+            actor.height = 0;
+            actor.ease({
+                height,
+                duration: animate && !actor.has_style_pseudo_class('scrolled') ? SUBMENU_ANIMATION_MS : 0,
+                mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+                onComplete: () => actor.set_height(-1),
+            });
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelDrawing() {
+        if (this._drawTimeoutId)
+            GLib.source_remove(this._drawTimeoutId);
+        this._drawTimeoutId = 0;
+    }
+
     _setParent(parent) {
         super._setParent(parent);
         if (parent instanceof PopupMenu.PopupSubMenu) {
@@ -487,13 +544,15 @@ export function addItem(menu, params) {
  * @param {PopupMenu.PopupSubMenuMenuItem} item - the item
  * @param {object} params - the item
  */
-function updateSubmenuItem(item, {text, mnemonicIndex = -1, enabled = true, icon = null, onOpenStateChanged = null}) {
+function updateSubmenuItem(item, {
+    text, mnemonicIndex = -1, enabled = true, icon = null, onOpenStateChanged = null, onDrawn = null,
+}) {
     updateLabel(item.label, text, mnemonicIndex);
     if (icon && !item.icon.gicon?.equal(icon))
         item.icon.gicon = icon;
     item.setSensitive(enabled);
     itemMarks.set(item, {toggle: null, icon: !!icon});
-    submenuCallbacks.set(item, onOpenStateChanged);
+    submenuCallbacks.set(item, {onOpenStateChanged, onDrawn});
 }
 
 /**
@@ -507,12 +566,14 @@ function updateSubmenuItem(item, {text, mnemonicIndex = -1, enabled = true, icon
  * @param {Gio.Icon|null} [params.icon] - its icon
  * @param {function(boolean): void} [params.onOpenStateChanged] - called with true when the submenu opens and with false
  *   when it closes
+ * @param {function(): void} [params.onDrawn] - given when the application can change the submenu when it opens. The
+ *   items are then shown only after drawDelay, and it is called right before, unless the submenu closed meanwhile.
  * @returns {PopupMenu.PopupSubMenuMenuItem} the item, whose menu receives the items of the submenu
  */
 export function addSubmenuItem(menu, params) {
     const item = new SubMenuMenuItem(params.text, !!params.icon);
     item.label.add_style_class_name('global-menu-item-label');
-    item.menu.connect('open-state-changed', (_menu, open) => submenuCallbacks.get(item)?.(open));
+    item.menu.connect('open-state-changed', (_menu, open) => submenuCallbacks.get(item)?.onOpenStateChanged?.(open));
     updateSubmenuItem(item, params);
     menu.addMenuItem(item);
     return item;
