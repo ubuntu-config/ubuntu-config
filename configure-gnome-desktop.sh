@@ -936,6 +936,10 @@ set_key org.gnome.mutter edge-tiling                      "false"
 set_key org.gnome.mutter workspaces-only-on-primary       "false"
 set_key org.gnome.desktop.wm.preferences num-workspaces                   "12"
 set_key org.gnome.desktop.wm.preferences action-middle-click-titlebar     "'none'"
+# A new window receives the focus only when the user opened it, which its application shows with an activation token, when
+# it is a dialog of the focused window, or when nothing has the focus. With smart, the default, almost any new window
+# receives it, also while the user types into another one.
+set_key org.gnome.desktop.wm.preferences focus-new-windows                "'strict'"
 set_key org.gnome.desktop.wm.preferences mouse-button-modifier            "'disabled'"
 set_key org.gnome.shell.app-switcher current-workspace-only           "true"
 

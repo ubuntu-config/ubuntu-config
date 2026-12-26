@@ -26,6 +26,8 @@ It targets Ubuntu 26.04 with GNOME 50 on a Framework Laptop 13 Pro.
     whole session.
   - [A launch opens a new window](#a-launch-opens-a-new-window): Firefox, Text Editor and the terminal open pages,
     files and shells in a new window on the current workspace.
+  - [A new window does not interrupt typing](#a-new-window-does-not-interrupt-typing): it receives the focus only when
+    the user opened it, or when nothing else has it.
   - [Text Editor keeps unsaved documents without warnings](#text-editor-keeps-unsaved-documents-without-warnings): no
     entry in the logout dialog and no banner for them.
   - [Text Editor closes a window with its last tab](#text-editor-closes-a-window-with-its-last-tab): Ctrl+W on the
@@ -362,6 +364,33 @@ set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use th
 A link clicked in the terminal reaches the browser with an activation token from the terminal's window, so that GNOME
 focuses the browser's window for the click, but not when the user has clicked or typed elsewhere since. The terminal
 opens links through libportal, which is patched to request the token for a GTK 4 window (`patches/libportal/`).
+
+### A new window does not interrupt typing
+
+By default, GNOME gives the focus to almost every new window, also to one of an application launched a while ago, so the
+keys typed into another window meanwhile go to the new one. `configure-gnome-desktop.sh` sets `focus-new-windows` to
+`strict`. A new window then receives the focus only when the user opened it and used no other window since, when it is a
+dialog of the focused window, or when nothing has the focus. Otherwise it opens without the focus.
+
+An application shows that the user opened its window with an activation token, which it receives with the launch, the
+click or the key. GNOME and some applications lost the token on the way, so with `strict` also windows which the user
+opened had no focus:
+
+- Mutter forgot a launch after 15 seconds, also while a password dialog of GNOME waited for an answer, and refused the
+  focus to a new window also when no window had it (`patches/mutter/`).
+- GNOME Shell passed no token to a running application which opens a new window, like Calculator
+  (`patches/gnome-shell/`), and Desktop Icons NG activated another window right after a launch from the overview
+  (`patches/gnome-shell-ubuntu-extensions/`).
+- GTK 4 replaced the token of a launch, as of Text Editor from the dock, and requested none for a window opened from a
+  menu (`patches/gtk4/`).
+- `gio open`, which `xdg-open` runs, passed none on (`patches/glib2.0/`), and neither did the terminal to a command
+  typed in it (`ptyxis/activation-token.bash`).
+- Firefox and Thunderbird asked for the primary password in a window of their own (see [Firefox and Thunderbird ask for
+  the primary password with GNOME's password
+  dialog](#firefox-and-thunderbird-ask-for-the-primary-password-with-gnomes-password-dialog)).
+
+Visual Studio Code and VLC do not use the token yet, so their windows receive the focus only when nothing else has it,
+as after a launch from the dock.
 
 ### Text Editor keeps unsaved documents without warnings
 
