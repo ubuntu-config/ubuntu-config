@@ -167,6 +167,7 @@ build:
           - at-spi2-core
           - gcr4
           - glib2.0
+          - gnome-calculator
           - gnome-session
           - gnome-settings-daemon
           - gnome-shell
@@ -309,6 +310,7 @@ test_session:
           - PACKAGE:
               - at-spi2-core
               - glib2.0
+              - gnome-calculator
               - gnome-session
               - gnome-settings-daemon
               - gnome-shell
@@ -384,7 +386,9 @@ test_session:
         SESSION_TEST_APPS: gtk
       - TEST: dock-launch-single-window
         SESSION_TEST_APPS: signal
-      - TEST: calculator-focus
+      - TEST:
+          - calculator-focus
+          - dock-quit-question
         SESSION_TEST_APPS: calculator
       - TEST: thunderbird-primary-password
         SESSION_TEST_APPS: thunderbird

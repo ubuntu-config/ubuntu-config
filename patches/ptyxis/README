@@ -126,6 +126,12 @@ quit-action.patch
     as it is under the conditions of a queued save, as when Ptyxis was started for a single
     command and has not restored the session.
 
+    The dialog opens in the window which was used last, which is brought to the front, as Quit can
+    be chosen in the menu of the icon in Ubuntu Dock while another application has the focus. This
+    needs patches/gnome-shell/quit-action-token.patch. When the action is activated again from
+    another window, that one asks and the earlier dialog closes. The session test
+    dock-quit-question checks this.
+
 save-session-at-shutdown.patch
     Writes the session when Ptyxis shuts down: a save queued by save-session-on-change.patch runs
     then, while the windows still exist, and Ptyxis waits until the writes of the session and of

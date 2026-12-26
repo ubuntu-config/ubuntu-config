@@ -279,3 +279,13 @@ new-window-action-token.patch
     on the workspace of its window and on another one, a window launched on another workspace, and the
     state of Text Editor, which does not run, after GNOME Shell activated an action of it which opens no
     window. Those checks fail without the patches.
+
+quit-action-token.patch
+    Passes an activation token with the action app.quit, which Quit in the menu of an icon in the dash,
+    the app grid and Ubuntu Dock and the Q key in the application switcher activate. An application
+    which asks something before it quits brings the window which asks to the front with it. Calculator,
+    Text Editor and Ptyxis do with patches/gnome-calculator/quit-asks-once-in-front.patch,
+    patches/gnome-text-editor/quit-asks-once-in-front.patch and patches/ptyxis/quit-action.patch. The
+    patch uses a function which new-window-action-token.patch adds, so it applies after it. GNOME
+    Shell's main branch passes no token either (checked on 2026-12-26). The session test
+    dock-quit-question checks it with the three applications.

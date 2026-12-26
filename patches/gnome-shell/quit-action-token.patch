@@ -1,0 +1,26 @@
+Description: Pass an activation token with the quit action of an application.
+ Quit in the menu of an icon in the dash, the app grid and Ubuntu Dock, and the Q key in the application switcher,
+ activate the action app.quit of an application which exports one. An application which asks something first, like Text
+ Editor about unsaved documents, asks in one of its windows, which can be behind the windows of other applications. It
+ could not bring that window to the front, as the action came without an activation token, and the click on Quit seemed
+ to do nothing. The action is now activated with a token, as new-window-action-token.patch does for app.new-window. The
+ token names no workspace, so that the window stays on its own one.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/src/shell-app.c
++++ b/src/shell-app.c
+@@ -1259,7 +1259,11 @@
+   if (g_action_group_has_action (group, "app.quit") &&
+       g_action_group_get_action_parameter_type (group, "app.quit") == NULL)
+     {
+-      g_action_group_activate_action (group, "app.quit", NULL);
++      /* The app might ask something in one of its windows first, which it can
++       * activate with the token.
++       */
++      gtk_action_muxer_activate_action_full (GTK_ACTION_MUXER (group), "app.quit",
++                                             NULL, get_platform_data (app, 0, -1));
+ 
+       return TRUE;
+     }

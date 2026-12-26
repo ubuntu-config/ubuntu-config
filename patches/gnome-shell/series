@@ -14,3 +14,4 @@ workspace-switch-vertical-adjustment.patch
 reply-to-lock-while-shown.patch
 action-token-without-application.patch
 new-window-action-token.patch
+quit-action-token.patch

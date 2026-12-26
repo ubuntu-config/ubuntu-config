@@ -431,6 +431,21 @@ class SessionTest {
     }
 
     /**
+     * Clicks Quit in the menu of the application's icon in the dock with the virtual pointer, as the user does, so that
+     * the application receives an activation token which mutter accepts.
+     *
+     * @param {string} appId - the ID of the application's desktop file
+     * @throws {Error} when the menu shows no Quit item
+     */
+    async clickQuitInDock(appId) {
+        const icon = await dockAppIcon(appId);
+        icon.popupMenu();
+        const item = icon._menu._quitMenuItem;
+        const [x, y, width, height] = await this._placeOf(item);
+        await this.clickAt(x + width / 2, y + height / 2);
+    }
+
+    /**
      * @returns {Promise<string>} the text in the clipboard, as the next paste would insert it
      */
     clipboardText() {

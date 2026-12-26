@@ -174,6 +174,12 @@ The tests:
                   patches/gnome-shell/new-window-action-token.patch. After GNOME Shell activated an action of Text
                   Editor which opens no window, while Text Editor did not run, it does not show Text Editor as
                   starting, which needs patches/gnome-shell/action-token-without-application.patch.
+  dock-quit-question
+                  Calculator with two windows, Text Editor with unsaved documents and Ptyxis with a running program ask
+                  when Quit is clicked in the menu of their icons in the dock. While another program has the focus, the
+                  window which asks comes to the front, and after Quit is clicked again from another window of the
+                  program, only that window asks. This needs patches/gnome-shell/quit-action-token.patch,
+                  patches/gnome-calculator/, patches/gnome-text-editor/ and patches/ptyxis/.
   focus-after-close
                   When the focused one of two windows closes, the other one receives the focus, and once the last window
                   of the workspace is minimized or closed, the desktop has it.
@@ -494,13 +500,13 @@ serve their pages from a web server on localhost, and set Firefox as the default
 
 prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and
 Chromium from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
-SESSION_TEST_APPS names them: calculator for calculator-focus, signal for dock-launch-single-window,
-global-menu-login, global-menu-signal and global-menu-reenable, gtk for looking-glass-focus, text-editor-focus,
-gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu,
-global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory and
-global-menu-registrar, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice, and thunderbird for
-global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb files built here,
-as Ubuntu has it only as a snap.
+SESSION_TEST_APPS names them: calculator for calculator-focus and dock-quit-question, signal for
+dock-launch-single-window, global-menu-login, global-menu-signal and global-menu-reenable, gtk for
+looking-glass-focus, text-editor-focus, gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK,
+global-menu-date-menu, global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow,
+global-menu-memory and global-menu-registrar, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice,
+and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb
+files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

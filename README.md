@@ -229,7 +229,10 @@ the window closed last, Electron applications keep running in the tray, and Libr
 documents. The Quit of the dash and of the app grid does the same, and so does the Quit of Ubuntu Dock when the dock
 shows all windows of the application (`patches/gnome-shell-ubuntu-extensions/`). With isolate-workspaces, while the
 application has windows on other workspaces, the dock's Quit closes only the windows on the active workspace, one by
-one. A tap of the Alt key (which after the key rotation of [Keyboard like on macOS](#keyboard-like-on-macos) is only the
+one. Calculator, Text Editor and Ptyxis ask before they quit when they have several windows, unsaved documents or running
+programs. The window which asks comes to the front, also when Quit was chosen in the dock while another application had the
+focus, and only one window asks at a time (`patches/gnome-calculator/`, `patches/gnome-shell/quit-action-token.patch`).
+A tap of the Alt key (which after the key rotation of [Keyboard like on macOS](#keyboard-like-on-macos) is only the
 left physical Win key) or F10 opens the menu of the title under the pointer, or else of the application's name, and Alt
 with the underlined letter of a menu opens that menu. In an open menu the letters are underlined while Alt is held, and
 once the keyboard opened the menu or was used in it, and pressing the letter of an item acts on that item, while a

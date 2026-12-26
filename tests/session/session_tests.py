@@ -8,6 +8,7 @@ passed.
 """
 
 import functools
+import itertools
 import json
 import os
 import pathlib
@@ -5830,6 +5831,105 @@ def thunderbird_primary_password(session, checks, out_dir):
     session.login()
     primary_password(session, checks, app, "Mozilla Thunderbird",
                      "Please enter your Primary Password. It is needed at startup to use the passwords saved for your accounts.", answer_after=20)
+    session.logout()
+    return {}
+
+
+def quit_question(session, checks, app, other, open_window, receives_keys, confirm):
+    """Checks how a program with a quit action asks before it quits when Quit is clicked in the menu of its icon in Ubuntu
+    Dock, see dock_quit_question. other is the program whose window has the focus first, open_window opens a window of the
+    program and returns it, receives_keys types into the focused window and returns whether the text arrived there, and
+    confirm is the key which, with Alt, answers the question with yes."""
+    name = pathlib.Path(app).stem.rsplit(".", 1)[-1]
+
+    def focused(window):
+        return wait_for(lambda: find(session.windows(), lambda w: w["id"] == window["id"] and w["focused"]), 5)
+
+    def state():
+        return str([window_summary(w) for w in session.windows()])
+
+    first, second = open_window(), open_window()
+    if not first or not second:
+        checks.check(f"{name}: two windows opened", False, state())
+        return
+    # The two windows opened in the same place, so the second one is moved off the first one.
+    session.eval(f"(() => {{ global.get_window_actors().map(a => a.meta_window).find(w => w.get_id() === {second['id']})"
+                 ".move_frame(true, 1100, 100); return true; })()")
+    session.call("activateWindow", first["id"])
+    focused(first)
+    known = {w["id"] for w in session.windows()}
+    session.call("openNewWindow", other)
+    background = wait_for(lambda: find(session.windows(other), lambda w: w["id"] not in known and w["focused"]), 20)
+    checks.check(f"{name}: a window of another program has the focus", bool(background), state())
+
+    session.call("clickQuitInDock", app)
+    checks.check(f"{name}: Quit brings the window which was used last to the front, and it asks", bool(focused(first)), state())
+    time.sleep(1)
+    checks.check(f"{name}: the window which asks does not receive typed keys", not receives_keys(), state())
+
+    session.call("activateWindow", second["id"])
+    focused(second)
+    session.call("clickQuitInDock", app)
+    checks.check(f"{name}: Quit while another window is used asks in that one", bool(focused(second)), state())
+    time.sleep(1)
+    checks.check(f"{name}: the window which asks now does not receive typed keys", not receives_keys(), state())
+    session.call("activateWindow", first["id"])
+    focused(first)
+    checks.check(f"{name}: the first window does not ask anymore", receives_keys(), state())
+
+    session.call("activateWindow", second["id"])
+    focused(second)
+    session.press("Escape")
+    time.sleep(1)
+    checks.check(f"{name}: canceled, the program keeps running and the window receives typed keys",
+                 receives_keys() and bool(find(session.windows(app), lambda w: w["id"] == first["id"])), state())
+    session.call("clickQuitInDock", app)
+    time.sleep(1.5)
+    session.press(confirm, "Alt_L")
+    checks.check(f"{name}: confirmed, it quits", bool(wait_for(lambda: not session.windows(app), 10)), state())
+
+
+@test
+def dock_quit_question(session, checks, out_dir):
+    """Calculator asks before it quits with several windows, Text Editor with unsaved documents, and Ptyxis while programs
+    run. When Quit is clicked in the menu of the icon in Ubuntu Dock while another program has the focus, the window which
+    asks is brought to the front, and when Quit is clicked again from another window, only that one asks. This needs
+    patches/gnome-shell/quit-action-token.patch, patches/gnome-calculator/quit-asks-once-in-front.patch,
+    patches/gnome-text-editor/quit-asks-once-in-front.patch and patches/ptyxis/quit-action.patch."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{CALCULATOR}', '{TEXT_EDITOR}', '{PTYXIS}']")
+    session.login()
+    session.call("activateWorkspace", 1)
+
+    def opens(app, typed):
+        def open_window():
+            known = {w["id"] for w in session.windows()}
+            session.call("openNewWindow", app)
+            window = wait_for(lambda: find(session.windows(app), lambda w: w["id"] not in known and w["focused"] and w["width"] > 0), 20)
+            time.sleep(1)
+            session.type_text(typed)
+            return window
+        return open_window
+
+    typed = itertools.count(4711)
+
+    def receives_keys(*modifiers):
+        """Whether a number typed into the focused window is there when all its text is copied. The modifiers are those of
+        the shortcuts for selecting all and copying. No Return is typed, which would press a button of the question."""
+        number = str(next(typed))
+        session.call("clearClipboard")
+        session.type_text(number)
+        time.sleep(0.5)
+        session.press("a", *modifiers)
+        session.press("c", *modifiers)
+        return number in (wait_for(lambda: session.call("clipboardText"), 3) or "")
+
+    quit_question(session, checks, CALCULATOR, PTYXIS, opens(CALCULATOR, "1"), lambda: receives_keys("Control_L"), "a")
+    quit_question(session, checks, TEXT_EDITOR, PTYXIS, opens(TEXT_EDITOR, "unsaved"), lambda: receives_keys("Control_L"), "d")
+    for window in session.windows(PTYXIS):
+        close_window(session, PTYXIS, window)
+    # The program which runs is in a window of its own, so that the other two have a shell which shows what is typed.
+    opens(PTYXIS, "sleep 600\n")()
+    quit_question(session, checks, PTYXIS, CALCULATOR, opens(PTYXIS, ""), lambda: receives_keys("Control_L", "Shift_L"), "q")
     session.logout()
     return {}
 

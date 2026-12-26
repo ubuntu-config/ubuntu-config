@@ -10,3 +10,4 @@ restored-documents-hold-no-logout.patch
 last-tab-closes-window.patch
 last-window-leaves-session.patch
 loading-documents-have-no-changes.patch
+quit-asks-once-in-front.patch

@@ -1,0 +1,17 @@
+Source package: gnome-calculator
+
+quit-asks-once-in-front.patch
+    Brings the window in which Calculator asks whether to close all windows to the front. Calculator
+    asks when it has several windows and Quit is chosen, in the window which was used last. When Quit is
+    chosen in the menu of its icon in Ubuntu Dock while another application has the focus, without the
+    patch the window which asks stays behind the other ones, and nothing seems to happen. This needs
+    patches/gnome-shell/quit-action-token.patch, as mutter lets only an application with an activation
+    token bring a window to the front.
+
+    Only one window asks at a time. When Quit is chosen again after another window of Calculator was
+    used, that window asks, and the question in the earlier window closes. Without the patch, each of
+    them keeps asking.
+
+    The main branch of Calculator behaves the same as 50.0 (checked on 2026-12-26). The package has no
+    tests of its windows which run during the build. The session test dock-quit-question fails without
+    the patch.

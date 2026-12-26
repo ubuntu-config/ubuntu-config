@@ -1,16 +1,33 @@
 Description: Add a quit action, which quits with every window kept for the next start, and a shortcut for it.
- Ptyxis exports no "quit" action, so Quit in GNOME Shell's dash, app grid and Ubuntu Dock closed its windows one by one,
- and with save-session-on-change.patch each closed window left the session, so the next start restored none of them. The
- action app.quit now saves the session with every window and quits, and GNOME Shell activates it for Quit. When programs
- run in any tab, it first asks once in a dialog which lists them all. Closing a window ends the programs of its tabs
- first, after which the tabs leave the session. A confirmed quit does not, so that the tabs stay in the session, and the
- programs end when Ptyxis ends. The quit leaves the saved session as it is under the conditions which a queued save of
+ Ptyxis exports no "quit" action, so Quit in GNOME Shell's dash, app grid and Ubuntu Dock closed its windows one by
+ one, and with save-session-on-change.patch each closed window left the session, so the next start restored none of
+ them. The action app.quit now saves the session with every window and quits, and GNOME Shell activates it for Quit.
+ When programs run in any tab, it first asks once in a dialog which lists them all. The dialog opens in the window used
+ last, which is brought to the front, as Quit can be chosen while another application has the focus, and it replaces a
+ dialog which still asks in another window. Closing a window ends the programs of its tabs first, after which the tabs
+ leave the session. A confirmed quit does not, so that the tabs stay in the session, and the programs end when Ptyxis
+ ends. The quit leaves the saved session as it is under the conditions which a queued save of
  save-session-on-change.patch has, as when Ptyxis was started for a single command before it restored the session. The
  new shortcut "quit" activates the action. It is unbound by default, and the preferences list it next to Close Window.
 Author: Mitar
 Forwarded: not-needed
-Last-Update: 2026-11-28
+Last-Update: 2026-12-26
 ---
+--- a/src/org.gnome.Ptyxis.gschema.xml.in
++++ b/src/org.gnome.Ptyxis.gschema.xml.in
+@@ -574,6 +574,12 @@
+       <description>Shortcut to close the current window</description>
+     </key>
+ 
++    <key name="quit" type="s">
++      <default>''</default>
++      <summary>Quit</summary>
++      <description>Shortcut to quit, keeping every window for the next start</description>
++    </key>
++
+     <key name="set-title" type="s">
+       <default>''</default>
+       <summary>Set Title</summary>
 --- a/src/ptyxis-application.c
 +++ b/src/ptyxis-application.c
 @@ -30,6 +30,7 @@
@@ -21,7 +38,19 @@ Last-Update: 2026-11-28
  #include "ptyxis-preferences-window.h"
  #include "ptyxis-session.h"
  #include "ptyxis-settings.h"
-@@ -120,6 +121,10 @@
+@@ -59,6 +60,11 @@
+   GVariant            *session;
+   GFileMonitor        *xdg_terminals_list_monitor;
+ 
++  /* The dialog which asked whether to quit last, or NULL. It can be closed
++   * already.
++   */
++  AdwDialog           *quit_dialog;
++
+   /* The session state last written, so that an unchanged one is not written
+    * again, and the newest one requested while a write was in progress.
+    */
+@@ -120,6 +126,10 @@
  static void ptyxis_application_apply_default_size(PtyxisApplication *self,
                                                    PtyxisTerminal    *terminal);
  
@@ -32,7 +61,7 @@ Last-Update: 2026-11-28
  static GActionEntry action_entries[] = {
    { "about", ptyxis_application_about },
    { "edit-profile", ptyxis_application_edit_profile, "s" },
-@@ -128,6 +133,7 @@
+@@ -128,6 +138,7 @@
    { "new-window", ptyxis_application_new_window_action },
    { "new-tab", ptyxis_application_new_tab_action },
    { "make-default", ptyxis_application_make_default },
@@ -40,7 +69,15 @@ Last-Update: 2026-11-28
  };
  
  G_DEFINE_FINAL_TYPE (PtyxisApplication, ptyxis_application, ADW_TYPE_APPLICATION)
-@@ -2794,3 +2800,98 @@
+@@ -1346,6 +1357,7 @@
+   if (self->exited != NULL)
+     g_hash_table_remove_all (self->exited);
+ 
++  g_clear_weak_pointer (&self->quit_dialog);
+   g_clear_object (&self->xdg_terminals_list_monitor);
+   g_clear_object (&self->profiles);
+   g_clear_object (&self->portal);
+@@ -2794,3 +2806,113 @@
  
    ptyxis_make_default ();
  }
@@ -92,6 +129,7 @@ Last-Update: 2026-11-28
 +  PtyxisApplication *self = user_data;
 +  g_autoptr(GPtrArray) tabs = NULL;
 +  GtkWindow *parent = NULL;
++  AdwDialog *dialog;
 +
 +  g_assert (PTYXIS_IS_APPLICATION (self));
 +
@@ -133,11 +171,25 @@ Last-Update: 2026-11-28
 +      return;
 +    }
 +
-+  _ptyxis_close_dialog_run_quit_async (parent,
-+                                       tabs,
-+                                       NULL,
-+                                       ptyxis_application_quit_dialog_cb,
-+                                       g_object_ref (self));
++  /* Quit can be requested from the desktop, while the window which asks is
++   * behind other ones.
++   */
++  if (!gtk_window_is_active (parent))
++    gtk_window_present (parent);
++
++  /* Only one dialog asks at a time. Programs can have started and ended since
++   * the previous one opened, so it is replaced also in the same window.
++   */
++  if (self->quit_dialog != NULL &&
++      gtk_widget_get_root (GTK_WIDGET (self->quit_dialog)) != NULL)
++    adw_dialog_force_close (self->quit_dialog);
++
++  dialog = _ptyxis_close_dialog_run_quit_async (parent,
++                                                tabs,
++                                                NULL,
++                                                ptyxis_application_quit_dialog_cb,
++                                                g_object_ref (self));
++  g_set_weak_pointer (&self->quit_dialog, dialog);
 +}
 --- a/src/ptyxis-close-dialog.c
 +++ b/src/ptyxis-close-dialog.c
@@ -199,7 +251,7 @@ Last-Update: 2026-11-28
    //gtk_widget_set_size_request (GTK_WIDGET (dialog), 400, -1);
  
    adw_alert_dialog_add_responses (ADW_ALERT_DIALOG (dialog),
-@@ -174,12 +192,13 @@
+@@ -174,27 +192,28 @@
    return dialog;
  }
  
@@ -209,7 +261,7 @@ Last-Update: 2026-11-28
 -                                GCancellable        *cancellable,
 -                                GAsyncReadyCallback  callback,
 -                                gpointer             user_data)
-+static void
++static AdwDialog *
 +ptyxis_close_dialog_run_async (GtkWindow           *parent,
 +                               GPtrArray           *tabs,
 +                               gboolean             quit,
@@ -219,19 +271,33 @@ Last-Update: 2026-11-28
  {
    g_autoptr(GTask) task = NULL;
    AdwDialog *dialog;
-@@ -187,7 +206,7 @@
-   g_return_if_fail (!parent || GTK_IS_WINDOW (parent));
-   g_return_if_fail (!cancellable || G_IS_CANCELLABLE (cancellable));
+ 
+-  g_return_if_fail (!parent || GTK_IS_WINDOW (parent));
+-  g_return_if_fail (!cancellable || G_IS_CANCELLABLE (cancellable));
++  g_return_val_if_fail (!parent || GTK_IS_WINDOW (parent), NULL);
++  g_return_val_if_fail (!cancellable || G_IS_CANCELLABLE (cancellable), NULL);
  
 -  dialog = _ptyxis_close_dialog_new (parent, tabs);
 +  dialog = _ptyxis_close_dialog_new (parent, tabs, quit);
    task = g_task_new (dialog, cancellable, callback, user_data);
    g_task_set_source_tag (task, _ptyxis_close_dialog_run_async);
  
-@@ -204,6 +223,29 @@
-   adw_dialog_present (dialog, GTK_WIDGET (parent));
- }
+   if (tabs == NULL || tabs->len == 0)
+     {
+       g_task_return_boolean (task, TRUE);
+-      return;
++      return NULL;
+     }
  
+   g_object_set_data_full (G_OBJECT (dialog),
+@@ -202,6 +221,32 @@
+                           g_steal_pointer (&task),
+                           g_object_unref);
+   adw_dialog_present (dialog, GTK_WIDGET (parent));
++
++  return dialog;
++}
++
 +void
 +_ptyxis_close_dialog_run_async (GtkWindow           *parent,
 +                                GPtrArray           *tabs,
@@ -244,78 +310,33 @@ Last-Update: 2026-11-28
 +
 +/* Asks whether to quit while programs run in @tabs. Unlike closing, a
 + * confirmed quit does not end the programs first, which end with Ptyxis.
++ * Returns the dialog, which the window it is shown in owns.
 + */
-+void
++AdwDialog *
 +_ptyxis_close_dialog_run_quit_async (GtkWindow           *parent,
 +                                     GPtrArray           *tabs,
 +                                     GCancellable        *cancellable,
 +                                     GAsyncReadyCallback  callback,
 +                                     gpointer             user_data)
 +{
-+  ptyxis_close_dialog_run_async (parent, tabs, TRUE, cancellable, callback, user_data);
-+}
-+
++  return ptyxis_close_dialog_run_async (parent, tabs, TRUE, cancellable, callback, user_data);
+ }
+ 
  gboolean
- _ptyxis_close_dialog_run_finish (GAsyncResult  *result,
-                                  GError       **error)
 --- a/src/ptyxis-close-dialog.h
 +++ b/src/ptyxis-close-dialog.h
 @@ -30,6 +30,11 @@
                                            GCancellable         *cancellable,
                                            GAsyncReadyCallback   callback,
                                            gpointer              user_data);
-+void     _ptyxis_close_dialog_run_quit_async (GtkWindow        *parent,
-+                                              GPtrArray        *tabs,
-+                                              GCancellable     *cancellable,
-+                                              GAsyncReadyCallback callback,
-+                                              gpointer          user_data);
++AdwDialog *_ptyxis_close_dialog_run_quit_async (GtkWindow        *parent,
++                                                GPtrArray        *tabs,
++                                                GCancellable     *cancellable,
++                                                GAsyncReadyCallback callback,
++                                                gpointer          user_data);
  gboolean _ptyxis_close_dialog_run_finish (GAsyncResult         *result,
                                            GError              **error);
  
---- a/src/ptyxis-shortcuts.defs
-+++ b/src/ptyxis-shortcuts.defs
-@@ -1,6 +1,7 @@
- PTYXIS_SHORTCUT_DEFINE(CLOSE_OTHER_TABS, "close-other-tabs")
- PTYXIS_SHORTCUT_DEFINE(CLOSE_TAB, "close-tab")
- PTYXIS_SHORTCUT_DEFINE(CLOSE_WINDOW, "close-window")
-+PTYXIS_SHORTCUT_DEFINE(QUIT, "quit")
- PTYXIS_SHORTCUT_DEFINE(COPY_CLIPBOARD, "copy-clipboard")
- PTYXIS_SHORTCUT_DEFINE(COPY_HTML, "copy-html")
- PTYXIS_SHORTCUT_DEFINE(DETACTH_TAB, "detach-tab")
---- a/src/org.gnome.Ptyxis.gschema.xml.in
-+++ b/src/org.gnome.Ptyxis.gschema.xml.in
-@@ -574,6 +574,12 @@
-       <description>Shortcut to close the current window</description>
-     </key>
- 
-+    <key name="quit" type="s">
-+      <default>''</default>
-+      <summary>Quit</summary>
-+      <description>Shortcut to quit, keeping every window for the next start</description>
-+    </key>
-+
-     <key name="set-title" type="s">
-       <default>''</default>
-       <summary>Set Title</summary>
---- a/src/ptyxis-window.ui
-+++ b/src/ptyxis-window.ui
-@@ -257,6 +257,16 @@
-         <child>
-           <object class="GtkShortcut">
-             <binding name="trigger">
-+              <lookup name="quit" type="PtyxisShortcuts">
-+                <lookup name="shortcuts">PtyxisWindow</lookup>
-+              </lookup>
-+            </binding>
-+            <property name="action">action(app.quit)</property>
-+          </object>
-+        </child>
-+        <child>
-+          <object class="GtkShortcut">
-+            <binding name="trigger">
-               <lookup name="focus-tab-1" type="PtyxisShortcuts">
-                 <lookup name="shortcuts">PtyxisWindow</lookup>
-               </lookup>
 --- a/src/ptyxis-preferences-window.c
 +++ b/src/ptyxis-preferences-window.c
 @@ -92,6 +92,7 @@
@@ -360,3 +381,32 @@ Last-Update: 2026-11-28
            </object>
          </child>
          <child>
+--- a/src/ptyxis-shortcuts.defs
++++ b/src/ptyxis-shortcuts.defs
+@@ -1,6 +1,7 @@
+ PTYXIS_SHORTCUT_DEFINE(CLOSE_OTHER_TABS, "close-other-tabs")
+ PTYXIS_SHORTCUT_DEFINE(CLOSE_TAB, "close-tab")
+ PTYXIS_SHORTCUT_DEFINE(CLOSE_WINDOW, "close-window")
++PTYXIS_SHORTCUT_DEFINE(QUIT, "quit")
+ PTYXIS_SHORTCUT_DEFINE(COPY_CLIPBOARD, "copy-clipboard")
+ PTYXIS_SHORTCUT_DEFINE(COPY_HTML, "copy-html")
+ PTYXIS_SHORTCUT_DEFINE(DETACTH_TAB, "detach-tab")
+--- a/src/ptyxis-window.ui
++++ b/src/ptyxis-window.ui
+@@ -257,6 +257,16 @@
+         <child>
+           <object class="GtkShortcut">
+             <binding name="trigger">
++              <lookup name="quit" type="PtyxisShortcuts">
++                <lookup name="shortcuts">PtyxisWindow</lookup>
++              </lookup>
++            </binding>
++            <property name="action">action(app.quit)</property>
++          </object>
++        </child>
++        <child>
++          <object class="GtkShortcut">
++            <binding name="trigger">
+               <lookup name="focus-tab-1" type="PtyxisShortcuts">
+                 <lookup name="shortcuts">PtyxisWindow</lookup>
+               </lookup>

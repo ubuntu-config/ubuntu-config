@@ -1,0 +1,58 @@
+Description: Ask about closing all windows once, in a window in front.
+ The quit action asks whether to close all windows when there are several, in the window which was used last. When Quit
+ was chosen in the menu of an icon in GNOME Shell's dash or in Ubuntu Dock while another application had the focus,
+ that window stayed behind the other ones, and the click seemed to do nothing. The window is now brought to the front,
+ for which GNOME Shell has to pass an activation token with the action.
+ .
+ Each time the action was activated from another window, that window asked too, while the earlier ones kept asking. The
+ question is now closed in the earlier window, so that only one window asks.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/src/gnome-calculator.vala
++++ b/src/gnome-calculator.vala
+@@ -302,10 +302,25 @@
+         about.present (get_active_window ());
+     }
+ 
++    /* Asks whether to close all windows, or null while nothing asks */
++    private Adw.AlertDialog? quit_dialog = null;
++
+     private void quit_cb ()
+     {
+         if (get_windows ().length () > 1)
+         {
++            /* Quit can be requested from the desktop, while the window which asks is behind other ones */
++            var window = get_active_window ();
++            if (!window.is_active)
++                window.present ();
++
++            if (quit_dialog != null && quit_dialog.get_root () != null)
++            {
++                if (quit_dialog.get_root () == window)
++                    return;
++                quit_dialog.force_close ();
++            }
++
+             var dialog = new Adw.AlertDialog (_("Close All?"), _("Are you sure you want to close all open windows?"));
+             dialog.add_responses ("cancel", _("_Cancel"),
+                                   "close-all", _("Close _All"));
+@@ -313,12 +328,15 @@
+             dialog.set_response_appearance ("close-all", Adw.ResponseAppearance.DESTRUCTIVE);
+             dialog.set_default_response ("cancel");
+             dialog.set_close_response ("cancel");
+-            dialog.response.connect ((result) => {
++            dialog.response.connect ((source, result) => {
++                if (quit_dialog == source)
++                    quit_dialog = null;
+                 if (result == "close-all")
+                     this.quit ();
+             });
+ 
+-            dialog.present (get_active_window ());
++            quit_dialog = dialog;
++            dialog.present (window);
+         } else {
+             this.quit ();
+         }

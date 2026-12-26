@@ -216,6 +216,15 @@ loading-documents-have-no-changes.patch
     tests/gnome-text-editor/run-text-editor-autosave.sh. Drop it once Text Editor treats documents which are still
     loading as having no changes.
 
+quit-asks-once-in-front.patch
+    Brings the window in which Text Editor asks about unsaved documents to the front when it quits. Text Editor
+    asks in the window which was used last, so when Quit is chosen in the menu of its icon in Ubuntu Dock while
+    another application has the focus, without the patch the dialog opens behind other windows. This needs
+    patches/gnome-shell/quit-action-token.patch, as mutter lets only an application with an activation token bring
+    a window to the front. Only one dialog asks at a time: when Quit is chosen again after another window of Text
+    Editor was used, that window asks, and the dialog in the earlier window closes. The session test
+    dock-quit-question fails without the patch.
+
 Check by hand after an upgrade, in a new login, so that the patched mutter runs, and with no Text Editor of the
 previous version still running in the background:
 

@@ -1,0 +1,138 @@
+Description: Ask about unsaved documents once when quitting, in a window in front.
+ The quit action asks about unsaved documents in the window which was used last. When Quit was chosen in the menu of an
+ icon in GNOME Shell's dash or in Ubuntu Dock while another application had the focus, that window stayed behind the
+ other ones, and the click seemed to do nothing. The window is now brought to the front, for which GNOME Shell has to
+ pass an activation token with the action.
+ .
+ Each time the action was activated from another window, that window asked too, while the earlier ones kept asking. The
+ earlier dialog is now closed, as if it was canceled, so that only one asks. It is replaced also in the same window, as
+ the unsaved documents it lists can have changed.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/src/editor-application-actions.c
++++ b/src/editor-application-actions.c
+@@ -304,11 +304,28 @@
+ 
+   if (unsaved->len > 0)
+     {
+-      _editor_save_changes_dialog_run_async (gtk_application_get_active_window (GTK_APPLICATION (self)),
+-                                             unsaved,
+-                                             NULL,
+-                                             editor_application_actions_confirm_cb,
+-                                             g_object_ref (self));
++      GtkWindow *window = gtk_application_get_active_window (GTK_APPLICATION (self));
++      AdwDialog *dialog;
++
++      /* Quit can be requested from the desktop, while the window which asks is
++       * behind other ones.
++       */
++      if (window != NULL && !gtk_window_is_active (window))
++        gtk_window_present (window);
++
++      /* Only one dialog asks at a time. Documents can have changed since the
++       * previous one opened, so it is replaced also in the same window.
++       */
++      if (self->quit_dialog != NULL &&
++          gtk_widget_get_root (GTK_WIDGET (self->quit_dialog)) != NULL)
++        adw_dialog_force_close (self->quit_dialog);
++
++      dialog = _editor_save_changes_dialog_run_async (window,
++                                                      unsaved,
++                                                      NULL,
++                                                      editor_application_actions_confirm_cb,
++                                                      g_object_ref (self));
++      g_set_weak_pointer (&self->quit_dialog, dialog);
+       return;
+     }
+ 
+--- a/src/editor-application-private.h
++++ b/src/editor-application-private.h
+@@ -37,6 +37,10 @@
+    * editor_application_restore_session(), or NULL when it is not.
+    */
+   GPtrArray      *pending_requests;
++  /* The dialog which asked about unsaved documents before quitting last, or
++   * NULL. It can be closed already.
++   */
++  AdwDialog      *quit_dialog;
+   guint           standalone : 1;
+ };
+ 
+--- a/src/editor-application.c
++++ b/src/editor-application.c
+@@ -712,6 +712,8 @@
+   g_clear_pointer (&self->system_font_name, g_free);
+   g_clear_pointer (&self->open_at_position, g_hash_table_unref);
+ 
++  g_clear_weak_pointer (&self->quit_dialog);
++
+   G_APPLICATION_CLASS (editor_application_parent_class)->shutdown (application);
+ }
+ 
+--- a/src/editor-save-changes-dialog-private.h
++++ b/src/editor-save-changes-dialog-private.h
+@@ -24,12 +24,12 @@
+ 
+ G_BEGIN_DECLS
+ 
+-void     _editor_save_changes_dialog_run_async  (GtkWindow            *parent,
+-                                                 GPtrArray            *pages,
+-                                                 GCancellable         *cancellable,
+-                                                 GAsyncReadyCallback   callback,
+-                                                 gpointer              user_data);
+-gboolean _editor_save_changes_dialog_run_finish (GAsyncResult         *result,
+-                                                 GError              **error);
++AdwDialog *_editor_save_changes_dialog_run_async  (GtkWindow            *parent,
++                                                   GPtrArray            *pages,
++                                                   GCancellable         *cancellable,
++                                                   GAsyncReadyCallback   callback,
++                                                   gpointer              user_data);
++gboolean   _editor_save_changes_dialog_run_finish (GAsyncResult         *result,
++                                                   GError              **error);
+ 
+ G_END_DECLS
+--- a/src/editor-save-changes-dialog.c
++++ b/src/editor-save-changes-dialog.c
+@@ -351,7 +351,10 @@
+   return dialog;
+ }
+ 
+-void
++/* Returns the dialog, which the window it is shown in owns, or NULL when there
++ * is nothing to ask.
++ */
++AdwDialog *
+ _editor_save_changes_dialog_run_async (GtkWindow           *parent,
+                                        GPtrArray           *pages,
+                                        GCancellable        *cancellable,
+@@ -361,8 +364,8 @@
+   g_autoptr(GTask) task = NULL;
+   AdwDialog *dialog;
+ 
+-  g_return_if_fail (!parent || GTK_IS_WINDOW (parent));
+-  g_return_if_fail (!cancellable || G_IS_CANCELLABLE (cancellable));
++  g_return_val_if_fail (!parent || GTK_IS_WINDOW (parent), NULL);
++  g_return_val_if_fail (!cancellable || G_IS_CANCELLABLE (cancellable), NULL);
+ 
+   dialog = _editor_save_changes_dialog_new (parent, pages);
+   task = g_task_new (parent, cancellable, callback, user_data);
+@@ -371,7 +374,7 @@
+   if (pages == NULL || pages->len == 0)
+     {
+       g_task_return_boolean (task, TRUE);
+-      return;
++      return NULL;
+     }
+ 
+   g_object_set_data_full (G_OBJECT (dialog),
+@@ -379,6 +382,8 @@
+                           g_steal_pointer (&task),
+                           g_object_unref);
+   adw_dialog_present (dialog, GTK_WIDGET (parent));
++
++  return dialog;
+ }
+ 
+ gboolean
