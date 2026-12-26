@@ -1,0 +1,141 @@
+Description: Focus a new window with strict when nothing has the focus.
+ With focus-new-windows set to strict, a new window receives the focus only with a valid activation token or as a
+ dialog of the focused window. When GNOME Shell launches a program which does not run, it removes the focus from all
+ windows, so that the window of the program receives it. mutter forgets a launch after 15 seconds, so the window of a
+ program which needed longer to open it was refused the focus, although no other window had it, and typed keys reached
+ nothing.
+ .
+ A new window now receives the focus also when neither a window nor an actor of the compositor has it. The latter has
+ it, for example, while the top bar or the dock is used with the keyboard.
+ .
+ The test /wayland/toplevel/strict-focus-while-unset opens a window while nothing has the focus, while a window has it,
+ and while an actor has it. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-26
+---
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -2408,6 +2408,19 @@
+     }
+ }
+ 
++/* Whether neither a window nor an actor of the compositor has the keyboard
++ * focus, so that typed keys reach nothing
++ */
++static gboolean
++is_keyboard_focus_unset (MetaWindow *window)
++{
++  MetaBackend *backend = backend_from_window (window);
++  ClutterStage *stage = CLUTTER_STAGE (meta_backend_get_stage (backend));
++
++  return !window->display->focus_window &&
++         !clutter_stage_get_key_focus (stage);
++}
++
+ /* This function determines what state the window should have assuming that it
+  * and the focus_window have no relation
+  */
+@@ -2433,10 +2446,13 @@
+     }
+ 
+   /* When strict focus mode is enabled, prevent new windows from taking
+-   * focus unless they are ancestors to the transient.
++   * focus unless they are ancestors to the transient, or nothing has the
++   * focus. The latter is the case after launching a program which was not
++   * running, whose window can open after its startup sequence timed out.
+    */
+   if (*takes_focus &&
+       meta_prefs_get_focus_new_windows () == G_DESKTOP_FOCUS_NEW_WINDOWS_STRICT &&
++      !is_keyboard_focus_unset (window) &&
+       !meta_window_is_ancestor_of_transient (window->display->focus_window,
+                                              window))
+     {
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -1046,6 +1046,76 @@
+   toplevel_activation_serial ("key-release", CLUTTER_KEYBOARD_DEVICE);
+ }
+ 
++static MetaWindow *
++show_test_window (MetaTestClient *client,
++                  const char     *id)
++{
++  g_autoptr (GError) error = NULL;
++  g_autofree char *commands = NULL;
++  MetaWindow *window;
++
++  commands = g_strdup_printf ("create %s csd\nshow %s\n", id, id);
++  meta_test_client_run (client, commands);
++
++  window = meta_test_client_find_window (client, id, &error);
++  g_assert_no_error (error);
++  while (meta_window_is_hidden (window))
++    g_main_context_iteration (NULL, TRUE);
++  meta_wait_for_effects (window);
++
++  return window;
++}
++
++static void
++toplevel_strict_focus_while_unset (void)
++{
++  MetaBackend *backend = meta_context_get_backend (test_context);
++  MetaDisplay *display = meta_context_get_display (test_context);
++  ClutterActor *stage = meta_backend_get_stage (backend);
++  g_autoptr (GSettings) wm_prefs = NULL;
++  g_autoptr (GError) error = NULL;
++  MetaTestClient *client;
++  ClutterActor *actor;
++  MetaWindow *window;
++
++  wm_prefs = g_settings_new ("org.gnome.desktop.wm.preferences");
++  g_settings_set_enum (wm_prefs, "focus-new-windows",
++                       G_DESKTOP_FOCUS_NEW_WINDOWS_STRICT);
++
++  client = meta_test_client_new (test_context, "strict-focus",
++                                 META_WINDOW_CLIENT_TYPE_WAYLAND, &error);
++  g_assert_no_error (error);
++
++  g_test_message ("A new window has the focus if nothing had it");
++  g_assert_null (meta_display_get_focus_window (display));
++  window = show_test_window (client, "1");
++  g_assert_true (meta_display_get_focus_window (display) == window);
++
++  g_test_message ("It does not when another window has it");
++  show_test_window (client, "2");
++  g_assert_true (meta_display_get_focus_window (display) == window);
++
++  g_test_message ("It does not when an actor of the compositor has it");
++  actor = clutter_actor_new ();
++  clutter_actor_add_child (stage, actor);
++  meta_display_unset_input_focus (display, META_CURRENT_TIME);
++  clutter_stage_set_key_focus (CLUTTER_STAGE (stage), actor);
++  g_assert_null (meta_display_get_focus_window (display));
++  show_test_window (client, "3");
++  g_assert_null (meta_display_get_focus_window (display));
++  g_assert_true (clutter_stage_get_key_focus (CLUTTER_STAGE (stage)) == actor);
++
++  clutter_stage_set_key_focus (CLUTTER_STAGE (stage), NULL);
++  window = show_test_window (client, "4");
++  g_assert_true (meta_display_get_focus_window (display) == window);
++
++  clutter_actor_destroy (actor);
++  meta_test_client_quit (client, &error);
++  g_assert_no_error (error);
++  meta_test_client_destroy (client);
++  g_settings_reset (wm_prefs, "focus-new-windows");
++}
++
+ static void
+ set_true_cb (gpointer user_data)
+ {
+@@ -3031,6 +3101,8 @@
+                    toplevel_activation_key_press);
+   g_test_add_func ("/wayland/toplevel/activation/key-release",
+                    toplevel_activation_key_release);
++  g_test_add_func ("/wayland/toplevel/strict-focus-while-unset",
++                   toplevel_strict_focus_while_unset);
+   g_test_add_func ("/wayland/startup-sequence/timeout-while-grabbed",
+                    startup_sequence_timeout_while_grabbed);
+   g_test_add_func ("/wayland/toplevel/sessions/basic",

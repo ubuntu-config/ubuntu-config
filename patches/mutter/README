@@ -474,15 +474,33 @@ launch-timeout-pauses-while-grabbed.patch
 
     With the patch, the time while GNOME Shell receives all input, as for a dialog, the overview or the
     lock screen, does not count towards the 15 seconds. The user cannot use another window meanwhile, so
-    the new window does not interrupt anything. A program which needs longer than 15 seconds without
-    such a dialog still opens its window without the focus.
+    the new window does not interrupt anything.
 
     The test /wayland/startup-sequence/timeout-while-grabbed is added to src/tests/wayland-unit-tests.c,
-    which runs during the build. The session test thunderbird-primary-password enters the password 20
-    seconds after the launch. Both fail without the patch. After a version bump, check that
-    startup_sequence_timeout() in src/core/startup-notification.c still removes a sequence by its age.
+    which runs during the build and fails without the patch. The session test
+    thunderbird-primary-password enters the password 20 seconds after the launch, but there no window
+    has the focus, so it also passes with strict-focus-while-unset.patch alone. That patch does not help
+    when a window keeps the focus during the launch, as when a program is started from a terminal. After
+    a version bump, check that startup_sequence_timeout() in src/core/startup-notification.c still
+    removes a sequence by its age.
 
     Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5340.
+
+strict-focus-while-unset.patch
+    Lets a new window receive the focus with focus-new-windows set to strict when nothing has it. When
+    GNOME Shell launches a program which does not run, it removes the focus from all windows, so that
+    the window of the program receives it. When the program needed longer than 15 seconds to open the
+    window, mutter did not know the launch any more and refused the focus, and typed keys reached
+    nothing until the user clicked a window.
+
+    A new window still does not receive the focus while another window has it, or while the top bar or
+    the dock is used with the keyboard, when no window has it either. The desktop window of Desktop
+    Icons NG counts as a window here.
+
+    The test /wayland/toplevel/strict-focus-while-unset is added to src/tests/wayland-unit-tests.c,
+    which runs during the build, and the session test slow-launch-focus launches a program which opens
+    its window after 17 seconds. Both fail without the patch. After a version bump, check that
+    window_state_on_map() in src/core/window.c still decides whether a new window receives the focus.
 
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,

@@ -356,6 +356,7 @@ test_session:
           - overview-launch-focus
           - launch-focus-window-closed
           - focus-after-close
+          - slow-launch-focus
           - firefox-primary-password
           - login-desktop-focus
           - portal-inhibit

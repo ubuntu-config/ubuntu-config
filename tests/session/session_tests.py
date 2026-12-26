@@ -5894,6 +5894,51 @@ def focus_after_close(session, checks, out_dir):
 
 
 @test
+def slow_launch_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, the window of a program launched from the dock has the focus also when it opens
+    after more than 15 seconds, when mutter forgot the launch, with patches/mutter/strict-focus-while-unset.patch. GNOME
+    Shell removes the focus from the other windows when it launches the program, so without the patch no window had it. When
+    the user returned to another window meanwhile, that window keeps the focus."""
+    app = "slow-program.desktop"
+    applications = pathlib.Path.home() / ".local/share/applications"
+    applications.mkdir(parents=True, exist_ok=True)
+    (applications / app).write_text("[Desktop Entry]\nType=Application\nName=Slow Program\nIcon=folder\nStartupNotify=true\n"
+                                    'Exec=sh -c "sleep 17; exec gnome-text-editor --standalone --new-window"\n')
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{app}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+
+    def launch(meanwhile=lambda: None):
+        """Launches the program and returns its window, once it is open for a second."""
+        known = {w["id"] for w in session.windows()}
+        session.call("pointAtDockIconAndClick", app)
+        time.sleep(1)
+        meanwhile()
+        window = wait_for(lambda: find(session.windows(), lambda w: w["id"] not in known and w["width"] > 0), 40)
+        time.sleep(1)
+        return window and find(session.windows(), lambda w: w["id"] == window["id"])
+
+    session.call("openNewWindow", TEXT_EDITOR)
+    first = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["width"] > 0), 20)
+    session.call("clickWindow", first["id"])
+    checks.check("a window has the focus before the launch",
+                 bool(wait_for(lambda: find(session.windows(), lambda w: w["id"] == first["id"] and w["focused"]), 10)),
+                 str([window_summary(w) for w in session.windows()]))
+    slow = launch()
+    checks.check("the window which opens 17 seconds after the launch has the focus", bool(slow and slow["focused"]),
+                 str([window_summary(w) for w in session.windows()]))
+    if slow:
+        close_window(session, slow["app"], slow)
+    slow = launch(meanwhile=lambda: session.call("clickWindow", first["id"]))
+    checks.check("a window used after the launch keeps the focus",
+                 bool(slow and not slow["focused"] and find(session.windows(), lambda w: w["id"] == first["id"] and w["focused"])),
+                 str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
 def dock_launch_new_window(session, checks, out_dir):
     """With the click action of Ubuntu Dock set to launch, as the configured desktop has it, a click on Ptyxis's icon in
     the dock opens a new window also on a workspace which has a window of Ptyxis, and so does its icon among the search

@@ -22,3 +22,4 @@ timeline-overshoot-overflow.patch
 throttle-undamaged-timelines.patch
 show-dialog-after-parent.patch
 launch-timeout-pauses-while-grabbed.patch
+strict-focus-while-unset.patch
