@@ -88,3 +88,4 @@ shortcuts-pass-activation-token.patch
     2026-12-26). The session test shortcut-focus checks a custom command, and the shortcut for the home
     folder, with which Files is activated over D-Bus. Without the patch, neither window receives the
     focus.
+    Reported as https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/issues/980.

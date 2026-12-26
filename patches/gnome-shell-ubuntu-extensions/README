@@ -247,3 +247,4 @@ web-search-keep-event-time.patch
     Upstream (gitlab.gnome.org/Community/Ubuntu/gnome-shell-web-search-provider) has the same code
     (checked on 2026-12-26). The session test web-search-focus checks it with Firefox closed and
     running, and fails without the patch.
+    Reported as https://gitlab.gnome.org/Community/Ubuntu/gnome-shell-web-search-provider/-/issues/1.

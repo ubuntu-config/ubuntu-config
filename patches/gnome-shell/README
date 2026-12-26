@@ -54,6 +54,7 @@ spawn-commands-in-scope.patch
     The command also receives an activation token, with which its window receives the focus with
     focus-new-windows set to strict. GNOME Shell requests none for it. The session test
     run-dialog-focus checks this.
+    Commented on https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/7704#note_2976978.
 
     The patch adds no test to GNOME Shell's, which do not run commands, but tests/glib2.0/
     launches a command line the way shell_util_spawn_command_async() does, in its scenario

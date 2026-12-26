@@ -963,12 +963,16 @@ of an application's search provider in the overview, like a page of Settings.
   `patches/gnome-shell/`).
 - Desktop Icons NG activated the previous window right after a launch from the overview, which counted as the user
   having turned to it. It is patched to leave the focus to the launch (`patches/gnome-shell-ubuntu-extensions/`).
-- GNOME Shell requested no token for a command run with Alt+F2 either, and does with
+- GNOME Shell requested no token for a command run with Alt+F2 either ([issue
+  7704](https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/7704)), and does with
   `patches/gnome-shell/spawn-commands-in-scope.patch`.
 - GNOME's settings daemon ignored the token of a keyboard shortcut, and is patched to pass it on to the application
-  which the shortcut launches (`patches/gnome-settings-daemon/`).
+  which the shortcut launches ([issue 980](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/work_items/980),
+  `patches/gnome-settings-daemon/`).
 - Ubuntu's search extension, which adds "Search online" to the overview, requested a token without the time of the
-  click, which mutter refuses. It is patched to keep the time (`patches/gnome-shell-ubuntu-extensions/`).
+  click, which mutter refuses. It is patched to keep the time ([issue
+  1](https://gitlab.gnome.org/Community/Ubuntu/gnome-shell-web-search-provider/-/work_items/1),
+  `patches/gnome-shell-ubuntu-extensions/`).
 - GTK 4 replaced the token of a launch, so Text Editor launched from the dock had no focus, and requested none for a
   window opened from a menu. It is patched with [merge request
   9269](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269) and [merge request
