@@ -137,6 +137,38 @@ save-session-at-shutdown.patch
     saving, so a session changed less than 3 seconds before it, as before a reboot started from
     a terminal, which stops every application with SIGTERM, restores without that change.
 
+activation-token-for-commands.patch
+    Lets a program started from a command line receive the focus. Mutter focuses the window of a
+    program which was started with an activation token of the focused window. A token is valid once
+    and for at most 15 seconds, so Ptyxis cannot give its shell one for later commands, and with
+    focus-new-windows set to strict, no program started from a terminal was focused. Without strict,
+    a file which was open already in Text Editor was not either. VTE issue
+    https://gitlab.gnome.org/GNOME/vte/-/issues/2788 discusses this for all terminals and has no
+    solution yet.
+
+    With the patch, Ptyxis requests a token when Return is pressed in a terminal, before the shell
+    receives the key, which takes about 0.02 ms, and writes it to a file of the tab in
+    $XDG_RUNTIME_DIR/app/org.gnome.Ptyxis/, which only the user can read.
+    PTYXIS_ACTIVATION_TOKEN_FILE names the file in the environment of the shell.
+    ptyxis/activation-token.bash, which configure-ptyxis.sh installs and sources in ~/.bashrc,
+    exports the token to the command bash is about to run, as XDG_ACTIVATION_TOKEN and
+    DESKTOP_STARTUP_ID, and empties the file. Konsole lets a program ask it for a token
+    (https://invent.kde.org/utilities/konsole/-/merge_requests/1119). Here only a key press of the
+    user leads to a token, so no program in a terminal can request one and open a window while the
+    user types elsewhere.
+
+    Not covered: a shell other than bash 5.3 or newer, programs which already run in the terminal
+    and open a window later, as they received the token of their own start, a shell on another
+    machine or in a container without the file, and a tmux session which is attached from another
+    tab than the one it was started in. A command which opens a window more than 15 seconds after
+    Return, or after the user pressed another key, does not receive the focus, as mutter does not
+    accept the token then. LibreOffice does not pass the token on to an instance which already runs.
+
+    The session test ptyxis-command-focus of tests/session/ checks this with strict, and fails
+    without the patch. After a version bump, check that a tab still starts its shell through
+    ptyxis_application_spawn_async, to which the patch adds the environment. Drop the patch once
+    Ptyxis or VTE gives commands a token.
+
 The patches exist because none of this is reachable through settings. A shortcut in Ptyxis is
 spread across four places, and only the first is visible from outside:
 
@@ -169,6 +201,8 @@ by hand after a rebuild.
                                its directory with the ls output dimmed above a new prompt, and
                                open a new window on the current workspace, with the focus,
                                without switching workspaces
+  xdg-open of a text file which is open in Text Editor
+                               should focus its window
   ptyxis in a shell while Terminal runs
                                should open a new window, not raise an existing one
   close the last window with its close button, start Terminal

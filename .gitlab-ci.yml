@@ -377,6 +377,7 @@ test_session:
           - fixed-size-window-centered
           - text-editor-focus
           - xdg-open-focus
+          - ptyxis-command-focus
         SESSION_TEST_APPS: gtk
       - TEST: dock-launch-single-window
         SESSION_TEST_APPS: signal

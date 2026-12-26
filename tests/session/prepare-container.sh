@@ -43,7 +43,7 @@ apt-get install -y -q --no-install-recommends --no-upgrade \
   at-spi2-core dbus dbus-user-session dconf-cli dconf-gsettings-backend fonts-dejavu-core gir1.2-gdkpixbuf-2.0 \
   gnome-session gnome-shell gnome-shell-extension-appindicator gnome-shell-extension-ubuntu-dock gnome-text-editor \
   gsettings-desktop-schemas libdbusmenu-gtk3-4 procps ptyxis python3 python3-gi systemd ubuntu-session util-linux \
-  xdg-desktop-portal xdg-desktop-portal-gnome xdg-utils
+  uuid-runtime xdg-desktop-portal xdg-desktop-portal-gnome xdg-utils
 if [ -n "$(apt-cache policy chromium 2>/dev/null | awk '/Candidate:/ && $2 != "(none)" {print $2}')" ]; then
   apt-get install -y -q --no-install-recommends --no-upgrade chromium chromium-driver chromium-sandbox
 fi

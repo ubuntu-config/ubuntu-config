@@ -301,6 +301,8 @@ Ptyxis, Ubuntu's terminal, is patched and configured (`patches/ptyxis/`, `config
 - Ctrl+Q quits with every window kept for the next start, after asking once while programs run in any tab. The quit
   action is also what Quit in the dash, the dock and the top bar runs.
 - Palettes can set the selection highlight colours.
+- A program started from a command line receives the focus, also when it opens a file in a window which is already open
+  (`ptyxis/activation-token.bash`, [VTE issue 2788](https://gitlab.gnome.org/GNOME/vte/-/work_items/2788)).
 
 Its windows return with their tabs and the last screen of each, also after a crash (see
 [Documents and terminal tabs return also after a crash](#documents-and-terminal-tabs-return-also-after-a-crash)), and
