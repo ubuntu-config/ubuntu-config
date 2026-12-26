@@ -3846,6 +3846,12 @@ def global_menu_reenable(session, checks, out_dir):
     return {}
 
 
+# Visual Studio Code can welcome a new user with a dialog to sign in, experimentalOnboarding, which then receives the
+# shortcuts instead of the window.
+VSCODE_SETTINGS = json.dumps({"window.titleBarStyle": "native", "workbench.startupEditor": "none",
+                              "workbench.welcomePage.experimentalOnboarding": False, "security.workspace.trust.enabled": False})
+
+
 @test
 def global_menu_vscode(session, checks, out_dir):
     """Visual Studio Code, with the native title bar configure-gnome-desktop.sh sets, registers its menu as Electron
@@ -3862,8 +3868,7 @@ def global_menu_vscode(session, checks, out_dir):
     sets its whole menu again whenever one of its menus opens, which must not replace the items under the pointer."""
     settings = pathlib.Path.home() / ".config/Code/User/settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
-                        '"security.workspace.trust.enabled": false}\n')
+    settings.write_text(VSCODE_SETTINGS)
     titles = ["File", "Edit", "Selection", "View", "Go", "Run", "Terminal", "Help"]
     # The key of the menu the top bar showed for each window, by the window's ID.
     menu_keys = {}
@@ -3982,8 +3987,7 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
     object path, see PROBE_RETRY_MS in its registrar.js."""
     config = pathlib.Path.home() / ".config/Code/User"
     config.mkdir(parents=True, exist_ok=True)
-    (config / "settings.json").write_text('{"window.titleBarStyle": "native", "workbench.startupEditor": "none", '
-                                          '"security.workspace.trust.enabled": false}\n')
+    (config / "settings.json").write_text(VSCODE_SETTINGS)
     # View: New Empty Editor Window has no key of its own.
     (config / "keybindings.json").write_text('[{"key": "ctrl+alt+shift+e", "command": '
                                              '"workbench.action.newEmptyEditorWindow"}]\n')
@@ -3994,13 +3998,7 @@ def global_menu_vscode_editor_window(session, checks, out_dir):
 
     def open_editor_window(window):
         session.call("recordGlobalMenuTitles", True)
-        # Visual Studio Code ignores the shortcut while it still starts.
-        for _ in range(3):
-            session.press("e", "Control_L", "Alt_L", "Shift_L")
-            if wait_for(lambda: len(session.windows(window["app"])) > 1, 5):
-                return
-        # What Visual Studio Code shows when it ignored all of them.
-        screenshot_area(session, out_dir / "shortcut-ignored.png", 0, 0, 1920, 1080)
+        session.press("e", "Control_L", "Alt_L", "Shift_L")
 
     def editor_window_open(window):
         others = [w for w in session.windows(window["app"]) if w["id"] != window["id"]]
