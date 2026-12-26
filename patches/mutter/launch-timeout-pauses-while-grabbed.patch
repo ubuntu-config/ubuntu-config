@@ -12,6 +12,7 @@ Description: Do not count the time under a dialog of the compositor towards the 
  The test /wayland/startup-sequence/timeout-while-grabbed checks that a sequence outlives its timeout while the stage
  has a grab, and that the remaining time counts afterwards. It fails without the change.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5340
 Forwarded: no
 Last-Update: 2026-12-26
 ---

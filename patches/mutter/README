@@ -482,6 +482,8 @@ launch-timeout-pauses-while-grabbed.patch
     seconds after the launch. Both fail without the patch. After a version bump, check that
     startup_sequence_timeout() in src/core/startup-notification.c still removes a sequence by its age.
 
+    Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5340.
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu
