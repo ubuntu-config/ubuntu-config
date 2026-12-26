@@ -5476,7 +5476,7 @@ def command_window(session, checks, title, *command):
 def text_editor_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the windows of Text Editor receive the focus when it is clicked in Ubuntu
     Dock while it does not run, for a file from a command line while it runs, also one which is open already, and for New
-    Window in its menu, with patches/gtk4/application-pass-activation-token-on.patch and
+    Window in its menu, with patches/gtk4/application-keep-startup-id.patch and
     patches/gtk4/toplevel-focus-from-menu.patch. The command line runs from apps/commandwindow.py, with an activation
     token as a launcher passes one."""
     home = pathlib.Path.home()

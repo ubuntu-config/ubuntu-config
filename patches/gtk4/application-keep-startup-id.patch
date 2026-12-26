@@ -1,0 +1,169 @@
+Description: Pass the activation token of a request on when the application activates itself.
+ GApplication asks GtkApplication for the platform data of a request, which holds the activation token, not only in a
+ remote instance, but since GLib 2.86 also in the primary instance, when the application activates itself or opens files
+ with g_application_activate() or g_application_open(). GtkApplication answered with the token the process was started
+ with, or with none when D-Bus had started it, and then replaced the token of the request it was handling with that one.
+ Text Editor does this when GNOME Shell launches it, as its New Window action activates the application, and for files
+ from a command line which another process passed on, and Settings does it for a panel from a command line. Their windows
+ then requested a token without an event of the user, so mutter did not focus them, or only marked them as demanding
+ attention.
+ .
+ The primary instance now stores the token of the request and answers with it. A remote instance still passes on the
+ token it was started with.
+ .
+ This is the version of the merge request of December 26, 2026, commit 5b2657b726, adapted to GTK 4.22.
+Author: Guido Guenther <agx@sigxcpu.org>
+Origin: upstream, https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269
+Bug: https://gitlab.gnome.org/GNOME/gtk/-/issues/8022
+Forwarded: not-needed
+Last-Update: 2026-12-26
+---
+diff --git a/gtk/gtkapplication-dbus.c b/gtk/gtkapplication-dbus.c
+--- a/gtk/gtkapplication-dbus.c
++++ b/gtk/gtkapplication-dbus.c
+@@ -784,6 +784,25 @@ gtk_application_impl_dbus_retrieve_state (GtkApplicationImpl *impl)
+   return state;
+ }
+ 
++static void
++gtk_application_impl_dbus_add_platform_data (GtkApplicationImpl *impl,
++                                             GVariantBuilder    *builder)
++{
++  GtkApplicationImplDBus *dbus = (GtkApplicationImplDBus *) impl;
++  const char *startup_id = dbus->startup_id;
++
++  if (!startup_id)
++    startup_id = gdk_get_startup_notification_id ();
++
++  if (!startup_id || !g_utf8_validate (startup_id, -1, NULL))
++    return;
++
++  g_variant_builder_add (builder, "{sv}", "activation-token",
++                         g_variant_new_string (startup_id));
++  g_variant_builder_add (builder, "{sv}", "desktop-startup-id",
++                         g_variant_new_string (startup_id));
++}
++
+ static void
+ gtk_application_impl_dbus_init (GtkApplicationImplDBus *dbus)
+ {
+@@ -816,6 +835,7 @@ gtk_application_impl_dbus_finalize (GObject *object)
+   g_free (dbus->menubar_path);
+   g_clear_object (&dbus->cancellable);
+   g_free (dbus->instance_id);
++  g_free (dbus->startup_id);
+ 
+   G_OBJECT_CLASS (gtk_application_impl_dbus_parent_class)->finalize (object);
+ }
+@@ -841,6 +861,7 @@ gtk_application_impl_dbus_class_init (GtkApplicationImplDBusClass *class)
+   impl_class->store_state = gtk_application_impl_dbus_store_state;
+   impl_class->forget_state = gtk_application_impl_dbus_forget_state;
+   impl_class->retrieve_state = gtk_application_impl_dbus_retrieve_state;
++  impl_class->add_platform_data = gtk_application_impl_dbus_add_platform_data;
+ 
+   gobject_class->finalize = gtk_application_impl_dbus_finalize;
+ }
+diff --git a/gtk/gtkapplication-wayland.c b/gtk/gtkapplication-wayland.c
+--- a/gtk/gtkapplication-wayland.c
++++ b/gtk/gtkapplication-wayland.c
+@@ -184,6 +184,7 @@ gtk_application_impl_wayland_before_emit (GtkApplicationImpl *impl,
+                                           GVariant           *platform_data)
+ {
+   const char *startup_notification_id = NULL;
++  GtkApplicationImplDBus *dbus = (GtkApplicationImplDBus *) impl;
+ 
+   g_variant_lookup (platform_data, "activation-token", "&s", &startup_notification_id);
+   if (!startup_notification_id)
+@@ -192,6 +193,8 @@ gtk_application_impl_wayland_before_emit (GtkApplicationImpl *impl,
+ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+   gdk_wayland_display_set_startup_notification_id (gdk_display_get_default (), startup_notification_id);
+ G_GNUC_END_IGNORE_DEPRECATIONS
++
++  g_set_str (&dbus->startup_id, startup_notification_id);
+ }
+ 
+ static void
+diff --git a/gtk/gtkapplication.c b/gtk/gtkapplication.c
+--- a/gtk/gtkapplication.c
++++ b/gtk/gtkapplication.c
+@@ -422,15 +422,18 @@ static void
+ gtk_application_add_platform_data (GApplication    *application,
+                                    GVariantBuilder *builder)
+ {
+-  /* This is slightly evil.
+-   *
+-   * We don't have an impl here because we're remote so we can't figure
+-   * out what to do on a per-display-server basis.
+-   *
+-   * So we do all the things... which currently is just one thing.
+-   */
+   const char *startup_id = gdk_get_startup_notification_id ();
++  GtkApplicationPrivate *priv = gtk_application_get_instance_private (GTK_APPLICATION (application));
+ 
++  /* Add display specific platform data */
++  if (priv->impl) {
++    gtk_application_impl_add_platform_data (priv->impl, builder);
++    return;
++  }
++
++  /* A remote instance has no impl. It passes the token it was started with
++   * on to the primary instance.
++   */
+   if (startup_id && g_utf8_validate (startup_id, -1, NULL))
+     {
+       g_variant_builder_add (builder, "{sv}", "activation-token",
+diff --git a/gtk/gtkapplicationimpl.c b/gtk/gtkapplicationimpl.c
+--- a/gtk/gtkapplicationimpl.c
++++ b/gtk/gtkapplicationimpl.c
+@@ -76,6 +76,7 @@ gtk_application_impl_class_init (GtkApplicationImplClass *class)
+   class->store_state = (gpointer) do_nothing;
+   class->forget_state = (gpointer) do_nothing;
+   class->retrieve_state = (gpointer) return_null;
++  class->add_platform_data = (gpointer) return_null;
+ }
+ 
+ void
+@@ -224,6 +225,13 @@ gtk_application_impl_retrieve_state (GtkApplicationImpl *impl)
+   return GTK_APPLICATION_IMPL_GET_CLASS (impl)->retrieve_state (impl);
+ }
+ 
++void
++gtk_application_impl_add_platform_data (GtkApplicationImpl *impl,
++                                        GVariantBuilder    *builder)
++{
++  GTK_APPLICATION_IMPL_GET_CLASS (impl)->add_platform_data (impl, builder);
++}
++
+ GtkApplicationImpl *
+ gtk_application_impl_new (GtkApplication *application,
+                           GdkDisplay     *display)
+diff --git a/gtk/gtkapplicationprivate.h b/gtk/gtkapplicationprivate.h
+--- a/gtk/gtkapplicationprivate.h
++++ b/gtk/gtkapplicationprivate.h
+@@ -119,6 +119,8 @@ typedef struct
+                                              GVariant                    *state);
+   void         (* forget_state)             (GtkApplicationImpl          *impl);
+   GVariant *   (* retrieve_state)           (GtkApplicationImpl          *impl);
++  void         (* add_platform_data)        (GtkApplicationImpl          *impl,
++                                             GVariantBuilder             *builder);
+ } GtkApplicationImplClass;
+ 
+ #define GTK_TYPE_APPLICATION_IMPL_DBUS                      (gtk_application_impl_dbus_get_type ())
+@@ -155,6 +157,8 @@ typedef struct
+   guint            state_changed_handler;
+   char            *session_path;
+   guint            session_state;
++
++  char            *startup_id;
+ } GtkApplicationImplDBus;
+ 
+ typedef struct
+@@ -227,6 +231,8 @@ void                    gtk_application_impl_store_state                (GtkAppl
+                                                                          GVariant                    *state);
+ void                    gtk_application_impl_forget_state               (GtkApplicationImpl          *impl);
+ GVariant *              gtk_application_impl_retrieve_state             (GtkApplicationImpl          *impl);
++void                    gtk_application_impl_add_platform_data          (GtkApplicationImpl          *impl,
++                                                                         GVariantBuilder             *builder);
+ 
+ GVariant *              gtk_application_impl_dbus_get_window_state      (GtkApplicationImplDBus *dbus,
+                                                                          GtkWindow              *window);

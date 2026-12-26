@@ -1,0 +1,162 @@
+Description: Do not send the activation token of an earlier request again.
+ The change in application-keep-startup-id.patch stores the token of a request and never clears it, so a later
+ activation from inside the application, like a button which calls g_application_activate(), sent the same token again
+ instead of requesting a new one for the click. Mutter removes a token once it was used and ignores an activation with
+ an unknown one, so the window was not focused, whatever focus-new-windows is set to. Without a stored token, the one
+ the process was started with was sent again in the same way.
+ .
+ The stored token is now cleared after each request, and the one the process was started with is read only once, for
+ the first activation. On X11 the token of a request is stored too, which the merge request does only on Wayland.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gtk/-/issues/8022
+Forwarded: https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269#note_2976882
+Last-Update: 2026-12-26
+---
+diff --git a/gtk/gtkapplication-dbus.c b/gtk/gtkapplication-dbus.c
+--- a/gtk/gtkapplication-dbus.c
++++ b/gtk/gtkapplication-dbus.c
+@@ -791,9 +791,6 @@ gtk_application_impl_dbus_add_platform_data (GtkApplicationImpl *impl,
+   GtkApplicationImplDBus *dbus = (GtkApplicationImplDBus *) impl;
+   const char *startup_id = dbus->startup_id;
+ 
+-  if (!startup_id)
+-    startup_id = gdk_get_startup_notification_id ();
+-
+   if (!startup_id || !g_utf8_validate (startup_id, -1, NULL))
+     return;
+ 
+@@ -803,9 +800,22 @@ gtk_application_impl_dbus_add_platform_data (GtkApplicationImpl *impl,
+                          g_variant_new_string (startup_id));
+ }
+ 
++static void
++gtk_application_impl_dbus_after_emit (GtkApplicationImpl *impl,
++                                      GVariant           *platform_data)
++{
++  GtkApplicationImplDBus *dbus = (GtkApplicationImplDBus *) impl;
++
++  /* The token is valid for this request only. Without one, a window which is
++   * presented later requests a new token for the last input event.
++   */
++  g_clear_pointer (&dbus->startup_id, g_free);
++}
++
+ static void
+ gtk_application_impl_dbus_init (GtkApplicationImplDBus *dbus)
+ {
++  dbus->startup_id = g_strdup (gdk_get_startup_notification_id ());
+ }
+ 
+ static void
+@@ -861,6 +871,7 @@ gtk_application_impl_dbus_class_init (GtkApplicationImplDBusClass *class)
+   impl_class->store_state = gtk_application_impl_dbus_store_state;
+   impl_class->forget_state = gtk_application_impl_dbus_forget_state;
+   impl_class->retrieve_state = gtk_application_impl_dbus_retrieve_state;
++  impl_class->after_emit = gtk_application_impl_dbus_after_emit;
+   impl_class->add_platform_data = gtk_application_impl_dbus_add_platform_data;
+ 
+   gobject_class->finalize = gtk_application_impl_dbus_finalize;
+diff --git a/gtk/gtkapplication-x11.c b/gtk/gtkapplication-x11.c
+--- a/gtk/gtkapplication-x11.c
++++ b/gtk/gtkapplication-x11.c
+@@ -98,12 +98,15 @@ gtk_application_impl_x11_before_emit (GtkApplicationImpl *impl,
+                                       GVariant           *platform_data)
+ {
+   const char *startup_notification_id = NULL;
++  GtkApplicationImplDBus *dbus = (GtkApplicationImplDBus *) impl;
+ 
+   g_variant_lookup (platform_data, "desktop-startup-id", "&s", &startup_notification_id);
+ 
+ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+   gdk_x11_display_set_startup_notification_id (gdk_display_get_default (), startup_notification_id);
+ G_GNUC_END_IGNORE_DEPRECATIONS
++
++  g_set_str (&dbus->startup_id, startup_notification_id);
+ }
+ 
+ static void
+diff --git a/gtk/gtkapplication.c b/gtk/gtkapplication.c
+--- a/gtk/gtkapplication.c
++++ b/gtk/gtkapplication.c
+@@ -426,10 +426,11 @@ gtk_application_add_platform_data (GApplication    *application,
+   GtkApplicationPrivate *priv = gtk_application_get_instance_private (GTK_APPLICATION (application));
+ 
+   /* Add display specific platform data */
+-  if (priv->impl) {
+-    gtk_application_impl_add_platform_data (priv->impl, builder);
+-    return;
+-  }
++  if (priv->impl)
++    {
++      gtk_application_impl_add_platform_data (priv->impl, builder);
++      return;
++    }
+ 
+   /* A remote instance has no impl. It passes the token it was started with
+    * on to the primary instance.
+@@ -467,6 +468,10 @@ static void
+ gtk_application_after_emit (GApplication *application,
+                             GVariant     *platform_data)
+ {
++  GtkApplicationPrivate *priv = gtk_application_get_instance_private (GTK_APPLICATION (application));
++
++  if (priv->impl)
++    gtk_application_impl_after_emit (priv->impl, platform_data);
+ }
+ 
+ static void
+diff --git a/gtk/gtkapplicationimpl.c b/gtk/gtkapplicationimpl.c
+--- a/gtk/gtkapplicationimpl.c
++++ b/gtk/gtkapplicationimpl.c
+@@ -58,6 +58,7 @@ gtk_application_impl_class_init (GtkApplicationImplClass *class)
+   class->startup = (gpointer) do_nothing;
+   class->shutdown = (gpointer) do_nothing;
+   class->before_emit = (gpointer) do_nothing;
++  class->after_emit = (gpointer) do_nothing;
+   class->window_added = (gpointer) do_nothing;
+   class->window_removed = (gpointer) do_nothing;
+   class->window_forget = (gpointer) do_nothing;
+@@ -76,7 +77,7 @@ gtk_application_impl_class_init (GtkApplicationImplClass *class)
+   class->store_state = (gpointer) do_nothing;
+   class->forget_state = (gpointer) do_nothing;
+   class->retrieve_state = (gpointer) return_null;
+-  class->add_platform_data = (gpointer) return_null;
++  class->add_platform_data = (gpointer) do_nothing;
+ }
+ 
+ void
+@@ -99,6 +100,13 @@ gtk_application_impl_before_emit (GtkApplicationImpl *impl,
+   GTK_APPLICATION_IMPL_GET_CLASS (impl)->before_emit (impl, platform_data);
+ }
+ 
++void
++gtk_application_impl_after_emit (GtkApplicationImpl *impl,
++                                 GVariant           *platform_data)
++{
++  GTK_APPLICATION_IMPL_GET_CLASS (impl)->after_emit (impl, platform_data);
++}
++
+ void
+ gtk_application_impl_window_added (GtkApplicationImpl *impl,
+                                    GtkWindow          *window,
+diff --git a/gtk/gtkapplicationprivate.h b/gtk/gtkapplicationprivate.h
+--- a/gtk/gtkapplicationprivate.h
++++ b/gtk/gtkapplicationprivate.h
+@@ -74,6 +74,8 @@ typedef struct
+ 
+   void        (* before_emit)               (GtkApplicationImpl          *impl,
+                                              GVariant                    *platform_data);
++  void        (* after_emit)                (GtkApplicationImpl          *impl,
++                                             GVariant                    *platform_data);
+ 
+   void        (* window_added)              (GtkApplicationImpl          *impl,
+                                              GtkWindow                   *window,
+@@ -182,6 +184,8 @@ void                    gtk_application_impl_startup                    (GtkAppl
+ void                    gtk_application_impl_shutdown                   (GtkApplicationImpl          *impl);
+ void                    gtk_application_impl_before_emit                (GtkApplicationImpl          *impl,
+                                                                          GVariant                    *platform_data);
++void                    gtk_application_impl_after_emit                 (GtkApplicationImpl          *impl,
++                                                                         GVariant                    *platform_data);
+ void                    gtk_application_impl_window_added               (GtkApplicationImpl          *impl,
+                                                                          GtkWindow                   *window,
+                                                                          GVariant                    *state);

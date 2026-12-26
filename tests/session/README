@@ -131,7 +131,7 @@ The tests:
   text-editor-focus
                   With focus-new-windows set to strict, Text Editor receives the focus when it is clicked in the dock
                   while it does not run, for a file from a command line while it runs, also one which is open already,
-                  and for New Window in its menu, which needs application-pass-activation-token-on.patch and
+                  and for New Window in its menu, which needs application-keep-startup-id.patch and
                   toplevel-focus-from-menu.patch of patches/gtk4/. apps/commandwindow.py runs the command line with an
                   activation token.
   xdg-open-focus

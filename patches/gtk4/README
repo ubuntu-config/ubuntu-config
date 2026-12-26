@@ -72,19 +72,21 @@ listitemmanager-unmatched-header.patch
     for a backport to 4.22. Drop the patch once Ubuntu ships a GTK with the commit, which no 4.22 or 4.24 release
     has yet.
 
-application-pass-activation-token-on.patch
+application-keep-startup-id.patch
     Keeps the activation token of a request when the application then activates itself or opens files with
-    g_application_activate() or g_application_open(). Since GLib 2.86 these ask GtkApplication for a token also in
-    the primary instance, and it answered with the token the process was started with, or none, which replaced the
-    one of the request. With focus-new-windows set to strict, Text Editor did not receive the focus when it was
-    launched from the dock while it did not run, nor for a file from a command line while it ran, nor Settings for
-    a panel from a command line. A file which was open already was not focused without strict either. The primary
-    instance now answers with the token the display holds until a window uses it.
+    g_application_activate() or g_application_open(). It is GTK merge request 9269, for GTK issue 8022, as of
+    December 26, 2026. Since GLib 2.86 these ask GtkApplication for a token also in the primary instance, and it
+    answered with the token the process was started with, or none, which replaced the one of the request. With
+    focus-new-windows set to strict, Text Editor did not receive the focus when it was launched from the dock while
+    it did not run, nor for a file from a command line while it ran, nor Settings for a panel from a command line.
+    A file which was open already was not focused without strict either. Drop the patch once Ubuntu ships a GTK
+    with the merge request.
 
-    GTK merge request 9269 fixes the same (GTK issue 8022). Its version of October 29, 2026 returns no token in a
-    remote instance, the process which passes a command line on to the running application, so files from a command
-    line stay unfocused with it. Drop the patch once Ubuntu ships a GTK which passes the session test
-    text-editor-focus without it.
+application-clear-startup-id.patch
+    Clears the token the previous patch stores once the request is handled. Without this, an activation from inside
+    the application, like a button which calls g_application_activate(), sent the token of the last request again.
+    Mutter ignores a token which was used already, so the window was not focused, without strict either. Drop the
+    patch together with the previous one, if the merge request then clears the token too.
 
 toplevel-focus-from-menu.patch
     Lets a window opened from a menu, like New Window in the menu of Text Editor, receive the focus with
@@ -92,9 +94,10 @@ toplevel-focus-from-menu.patch
     requested the activation token for the popup of the menu, which was closed by then, and mutter accepts one only
     for a surface which has the keyboard focus. Drop the patch once Ubuntu ships a GTK with the merge request.
 
-    Neither patch adds a test to GTK's test suite. The session test text-editor-focus in tests/session/ checks both
-    with strict: Text Editor launched from the dock, a file from a command line while it runs, also one which is
-    open already, and New Window in its menu.
+    None of these three patches adds a test to GTK's test suite. The session test text-editor-focus in
+    tests/session/ checks application-keep-startup-id.patch and toplevel-focus-from-menu.patch with strict: Text
+    Editor launched from the dock, a file from a command line while it runs, also one which is open already, and New
+    Window in its menu. No test checks application-clear-startup-id.patch.
 
 application-save-restore-symbols.patch (debian-series)
     Lists gtk_application_save, gtk_application_forget and gtk_restore_reason_get_type in
