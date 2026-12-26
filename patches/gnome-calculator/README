@@ -15,3 +15,5 @@ quit-asks-once-in-front.patch
     The main branch of Calculator behaves the same as 50.0 (checked on 2026-12-26). The package has no
     tests of its windows which run during the build. The session test dock-quit-question fails without
     the patch.
+
+    Reported as https://gitlab.gnome.org/GNOME/gnome-calculator/-/issues/552.

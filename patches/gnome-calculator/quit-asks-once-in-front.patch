@@ -7,6 +7,7 @@ Description: Ask about closing all windows once, in a window in front.
  Each time the action was activated from another window, that window asked too, while the earlier ones kept asking. The
  question is now closed in the earlier window, so that only one window asks.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gnome-calculator/-/issues/552
 Forwarded: no
 Last-Update: 2026-12-26
 ---

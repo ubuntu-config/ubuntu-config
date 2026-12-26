@@ -6,6 +6,7 @@ Description: Pass an activation token with the quit action of an application.
  to do nothing. The action is now activated with a token, as new-window-action-token.patch does for app.new-window. The
  token names no workspace, so that the window stays on its own one.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/9603
 Forwarded: no
 Last-Update: 2026-12-26
 ---

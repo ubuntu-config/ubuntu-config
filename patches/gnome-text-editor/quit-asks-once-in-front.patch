@@ -8,6 +8,7 @@ Description: Ask about unsaved documents once when quitting, in a window in fron
  earlier dialog is now closed, as if it was canceled, so that only one asks. It is replaced also in the same window, as
  the unsaved documents it lists can have changed.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gnome-text-editor/-/issues/891
 Forwarded: no
 Last-Update: 2026-12-26
 ---

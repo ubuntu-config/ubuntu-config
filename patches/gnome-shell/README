@@ -289,3 +289,5 @@ quit-action-token.patch
     patch uses a function which new-window-action-token.patch adds, so it applies after it. GNOME
     Shell's main branch passes no token either (checked on 2026-12-26). The session test
     dock-quit-question checks it with the three applications.
+
+    Reported as https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/9603.

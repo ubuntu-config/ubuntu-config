@@ -225,6 +225,8 @@ quit-asks-once-in-front.patch
     Editor was used, that window asks, and the dialog in the earlier window closes. The session test
     dock-quit-question fails without the patch.
 
+    Reported as https://gitlab.gnome.org/GNOME/gnome-text-editor/-/issues/891.
+
 Check by hand after an upgrade, in a new login, so that the patched mutter runs, and with no Text Editor of the
 previous version still running in the background:
 
