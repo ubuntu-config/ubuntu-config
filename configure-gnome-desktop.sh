@@ -993,6 +993,9 @@ set_key org.gnome.shell.extensions.dash-to-dock preferred-monitor-by-connector  
 set_key org.gnome.shell.extensions.dash-to-dock scroll-action                    "'cycle-windows'"
 set_key org.gnome.shell.extensions.dash-to-dock shortcut                         "@as []"
 set_key org.gnome.shell.extensions.dash-to-dock show-trash                       "false"
+# When this is on, a click in the dock can go to a window on another workspace which demands attention, instead of opening
+# a new one. With focus-new-windows set to strict, more windows demand attention, as they open without the focus.
+set_key org.gnome.shell.extensions.dash-to-dock workspace-agnostic-urgent-windows "false"
 set_key org.gnome.shell.extensions.ding icon-size                        "'small'"
 set_key org.gnome.shell.extensions.ding show-home                        "false"
 set_key org.gnome.shell.extensions.ding start-corner                     "'top-left'"

@@ -6274,6 +6274,62 @@ def dock_launch_new_window(session, checks, out_dir):
 
 
 @test
+def dock_click_attention(session, checks, out_dir):
+    """While a window of Text Editor on another workspace demands attention, a click on its icon in Ubuntu Dock opens a new
+    window on the current workspace, as the configured desktop has workspace-agnostic-urgent-windows off. A click on the
+    notification that the window is ready goes to that window."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{TEXT_EDITOR}']")
+    session.login()
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", TEXT_EDITOR)
+    first = shown_window(session, TEXT_EDITOR, lambda w: True)
+    if not checks.check("Text Editor has a window on workspace 2", bool(first and first["workspace"] == 1), str(window_summary(first))):
+        return {}
+
+    # The window demands attention before the switch to workspace 5, as the dock counts the application as running on a
+    # workspace only from the next switch.
+    session.call("activateWorkspace", 2)
+    time.sleep(1)
+    session.call("setDemandsAttention", first["id"])
+    marked = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["id"] == first["id"] and w["demandsAttention"]), 5)
+    checks.check("the window demands attention", bool(marked))
+    session.call("activateWorkspace", 4)
+    # The dock updates its icons a moment after a switch.
+    time.sleep(1)
+    session.call("clickDockIcon", TEXT_EDITOR)
+    new = shown_window(session, TEXT_EDITOR, lambda w: w["id"] != first["id"])
+    checks.check("a click in the dock on workspace 5 opens a new window there, with the focus",
+                 bool(new and new["workspace"] == 4 and new["focused"]), str([window_summary(w) for w in session.windows()]))
+    checks.check("the click leaves the workspace as it is", session.call("workspaces")["active"] == 4, str(session.call("workspaces")))
+
+    session.eval("Main.panel.statusArea.dateMenu.menu.open(); true")
+    place = wait_for(lambda: session.eval("""(() => {
+        const find = actor => {
+            if (actor.constructor.name === 'NotificationMessage' && actor.mapped && actor.notification.body?.includes('is ready'))
+                return actor;
+            for (const child of actor.get_children()) {
+                const found = find(child);
+                if (found)
+                    return found;
+            }
+            return null;
+        };
+        const message = find(Main.panel.statusArea.dateMenu.menu.actor);
+        const place = message ? [...message.get_transformed_position(), ...message.get_transformed_size()] : [NaN];
+        return place.every(Number.isFinite) ? place : null;
+    })()"""), 5)
+    if checks.check("the window has a notification that it is ready", bool(place)):
+        # The menu opens with an animation.
+        time.sleep(1)
+        session.call("clickAt", place[0] + place[2] / 2, place[1] + place[3] / 2)
+        focused = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: w["id"] == first["id"] and w["focused"]), 10)
+        checks.check("a click on the notification goes to the window", bool(focused) and session.call("workspaces")["active"] == 1,
+                     str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
 def dock_launch_single_window(session, checks, out_dir):
     """A click on Signal's icon in Ubuntu Dock focuses the one window Signal has, on the current workspace and from another
     one, with the keys which configure-gnome-desktop.sh adds to its desktop entry. Without them, a click on another workspace

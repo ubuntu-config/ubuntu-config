@@ -354,11 +354,13 @@ For the terminal, started from the dock or with a directory from the file manage
 (`patches/ptyxis/launch-opens-new-window.patch`).
 
 A click on an application's icon in the dock focuses the window of the application used last on the current workspace,
-and opens a new one when it has none there (`click-action` of Ubuntu Dock set to `skip`, with `isolate-workspaces`). Its
-icon in the search results and in the app grid of the overview always opens a new window
-(`patches/gnome-shell-ubuntu-extensions/`), and so does a click on the icon in the dock with the middle button, or with
-Shift or Ctrl held. Scrolling on the icon switches between the windows of the application on the workspace. An
-application which GNOME knows to have only one window, such as Settings, shows that window.
+and opens a new one when it has none there (`click-action` of Ubuntu Dock set to `skip`, with `isolate-workspaces`). A
+window on another workspace which demands attention does not change that (`workspace-agnostic-urgent-windows` turned
+off), and a click on the notification of that window goes to it. The application's icon in the search results and in the
+app grid of the overview always opens a new window (`patches/gnome-shell-ubuntu-extensions/`), and so does a click on
+the icon in the dock with the middle button, or with Shift or Ctrl held. Scrolling on the icon switches between the
+windows of the application on the workspace. An application which GNOME knows to have only one window, such as Settings,
+shows that window.
 
 ### Text Editor keeps unsaved documents without warnings
 
