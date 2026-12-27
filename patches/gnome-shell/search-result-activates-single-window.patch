@@ -12,6 +12,7 @@ Description: Search: Launch a single-window application before opening its searc
  Activating a window hides the overview already, so the overview is now hidden after a result was chosen, and not
  toggled, which showed it again.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/9605
 Forwarded: no
 Last-Update: 2026-12-27
 ---

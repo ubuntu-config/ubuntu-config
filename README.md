@@ -981,7 +981,8 @@ in the search of the overview when its application can have several windows, lik
   `patches/gnome-shell-ubuntu-extensions/`).
 - GNOME Shell tells an application to open its result in the search of the overview, like a page of Settings, without a
   token. It is patched to activate the application first when its desktop entry says that it has a single main window
-  (`patches/gnome-shell/search-result-activates-single-window.patch`).
+  ([issue 9605](https://gitlab.gnome.org/GNOME/gnome-shell/-/work_items/9605),
+  `patches/gnome-shell/search-result-activates-single-window.patch`).
 - GTK 4 replaced the token of a launch, so Text Editor launched from the dock had no focus, and requested none for a
   window opened from a menu. It is patched with [merge request
   9269](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269) and [merge request

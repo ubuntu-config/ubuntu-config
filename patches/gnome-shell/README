@@ -314,3 +314,5 @@ search-result-activates-single-window.patch
     GNOME Shell's main branch has the same interface (checked on 2026-12-27). The session test
     search-result-focus checks Settings when it is closed, open on the workspace and open on another
     one, and that a result of Calculator opens no window.
+
+    Reported as https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/9605.
