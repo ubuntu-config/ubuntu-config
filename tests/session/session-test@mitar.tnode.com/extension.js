@@ -984,6 +984,18 @@ class SessionTest {
     }
 
     /**
+     * Moves the virtual pointer to a place on the stage.
+     *
+     * @param {number} x - the horizontal position
+     * @param {number} y - the vertical position
+     */
+    async movePointer(x, y) {
+        await this._ensurePointer();
+        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        await sleep(200);
+    }
+
+    /**
      * Clicks the middle of a window with the virtual pointer.
      *
      * @param {number} id - the window's ID

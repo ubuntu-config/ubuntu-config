@@ -160,11 +160,12 @@ The tests:
   ptyxis-xdg-open-focus
                   With focus-new-windows set to strict, Text Editor receives the focus for a file opened with xdg-open
                   in Ptyxis while it does not run, while it runs, and when the file is open already, also for a program
-                  which runs xdg-open 17 seconds after Return. It receives none when the user moved to another window
-                  or another tab before, or pressed a key after the token was requested, and a program which does not
-                  know the secret of the tab receives no token. This needs patches/ptyxis/activation-token-source.patch
-                  and patches/glib2.0/gio-request-activation-token.patch. configure-ptyxis.sh configures Ptyxis, as on
-                  the desktop.
+                  which runs xdg-open 17 seconds after Return, and after the user returned from another tab and window
+                  with clicks and moved the pointer away. It receives none when the user moved to another window, also
+                  of Ptyxis, or another tab before, or pressed a key or clicked after the token was requested, and a
+                  program which does not know the secret of the tab receives no token. This needs
+                  patches/ptyxis/activation-token-source.patch and patches/glib2.0/gio-request-activation-token.patch.
+                  configure-ptyxis.sh configures Ptyxis, as on the desktop.
   firefox-primary-password
                   With focus-new-windows set to strict, Firefox, launched from the dock with a primary password, asks
                   for it with the password dialog of GNOME Shell and not with a window, and the dialog names the site

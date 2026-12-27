@@ -5618,14 +5618,16 @@ def xdg_open_focus(session, checks, out_dir):
 @test
 def ptyxis_xdg_open_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, Text Editor receives the focus for a file opened with xdg-open in Ptyxis while
-    it does not run, while it runs, and when the file is open already, also for a program which runs xdg-open longer than
-    15 seconds after Return, for which mutter accepts a token. gio open, which xdg-open runs, requests an activation token
-    from the terminal, with patches/ptyxis/activation-token-source.patch and patches/glib2.0/gio-request-activation-token.patch.
-    Text Editor receives no focus when the user moved to another window or another tab before xdg-open runs, or pressed a
-    key after the request, and a program which does not know the secret of the tab receives no token. Ptyxis is configured
-    with configure-ptyxis.sh, as on the desktop."""
+    it does not run, while it runs, and when the file is open already, also for a program which runs xdg-open longer than 15
+    seconds after Return, for which mutter accepts a token. gio open, which xdg-open runs, requests an activation token from
+    the terminal, with patches/ptyxis/activation-token-source.patch and patches/glib2.0/gio-request-activation-token.patch.
+    The focus of the terminal counts, and not the last key press or click in it, so Text Editor receives the focus also when
+    the user returned to the tab with clicks and moved the pointer away. It receives no focus when the user moved to another
+    window, also of Ptyxis, or another tab before xdg-open runs, or pressed a key or clicked after the request, and a
+    program which does not know the secret of the tab receives no token. Ptyxis is configured with configure-ptyxis.sh, as
+    on the desktop."""
     home = pathlib.Path.home()
-    for name in ("one.txt", "two.txt", "three.txt", "four.txt", "five.txt", "six.txt"):
+    for name in ("one.txt", "two.txt", "three.txt", "four.txt", "five.txt", "six.txt", "seven.txt", "eight.txt", "nine.txt", "ten.txt"):
         (home / name).write_text("text\n")
     # Requests a token as gio open does, and opens the file it is given with the token 3 seconds later.
     (home / "late.sh").write_text("""rm -f late-token
@@ -5636,6 +5638,11 @@ token=$(request "$secret")
 echo "$token" > late-token
 sleep 3
 XDG_ACTIVATION_TOKEN=$token xdg-open "$1"
+""")
+    # Opens the file it is given once the test allows it.
+    (home / "wait.sh").write_text("""until test -e go; do sleep 0.1; done
+rm go
+xdg-open "$1"
 """)
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
     session.login()
@@ -5703,20 +5710,77 @@ XDG_ACTIVATION_TOKEN=$token xdg-open "$1"
                  (home / "wrong-token").read_text() if (home / "wrong-token").exists() else "no reply")
     (home / "late-token").unlink(missing_ok=True)
 
-    def press_after_request():
-        requested()
-        session.press("a")
+    def after_request(act):
+        """Lets the user act once late.sh has its token, before it opens the file."""
+        def run():
+            requested()
+            act()
+        return run
 
-    opens("a file opened with a token after whose request a key was pressed", "bash late.sh four.txt", "four.txt", press_after_request, expected=False)
+    opens("a file opened with a token after whose request a key was pressed", "bash late.sh four.txt", "four.txt",
+          after_request(lambda: session.press("a")), expected=False)
     # The key is at the prompt, before the next command.
     session.press("BackSpace")
+    (home / "late-token").unlink(missing_ok=True)
+    opens("a file opened with a token after whose request the user clicked in the terminal", "bash late.sh five.txt", "five.txt",
+          after_request(lambda: session.call("clickWindow", terminal["id"])), expected=False)
+
+    def before_request(act):
+        """Lets the user act before wait.sh runs xdg-open."""
+        def run():
+            act()
+            time.sleep(0.5)
+            (home / "go").touch()
+        return run
+
+    def leave_with_pointer():
+        """Moves the pointer below the terminal."""
+        window = find(session.windows(PTYXIS), lambda w: w["id"] == terminal["id"])
+        session.call("movePointer", window["x"] + window["width"] / 2, window["y"] + window["height"] + 60)
+        time.sleep(0.5)
+        checks.check("the terminal keeps the focus when the pointer leaves it", focused().get("id") == terminal["id"], str(window_summary(focused())))
+
+    def click_and_leave():
+        session.call("clickWindow", terminal["id"])
+        leave_with_pointer()
+
+    opens("a file opened with xdg-open after a click into the terminal which has the focus, with the pointer moved away", "bash wait.sh six.txt", "six.txt",
+          before_request(click_and_leave))
 
     session.call("spawnCommandLine", f"python3 {APPS_DIR}/sizedwindow.py gtk4 other 600 400")
     other = wait_for(lambda: find(session.windows(), lambda w: w["title"] == "other" and w["width"] > 0), 20)
-    opens("a file opened with xdg-open after the user moved to another window", "sleep 3; xdg-open five.txt", "five.txt",
-          lambda: focus(other), expected=False)
-    opens("a file opened with xdg-open after the user moved to another tab", "sleep 3; xdg-open six.txt", "six.txt",
-          lambda: session.press("t", "Control_L"), expected=False)
+
+    def wander_and_return():
+        """Uses another tab and another window, returns to the terminal with a click, clicks into it once more, and moves the
+        pointer away."""
+        session.press("t", "Control_L")
+        time.sleep(1)
+        session.press("1", "Alt_L")
+        time.sleep(0.5)
+        focus(other)
+        for _ in range(2):
+            session.call("clickWindow", terminal["id"])
+            time.sleep(0.7)
+        leave_with_pointer()
+
+    opens("a file opened with xdg-open after the user returned from another tab and window with clicks", "bash wait.sh seven.txt", "seven.txt",
+          before_request(wander_and_return))
+    opens("a file opened with xdg-open after the user moved to another window", "bash wait.sh eight.txt", "eight.txt",
+          before_request(lambda: focus(other)), expected=False)
+    opens("a file opened with xdg-open after the user moved to another tab", "bash wait.sh nine.txt", "nine.txt",
+          before_request(lambda: session.press("t", "Control_L")), expected=False)
+
+    def open_window():
+        """Opens another window of the terminal, which then has the focus."""
+        session.press("n", "Control_L")
+        wait_for(lambda: focused().get("app") == PTYXIS and focused()["id"] != terminal["id"], 10)
+
+    # The first tab is the active one of the window again.
+    focus(terminal)
+    session.press("1", "Alt_L")
+    time.sleep(0.5)
+    opens("a file opened with xdg-open after the user moved to another window of the terminal", "bash wait.sh ten.txt", "ten.txt",
+          before_request(open_window), expected=False)
     session.logout()
     return {}
 

@@ -6,13 +6,330 @@ Description: Give programs in a terminal an activation token when they request o
  the compositor and returns it, or an empty string. ACTIVATION_TOKEN_SOURCE in the environment of a shell has the bus
  name and the object path for this, and a secret of the tab, separated by commas. Only a program which sends the secret
  of the active tab of the focused window receives a token, so none does while the user looks at another tab or window.
- The compositor refuses the token once the user presses another key. Konsole has a similar method, activationToken of
- org.kde.konsole.Session.
+ Ptyxis requests the token with the serial of the focus of its window, which it asks the compositor for, as GTK would
+ send the one of the last key press or click, and mutter refuses a click once the pointer left the window. The
+ compositor refuses the token once the user presses another key or clicks. Konsole has a similar method, activationToken
+ of org.kde.konsole.Session.
 Author: Mitar
 Bug: https://gitlab.gnome.org/GNOME/vte/-/issues/2788
 Forwarded: no
 Last-Update: 2026-12-27
 ---
+diff --git a/src/meson.build b/src/meson.build
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -1,6 +1,7 @@
+ ptyxis_sources = [
+   'gdkhsla.c',
+   'main.c',
++  'ptyxis-activation.c',
+   'ptyxis-add-button-list-item.c',
+   'ptyxis-add-button-list-model.c',
+   'ptyxis-application.c',
+@@ -93,6 +94,15 @@ if host_machine.system() == 'linux'
+   ptyxis_deps += [dependency('libportal-gtk4')]
+ endif
+ 
++# GTK defines GDK_WINDOWING_WAYLAND exactly when it has gtk4-wayland.
++gtk_wayland_dep = dependency('gtk4-wayland', version: gtk_req, required: false)
++if gtk_wayland_dep.found()
++  wayland_mod = import('unstable-wayland')
++  ptyxis_deps += [gtk_wayland_dep, dependency('wayland-client')]
++  ptyxis_sources += wayland_mod.scan_xml(
++    wayland_mod.find_protocol('xdg-activation', state: 'staging', version: 1))
++endif
++
+ ptyxis_c_args = [
+   release_link_args,
+   '-DG_LOG_DOMAIN="Ptyxis"',
+diff --git a/src/ptyxis-activation.c b/src/ptyxis-activation.c
+new file mode 100644
+--- /dev/null
++++ b/src/ptyxis-activation.c
+@@ -0,0 +1,251 @@
++/* ptyxis-activation.c
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#include "config.h"
++
++#include <unistd.h>
++
++#include "ptyxis-activation.h"
++
++#ifdef GDK_WINDOWING_WAYLAND
++# include <gdk/wayland/gdkwayland.h>
++# include <wayland-client.h>
++# include "xdg-activation-v1-client-protocol.h"
++
++typedef struct
++{
++  struct xdg_activation_v1 *activation;
++  struct wl_surface        *focus_surface;
++  uint32_t                  focus_serial;
++  char                     *token;
++} TokenRequest;
++
++static void
++registry_global (void               *data,
++                 struct wl_registry *registry,
++                 uint32_t            name,
++                 const char         *interface,
++                 uint32_t            version)
++{
++  TokenRequest *request = data;
++
++  if (g_str_equal (interface, xdg_activation_v1_interface.name) && request->activation == NULL)
++    request->activation = wl_registry_bind (registry, name, &xdg_activation_v1_interface, 1);
++}
++
++static void
++registry_global_remove (void               *data,
++                        struct wl_registry *registry,
++                        uint32_t            name)
++{
++}
++
++static const struct wl_registry_listener registry_listener = {
++  registry_global,
++  registry_global_remove,
++};
++
++static void
++keyboard_keymap (void               *data,
++                 struct wl_keyboard *keyboard,
++                 uint32_t            format,
++                 int32_t             fd,
++                 uint32_t            size)
++{
++  close (fd);
++}
++
++static void
++keyboard_enter (void               *data,
++                struct wl_keyboard *keyboard,
++                uint32_t            serial,
++                struct wl_surface  *surface,
++                struct wl_array    *keys)
++{
++  TokenRequest *request = data;
++
++  request->focus_surface = surface;
++  request->focus_serial = serial;
++}
++
++static void
++keyboard_leave (void               *data,
++                struct wl_keyboard *keyboard,
++                uint32_t            serial,
++                struct wl_surface  *surface)
++{
++  TokenRequest *request = data;
++
++  request->focus_surface = NULL;
++}
++
++static void
++keyboard_key (void               *data,
++              struct wl_keyboard *keyboard,
++              uint32_t            serial,
++              uint32_t            time,
++              uint32_t            key,
++              uint32_t            state)
++{
++}
++
++static void
++keyboard_modifiers (void               *data,
++                    struct wl_keyboard *keyboard,
++                    uint32_t            serial,
++                    uint32_t            mods_depressed,
++                    uint32_t            mods_latched,
++                    uint32_t            mods_locked,
++                    uint32_t            group)
++{
++}
++
++static void
++keyboard_repeat_info (void               *data,
++                      struct wl_keyboard *keyboard,
++                      int32_t             rate,
++                      int32_t             delay)
++{
++}
++
++static const struct wl_keyboard_listener keyboard_listener = {
++  keyboard_keymap,
++  keyboard_enter,
++  keyboard_leave,
++  keyboard_key,
++  keyboard_modifiers,
++  keyboard_repeat_info,
++};
++
++static void
++token_done (void                           *data,
++            struct xdg_activation_token_v1 *activation_token,
++            const char                     *token)
++{
++  TokenRequest *request = data;
++
++  g_set_str (&request->token, token);
++}
++
++static const struct xdg_activation_token_v1_listener token_listener = {
++  token_done,
++};
++
++static char *
++request_wayland_token (GdkDisplay *display)
++{
++  struct wl_display *wl_display = gdk_wayland_display_get_wl_display (display);
++  GdkSeat *seat = gdk_display_get_default_seat (display);
++  TokenRequest request = { 0 };
++  struct wl_event_queue *queue;
++  struct wl_display *display_wrapper;
++  struct wl_registry *registry;
++  struct wl_seat *wl_seat;
++  struct wl_seat *seat_wrapper;
++  struct wl_keyboard *keyboard;
++
++  if (seat == NULL || !(gdk_seat_get_capabilities (seat) & GDK_SEAT_CAPABILITY_KEYBOARD))
++    return NULL;
++
++  /* The replies arrive in a queue of their own, so that waiting for them does
++   * not handle events for GTK.
++   */
++  queue = wl_display_create_queue (wl_display);
++
++  display_wrapper = wl_proxy_create_wrapper (wl_display);
++  wl_proxy_set_queue ((struct wl_proxy *)display_wrapper, queue);
++  registry = wl_display_get_registry (display_wrapper);
++  wl_registry_add_listener (registry, &registry_listener, &request);
++
++  /* The compositor tells a new keyboard object at once which surface of this
++   * process has the focus, with the serial of that focus.
++   */
++  wl_seat = gdk_wayland_seat_get_wl_seat (seat);
++  seat_wrapper = wl_proxy_create_wrapper (wl_seat);
++  wl_proxy_set_queue ((struct wl_proxy *)seat_wrapper, queue);
++  keyboard = wl_seat_get_keyboard (seat_wrapper);
++  wl_keyboard_add_listener (keyboard, &keyboard_listener, &request);
++
++  if (wl_display_roundtrip_queue (wl_display, queue) >= 0 &&
++      request.activation != NULL &&
++      request.focus_surface != NULL)
++    {
++      struct xdg_activation_token_v1 *token;
++
++      /* Without an application ID, the compositor does not show an application
++       * as starting, as the program might open no window.
++       */
++      token = xdg_activation_v1_get_activation_token (request.activation);
++      xdg_activation_token_v1_add_listener (token, &token_listener, &request);
++
++      /* The token is not for a key press or a click, whose serial GTK would
++       * send, but for a program which runs while the user looks at the window.
++       * mutter also refuses the serial of a click once the pointer left the
++       * window, and accepts the one of the focus as long as the window has it.
++       */
++      xdg_activation_token_v1_set_serial (token, request.focus_serial, wl_seat);
++      xdg_activation_token_v1_set_surface (token, request.focus_surface);
++      xdg_activation_token_v1_commit (token);
++
++      while (request.token == NULL && wl_display_dispatch_queue (wl_display, queue) >= 0)
++        ;
++
++      xdg_activation_token_v1_destroy (token);
++    }
++
++  if (wl_keyboard_get_version (keyboard) >= WL_KEYBOARD_RELEASE_SINCE_VERSION)
++    wl_keyboard_release (keyboard);
++  else
++    wl_keyboard_destroy (keyboard);
++  g_clear_pointer (&request.activation, xdg_activation_v1_destroy);
++  wl_registry_destroy (registry);
++  wl_proxy_wrapper_destroy (seat_wrapper);
++  wl_proxy_wrapper_destroy (display_wrapper);
++  wl_event_queue_destroy (queue);
++
++  return request.token;
++}
++#endif
++
++/**
++ * ptyxis_request_activation_token:
++ * @display: a #GdkDisplay
++ *
++ * Requests an activation token from the compositor for the window of this
++ * process which has the focus. The compositor accepts the token until the user
++ * presses a key, clicks or uses another window.
++ *
++ * Returns: (transfer full) (nullable): the token, or %NULL without the focus or
++ *   if the compositor has no tokens
++ */
++char *
++ptyxis_request_activation_token (GdkDisplay *display)
++{
++  g_autoptr(GdkAppLaunchContext) context = NULL;
++
++  g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
++
++#ifdef GDK_WINDOWING_WAYLAND
++  if (GDK_IS_WAYLAND_DISPLAY (display))
++    return request_wayland_token (display);
++#endif
++
++  context = gdk_display_get_app_launch_context (display);
++
++  return g_app_launch_context_get_startup_notify_id (G_APP_LAUNCH_CONTEXT (context), NULL, NULL);
++}
+diff --git a/src/ptyxis-activation.h b/src/ptyxis-activation.h
+new file mode 100644
+--- /dev/null
++++ b/src/ptyxis-activation.h
+@@ -0,0 +1,27 @@
++/* ptyxis-activation.h
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#pragma once
++
++#include <gtk/gtk.h>
++
++G_BEGIN_DECLS
++
++char *ptyxis_request_activation_token (GdkDisplay *display);
++
++G_END_DECLS
 diff --git a/src/ptyxis-application.c b/src/ptyxis-application.c
 --- a/src/ptyxis-application.c
 +++ b/src/ptyxis-application.c
@@ -293,7 +610,25 @@ diff --git a/src/ptyxis-client.h b/src/ptyxis-client.h
 diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
 --- a/src/ptyxis-tab.c
 +++ b/src/ptyxis-tab.c
-@@ -61,6 +61,7 @@ struct _PtyxisTab
+@@ -23,6 +23,9 @@
+ 
+ #include <glib/gi18n.h>
+ 
++#include <errno.h>
++#include <sys/random.h>
++
+ #include <cairo.h>
+ 
+ #ifdef __linux__
+@@ -30,6 +33,7 @@
+ # include <libportal-gtk4/portal-gtk4.h>
+ #endif
+ 
++#include "ptyxis-activation.h"
+ #include "ptyxis-agent-ipc.h"
+ #include "ptyxis-application.h"
+ #include "ptyxis-enums.h"
+@@ -61,6 +65,7 @@ struct _PtyxisTab
    char                    *title_prefix;
    PtyxisTabMonitor        *monitor;
    char                    *uuid;
@@ -301,7 +636,7 @@ diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
    PtyxisIpcContainer      *container_at_creation;
    char                   **command;
    char                    *initial_title;
-@@ -531,6 +532,8 @@ ptyxis_tab_respawn (PtyxisTab *self)
+@@ -531,6 +536,8 @@ ptyxis_tab_respawn (PtyxisTab *self)
    g_autofree char *default_container = NULL;
    g_autoptr(PtyxisIpcContainer) container = NULL;
    g_autoptr(VtePty) new_pty = NULL;
@@ -310,7 +645,7 @@ diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
    PtyxisApplication *app;
    const char *profile_uuid;
    const char *cwd_uri;
-@@ -599,12 +602,16 @@ ptyxis_tab_respawn (PtyxisTab *self)
+@@ -599,12 +606,16 @@ ptyxis_tab_respawn (PtyxisTab *self)
    if (self->initial_working_directory_uri)
      cwd_uri = self->initial_working_directory_uri;
  
@@ -327,7 +662,7 @@ diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
                                    NULL,
                                    ptyxis_tab_spawn_cb,
                                    g_object_ref (self));
-@@ -1248,6 +1255,7 @@ ptyxis_tab_finalize (GObject *object)
+@@ -1248,6 +1259,7 @@ ptyxis_tab_finalize (GObject *object)
    PtyxisTab *self = (PtyxisTab *)object;
  
    g_clear_pointer (&self->uuid, g_free);
@@ -335,15 +670,33 @@ diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
    g_clear_pointer (&self->screen_text, g_free);
  
    G_OBJECT_CLASS (ptyxis_tab_parent_class)->finalize (object);
-@@ -1535,6 +1543,7 @@ ptyxis_tab_init (PtyxisTab *self)
+@@ -1527,6 +1539,17 @@ ptyxis_tab_class_init (PtyxisTabClass *klass)
+   g_type_ensure (PTYXIS_TYPE_TERMINAL);
+ }
+ 
++static char *
++generate_secret (void)
++{
++  guint8 bytes[32];
++
++  if (getentropy (bytes, sizeof bytes) != 0)
++    g_error ("Failed to generate a secret: %s", g_strerror (errno));
++
++  return g_base64_encode (bytes, sizeof bytes);
++}
++
+ static void
+ ptyxis_tab_init (PtyxisTab *self)
+ {
+@@ -1535,6 +1558,7 @@ ptyxis_tab_init (PtyxisTab *self)
    self->state = PTYXIS_TAB_STATE_INITIAL;
    self->zoom = PTYXIS_ZOOM_LEVEL_DEFAULT;
    self->uuid = g_uuid_string_random ();
-+  self->activation_secret = g_uuid_string_random ();
++  self->activation_secret = generate_secret ();
  
    gtk_widget_init_template (GTK_WIDGET (self));
  
-@@ -2103,6 +2112,38 @@ ptyxis_tab_get_uuid (PtyxisTab *self)
+@@ -2103,6 +2127,31 @@ ptyxis_tab_get_uuid (PtyxisTab *self)
    return self->uuid;
  }
  
@@ -363,20 +716,13 @@ diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
 +ptyxis_tab_request_activation_token (PtyxisTab  *self,
 +                                     const char *secret)
 +{
-+  g_autoptr(GdkAppLaunchContext) context = NULL;
-+
 +  g_return_val_if_fail (PTYXIS_IS_TAB (self), NULL);
 +  g_return_val_if_fail (secret != NULL, NULL);
 +
 +  if (!g_str_equal (secret, self->activation_secret))
 +    return NULL;
 +
-+  /* Without an application, the compositor does not show one as starting,
-+   * as the program might open no window.
-+   */
-+  context = gdk_display_get_app_launch_context (gtk_widget_get_display (GTK_WIDGET (self)));
-+
-+  return g_app_launch_context_get_startup_notify_id (G_APP_LAUNCH_CONTEXT (context), NULL, NULL);
++  return ptyxis_request_activation_token (gtk_widget_get_display (GTK_WIDGET (self)));
 +}
 +
  PtyxisIpcContainer *

@@ -161,9 +161,17 @@ activation-token-source.patch
     accept one for a program in another tab too. gio open, which xdg-open runs, requests its token
     this way, with patches/glib2.0/gio-request-activation-token.patch.
 
-    Mutter refuses the token when the user presses a key or uses another window between the request
-    and the opening of the window. This is a matter of milliseconds for an application which runs
-    already, so its window can still receive the focus while the user types in the terminal.
+    Ptyxis requests the token with the serial of the wl_keyboard.enter event which gave its window
+    the focus. Mutter accepts it as long as the window has the focus, whatever the user did in it
+    since. GTK would send the serial of the last key press or click, and mutter refuses the one of a
+    click once the pointer is not over the window. Ptyxis has no access to the serial through GTK,
+    so it creates a wl_keyboard object of its own for each request, for which mutter sends the event
+    again. A request takes about 0.3 ms. According to Chromium, KWin refuses a serial older than the
+    last key press or click, so the token might not work there.
+
+    Mutter refuses the token when the user presses a key, clicks or uses another window between the
+    request and the opening of the window. This is a matter of milliseconds for an application which
+    runs already, so its window can still receive the focus while the user types in the terminal.
 
     Konsole has a similar method, activationToken of org.kde.konsole.Session, since version 25.12
     (https://invent.kde.org/utilities/konsole/-/merge_requests/1119), which only Kate and Konsole
@@ -173,9 +181,7 @@ activation-token-source.patch
 
     Not covered: a program which opens a window itself, as neither GTK nor Firefox requests a token
     from the terminal, a shell on another machine, and a tmux session which is attached from another
-    tab than the one it was started in. After a click into the terminal, mutter accepts the token
-    only while the pointer is over its window, until the next key press there, as GTK requests the
-    token for the click.
+    tab than the one it was started in.
 
     The session test ptyxis-xdg-open-focus of tests/session/ checks this with strict, and fails
     without the patch. Drop the patch once VTE or Ptyxis solves issue 2788.
