@@ -955,8 +955,9 @@ which the user opened then have no focus. The patches and settings here pass it 
 every day.
 
 Some windows which the user opens still have no focus: of Visual Studio Code, VLC and other applications whose desktop
-entries do not announce that they use the token (`StartupNotify`), of LibreOffice started by a command, and of a result
-in the search of the overview when its application can have several windows, like a folder in Files.
+entries do not announce that they use the token (`StartupNotify`), of a document which opens while LibreOffice is
+running, and of a result in the search of the overview when its application can have several windows, like a folder in
+Files.
 
 #### A launched application receives the focus
 

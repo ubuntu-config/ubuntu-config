@@ -4970,7 +4970,9 @@ def global_menu_libreoffice(session, checks, out_dir):
         f'<value>{version.group(1) if version else ""}</value></prop></item>\n'
         '</oor:items>\n')
     # The splash screen, which comes first, has the title "LibreOffice" with the version.
-    # Started by a command, the window of the document does not use the activation token, as the splash screen comes first.
+    # While the desktop has the focus, Desktop Icons NG activates the window of the document as the splash screen closes, before
+    # the window is shown. Mutter then treats the activation token of the command as outdated, and with strict, the window has
+    # no focus. ding-leave-focus-to-launches.patch prevents that only for launches with an application ID.
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'smart'")
     return electron_or_browser(session, checks, "LibreOffice", "env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore",
                                "LibreOffice Writer", None, "f", [(["Window", "New Window"], "opens a second window",
