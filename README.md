@@ -915,10 +915,10 @@ of other workspaces which demand attention. It is patched with Ubuntu's own fix,
 26.04 yet (`patches/gnome-shell-ubuntu-extensions/`,
 [Launchpad bug 2169475](https://bugs.launchpad.net/ubuntu/+source/gnome-shell-ubuntu-extensions/+bug/2169475)).
 
-Chromium asks mutter to activate every window it restores at startup, without an event of the user behind the
-request, so mutter marks these windows as demanding attention
-([Chromium issue 582928432](https://issues.chromium.org/issues/582928432)). Firefox asks for no activation of the
-windows it restores.
+Chromium asks mutter to activate every window it restores at startup, without an event of the user behind the request,
+so mutter marks these windows as demanding attention. The first of them uses the activation token of the launch, so a
+start from the dock can switch to the workspace of that window. Chromium 160 does neither ([Chromium issue
+582928432](https://issues.chromium.org/issues/582928432)). Firefox asks for no activation of the windows it restores.
 
 #### Documents and terminal tabs return also after a crash
 

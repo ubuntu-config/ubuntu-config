@@ -1626,10 +1626,11 @@ def chromium(session, checks, out_dir):
             placed = (restored_second["x"], restored_second["y"], restored_second["width"], restored_second["height"])
             checks.check("the window with page-two returns to its position and size", placed == geometry, f"{placed}, was {geometry}")
         checks.check("restoring switched no workspace", session.call("workspaces")["active"] == 10, str(session.call("workspaces")))
-        # TODO: Check that no restored window demands attention once Chromium no longer asks to activate them.
-        #       Chromium asks mutter to activate every window it restores, without an event of the user behind the
-        #       request, so mutter marks each of them as demanding attention. Until a fix in Chromium, the test only
-        #       records these windows in result.json.
+        # TODO: Start Chromium with clickDockIcon and check that no restored window demands attention, with Chromium 160.
+        #       Before Chromium 160, it asks mutter to activate every window it restores, without an event of the user behind
+        #       the request, so mutter marks each of them as demanding attention, and the first one uses the activation token
+        #       of the launch, which switches to its workspace. Until then, this test and chromium_quit start Chromium without
+        #       a click, and the test only records these windows in result.json.
         #       See: https://issues.chromium.org/issues/582928432
         attention = [window_summary(w) for w in session.windows(CHROMIUM) if w["demandsAttention"]]
         session.logout()
