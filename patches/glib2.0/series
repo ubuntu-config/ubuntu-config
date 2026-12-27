@@ -3,3 +3,4 @@ gsubprocess-trapped-accept-esrch.patch
 executable-shell-quoting.patch
 gio-launch-wait-for-reply.patch
 gio-pass-activation-token.patch
+gio-request-activation-token.patch

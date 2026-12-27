@@ -5616,95 +5616,107 @@ def xdg_open_focus(session, checks, out_dir):
 
 
 @test
-def ptyxis_command_focus(session, checks, out_dir):
-    """With focus-new-windows set to strict, the windows of commands typed in Ptyxis receive the focus: of a file opened
-    with xdg-open while Text Editor does not run, of one opened with gnome-text-editor while it runs, of one which is open
-    already, and of a program the shell runs itself. Ptyxis requests an activation token when Return is pressed, with
-    patches/ptyxis/activation-token-for-commands.patch, and ptyxis/activation-token.bash gives it to the command, which
-    configure-ptyxis.sh installs and configures as on the desktop. Each command receives a token of its own, one which
-    runs without Return being pressed receives none, no application shows as starting, and the file with the token is
-    gone when the terminal is closed."""
+def ptyxis_xdg_open_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, Text Editor receives the focus for a file opened with xdg-open in Ptyxis while
+    it does not run, while it runs, and when the file is open already, also for a program which runs xdg-open longer than
+    15 seconds after Return, for which mutter accepts a token. gio open, which xdg-open runs, requests an activation token
+    from the terminal, with patches/ptyxis/activation-token-source.patch and patches/glib2.0/gio-request-activation-token.patch.
+    Text Editor receives no focus when the user moved to another window or another tab before xdg-open runs, or pressed a
+    key after the request, and a program which does not know the secret of the tab receives no token. Ptyxis is configured
+    with configure-ptyxis.sh, as on the desktop."""
     home = pathlib.Path.home()
-    for name in ("one.txt", "two.txt"):
+    for name in ("one.txt", "two.txt", "three.txt", "four.txt", "five.txt", "six.txt"):
         (home / name).write_text("text\n")
+    # Requests a token as gio open does, and opens the file it is given with the token 3 seconds later.
+    (home / "late.sh").write_text("""rm -f late-token
+IFS=, read -r name path secret <<< "$ACTIVATION_TOKEN_SOURCE"
+request() { gdbus call --session --dest "$name" --object-path "$path" --method org.gnome.ActivationTokenSource.RequestToken "$1" | cut -d "'" -f 2; }
+request wrong > wrong-token
+token=$(request "$secret")
+echo "$token" > late-token
+sleep 3
+XDG_ACTIVATION_TOKEN=$token xdg-open "$1"
+""")
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
     session.login()
     session.call("activateWorkspace", 1)
     subprocess.run(["gio", "mime", "text/plain", TEXT_EDITOR], check=True, capture_output=True)
 
     def focused():
-        return find(session.windows(), lambda w: w["focused"])
+        return find(session.windows(), lambda w: w["focused"]) or {}
 
-    def open_terminal():
-        """Opens a window of Ptyxis, focuses it and waits until its shell can have started."""
-        known = {w["id"] for w in session.windows(PTYXIS)}
-        session.call("openNewWindow", PTYXIS)
-        window = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] not in known and w["width"] > 0), 20)
-        if window:
-            session.call("activateWindow", window["id"])
-            wait_for(lambda: (focused() or {}).get("id") == window["id"], 10)
-            time.sleep(2)
-        return window
+    def focus(window):
+        session.call("activateWindow", window["id"])
+        wait_for(lambda: focused().get("id") == window["id"], 10)
+        time.sleep(0.5)
 
-    # Ptyxis creates its default profile, which configure-ptyxis.sh configures, when it starts for the first time.
-    first = open_terminal()
-    configured = subprocess.run([str(REPO_DIR / "configure-ptyxis.sh"), "--apply"], capture_output=True, text=True)
-    checks.check("configure-ptyxis.sh configures Ptyxis", bool(first) and configured.returncode == 0, configured.stderr[-300:])
-    again = subprocess.run([str(REPO_DIR / "configure-ptyxis.sh")], capture_output=True, text=True)
-    checks.check("a second run of configure-ptyxis.sh changes nothing", "already configured, nothing to change" in again.stdout, again.stdout[-300:])
-    terminal = open_terminal()
-    checks.check("a window of Ptyxis has the focus", bool(terminal) and (focused() or {}).get("id") == terminal["id"], str(window_summary(focused())))
+    session.call("openNewWindow", PTYXIS)
+    terminal = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["width"] > 0), 20)
+    if terminal:
+        focus(terminal)
+    checks.check("a window of Ptyxis has the focus", bool(terminal) and focused().get("id") == terminal["id"], str(window_summary(focused())))
     if not terminal:
         return {}
+    # Ptyxis creates its default profile, which configure-ptyxis.sh configures, when it starts for the first time.
+    configured = subprocess.run([str(REPO_DIR / "configure-ptyxis.sh"), "--apply"], capture_output=True, text=True)
+    checks.check("configure-ptyxis.sh configures Ptyxis", configured.returncode == 0, configured.stderr[-300:])
+    again = subprocess.run([str(REPO_DIR / "configure-ptyxis.sh")], capture_output=True, text=True)
+    checks.check("a second run of configure-ptyxis.sh changes nothing", "already configured, nothing to change" in again.stdout, again.stdout[-300:])
+    # The shell can start later than the window.
+    time.sleep(2)
 
-    def token(name, *submit):
-        """Runs a command which writes its token to a file, submitted with a key, and returns the token."""
-        session.type_text(f"printenv XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID > {name}")
-        session.press(*submit)
-        wait_for((home / name).exists, 10)
-        time.sleep(0.5)
-        lines = (home / name).read_text().split() if (home / name).exists() else [None]
-        checks.check(f"both variables with the token of {name} have the same value", len(set(lines)) <= 1 and len(lines) != 1, str(lines))
-        return lines[0] if lines else ""
+    session.type_text("printenv XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID > tokens; printenv ACTIVATION_TOKEN_SOURCE > source\n")
+    wait_for(lambda: (home / "source").exists() and (home / "source").read_text(), 10)
+    time.sleep(0.5)
+    tokens, source = ((home / name).read_text() if (home / name).exists() else None for name in ("tokens", "source"))
+    checks.check("the shell knows where to request a token and has none itself", tokens == "" and bool(source) and source.count(",") == 2, f"{tokens!r}, {source!r}")
 
-    tokens = [token("token-1", "Return"), token("token-2", "Return")]
-    checks.check("each command receives a token of its own", all(tokens) and tokens[0] != tokens[1], str(tokens))
-    starting = session.eval("imports.gi.Shell.WindowTracker.get_default().get_startup_sequences()"
-                            ".filter(q => q.get_application_id() && !q.get_completed()).map(q => q.get_application_id())")
-    checks.check("no application shows as starting after a command which opens no window", starting == [], str(starting))
-    # Readline runs a command with Ctrl+J as it does with Return.
-    without = token("token-3", "j", "Control_L")
-    checks.check("a command which runs without Return being pressed receives no token", without == "", str(without))
-
-    def opens(what, command, app, title):
-        """Runs a command in the terminal and checks that a window of app, or of any but Ptyxis, receives the focus."""
-        session.call("activateWindow", terminal["id"])
-        wait_for(lambda: (focused() or {}).get("id") == terminal["id"], 10)
-        time.sleep(0.5)
+    def opens(what, command, title, meanwhile=None, expected=True):
+        """Runs a command in the terminal and checks whether the window of Text Editor with title receives the focus, or else
+        opens while the focus stays where it is."""
+        focus(terminal)
         session.type_text(f"{command}\n")
-        window = wait_for(lambda: find(session.windows(app), lambda w: w["app"] != PTYXIS and title in (w["title"] or "") and w["focused"]), 10)
-        checks.check(f"{what} receives the focus", bool(window), f"focused {window_summary(focused())}, "
-                     f"windows {[(w['title'], w['focused']) for w in session.windows()]}")
+        if meanwhile:
+            # The terminal receives the last keys after a moment, and only while it has the focus.
+            time.sleep(0.5)
+            meanwhile()
+        previous = focused()
+        window = wait_for(lambda: find(session.windows(TEXT_EDITOR), lambda w: title in (w["title"] or "") and w["width"] > 0 and (w["focused"] or not expected)), 30)
+        time.sleep(0.5 if expected else 2)
+        now = focused()
+        checks.check(f"{what} {'receives' if expected else 'does not receive'} the focus",
+                     bool(window) and (now.get("id") == window["id"] if expected else now.get("id") == previous.get("id")),
+                     f"focused {window_summary(now)}, windows {[(w['title'], w['focused']) for w in session.windows()]}")
 
-    opens("a file opened with xdg-open while Text Editor does not run", "xdg-open one.txt", TEXT_EDITOR, "one.txt")
-    opens("a file opened with gnome-text-editor while it runs", "gnome-text-editor two.txt", TEXT_EDITOR, "two.txt")
-    opens("a file opened with xdg-open which is open already", "xdg-open one.txt", TEXT_EDITOR, "one.txt")
+    opens("a file opened with xdg-open while Text Editor does not run", "xdg-open one.txt", "one.txt")
+    opens("a file opened with xdg-open while Text Editor runs", "xdg-open two.txt", "two.txt")
+    opens("a file opened with xdg-open which is open already", "xdg-open one.txt", "one.txt")
+    opens("a file which a program opens 17 seconds after Return", "bash -c 'sleep 17; xdg-open two.txt'", "two.txt")
 
-    tokens_dir = pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / "app/org.gnome.Ptyxis"
-    files = sorted(tokens_dir.glob("activation-token-*"))
-    checks.check("only the user can read the files with the tokens", bool(files) and all(f.stat().st_mode & 0o777 == 0o600 for f in files),
-                 str([(f.name, oct(f.stat().st_mode)) for f in files]))
-    for window in session.windows(PTYXIS):
-        close_window(session, PTYXIS, window)
-    checks.check("the files with the tokens are gone when the terminals are closed",
-                 bool(wait_for(lambda: not list(tokens_dir.glob("activation-token-*")), 10)), str(list(tokens_dir.glob("*"))))
+    def requested():
+        """Waits until late.sh has its token."""
+        wait_for(lambda: (home / "late-token").exists() and (home / "late-token").read_text().strip(), 10)
 
-    # GTK 3 reads the token from DESKTOP_STARTUP_ID, and GTK 4 from XDG_ACTIVATION_TOKEN.
-    for toolkit, name in (("gtk4", "GTK 4"), ("gtk3", "GTK 3")):
-        terminal = open_terminal()
-        if terminal:
-            opens(f"a program with {name} which the shell runs itself", f"python3 {APPS_DIR}/sizedwindow.py {toolkit} spawned-{toolkit} 600 400",
-                  None, f"spawned-{toolkit}")
+    opens("a file opened with a token which was requested 3 seconds before", "bash late.sh three.txt", "three.txt", requested)
+    checks.check("a program which does not know the secret of the tab receives no token",
+                 (home / "wrong-token").exists() and (home / "wrong-token").read_text().strip() == "",
+                 (home / "wrong-token").read_text() if (home / "wrong-token").exists() else "no reply")
+    (home / "late-token").unlink(missing_ok=True)
+
+    def press_after_request():
+        requested()
+        session.press("a")
+
+    opens("a file opened with a token after whose request a key was pressed", "bash late.sh four.txt", "four.txt", press_after_request, expected=False)
+    # The key is at the prompt, before the next command.
+    session.press("BackSpace")
+
+    session.call("spawnCommandLine", f"python3 {APPS_DIR}/sizedwindow.py gtk4 other 600 400")
+    other = wait_for(lambda: find(session.windows(), lambda w: w["title"] == "other" and w["width"] > 0), 20)
+    opens("a file opened with xdg-open after the user moved to another window", "sleep 3; xdg-open five.txt", "five.txt",
+          lambda: focus(other), expected=False)
+    opens("a file opened with xdg-open after the user moved to another tab", "sleep 3; xdg-open six.txt", "six.txt",
+          lambda: session.press("t", "Control_L"), expected=False)
     session.logout()
     return {}
 

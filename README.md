@@ -954,10 +954,11 @@ click or the key. In Ubuntu 26.04, GNOME and many applications lose the token on
 which the user opened then have no focus. The patches and settings here pass it on, so that the setting can be used
 every day.
 
-Some windows which the user opens still have no focus: of Visual Studio Code, VLC and other applications whose desktop
-entries do not announce that they use the token (`StartupNotify`), of a document which opens while LibreOffice is
-running, and of a result in the search of the overview when its application can have several windows, like a folder in
-Files.
+Some windows which the user opens still have no focus: of an application which is started in the terminal with its own
+command, like `firefox`, and not with `xdg-open`, also by a program there, as Python's `webbrowser` module does, of
+Visual Studio Code, VLC and other applications whose desktop entries do not announce that they use the token
+(`StartupNotify`), of a document which opens while LibreOffice is running, and of a result in the search of the overview
+when its application can have several windows, like a folder in Files.
 
 #### A launched application receives the focus
 
@@ -998,14 +999,18 @@ gives them no token without `StartupNotify`, and Settings for the results in the
 which changes the entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland`
 set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use the activation token of its launch.
 
-#### Commands and links in the terminal pass the focus on
+#### Links and files opened from the terminal receive the focus
 
-A program started by a command typed in the terminal receives the focus, also when it opens a file in a window which is
-open already. The terminal requests a token when Return is pressed, and bash passes it to the command
-(`patches/ptyxis/activation-token-for-commands.patch`, `ptyxis/activation-token.bash`, [VTE issue
-2788](https://gitlab.gnome.org/GNOME/vte/-/work_items/2788)). `gio open`, which `xdg-open` runs, is patched to pass it
-on to the application which opens the file ([GLib issue 3759](https://gitlab.gnome.org/GNOME/glib/-/work_items/3759),
-`patches/glib2.0/`).
+A browser or another application which `xdg-open` launches from the terminal receives the focus, also when a program
+runs `xdg-open` long after it was started, like Claude Code, which opens a page to log in. It receives no focus when the
+user looks at another tab or window by then. While the user types in the terminal, it can still receive the focus.
+
+A program in a terminal has no window, so it cannot request a token from GNOME itself, and the terminal does not know
+when a program needs one. The terminal is patched to request a token for a program which asks for it
+(`patches/ptyxis/activation-token-source.patch`, [VTE issue
+2788](https://gitlab.gnome.org/GNOME/vte/-/work_items/2788)). `gio open`, which `xdg-open` runs, is patched to ask the
+terminal and to pass the token on to the application ([GLib issue
+3759](https://gitlab.gnome.org/GNOME/glib/-/work_items/3759), `patches/glib2.0/`).
 
 A link clicked in the terminal reaches the browser with an activation token from the terminal's window, so that GNOME
 focuses the browser's window for the click, but not when the user has clicked or typed elsewhere since. The terminal

@@ -26,13 +26,6 @@
 # registered here, and found by its label on later runs so that repeating the script does not add more.
 #
 #
-# Focus of windows opened from a command line
-# -------------------------------------------
-# Mutter focuses the window of a program which was started with an activation token. With patches/ptyxis, Ptyxis
-# requests one for each command, and ptyxis/activation-token.bash gives it to the command. This script installs that
-# file next to the palettes and adds a line to the end of ~/.bashrc which sources it.
-#
-#
 # Settings which need patches/ptyxis
 # ----------------------------------
 # Three things are settings only once patches/ptyxis is built in: the selection highlight colours, a shortcut for
@@ -45,8 +38,6 @@ REPO_DIR=$(dirname "$(readlink -f "$0")")
 PALETTE_SRC=$REPO_DIR/ptyxis/tango-black.palette
 PALETTE_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/org.gnome.Ptyxis/palettes
 PALETTE_NAME=tango-black
-TOKEN_SRC=$REPO_DIR/ptyxis/activation-token.bash
-TOKEN_FILE=${XDG_DATA_HOME:-$HOME/.local/share}/org.gnome.Ptyxis/activation-token.bash
 SECOND_LABEL="Without transparency"
 
 MODE=dry-run
@@ -137,28 +128,6 @@ else
   if [ "$MODE" = apply ]; then
     mkdir -p "$PALETTE_DIR"
     cp "$PALETTE_SRC" "$PALETTE_DIR/$PALETTE_NAME.palette"
-  fi
-  CHANGED=$((CHANGED+1))
-fi
-
-echo "=== activation tokens for commands ==="
-if [ -r "$TOKEN_FILE" ] && cmp -s "$TOKEN_SRC" "$TOKEN_FILE"; then
-  echo "  $(basename "$TOKEN_FILE") already installed"
-else
-  echo "  install $(basename "$TOKEN_FILE") into $(dirname "$TOKEN_FILE")"
-  if [ "$MODE" = apply ]; then
-    install -D -m 644 "$TOKEN_SRC" "$TOKEN_FILE"
-  fi
-  CHANGED=$((CHANGED+1))
-fi
-# The path is written with $HOME, so that the line also works in a copy of ~/.bashrc in another home directory.
-TOKEN_LINE="[ ! -r \"${TOKEN_FILE/#"$HOME"/\$HOME}\" ] || . \"${TOKEN_FILE/#"$HOME"/\$HOME}\""
-if grep -qxF -- "$TOKEN_LINE" "$HOME/.bashrc" 2>/dev/null; then
-  echo "  ~/.bashrc already sources it"
-else
-  echo "  add to ~/.bashrc: $TOKEN_LINE"
-  if [ "$MODE" = apply ]; then
-    printf '\n# Gives commands typed in Ptyxis an activation token, see configure-ptyxis.sh of ubuntu-config.\n%s\n' "$TOKEN_LINE" >> "$HOME/.bashrc"
   fi
   CHANGED=$((CHANGED+1))
 fi

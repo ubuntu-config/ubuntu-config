@@ -1,0 +1,396 @@
+Description: Give programs in a terminal an activation token when they request one.
+ A compositor focuses a new window which is opened with an activation token of the focused window. A program in a
+ terminal has no window from which it could request one, so with focus-new-windows of mutter set to strict, a browser
+ which xdg-open launched was not focused. The terminal has such a window, but does not know when a program needs a token.
+ Ptyxis now exports the D-Bus interface org.gnome.ActivationTokenSource, whose method RequestToken requests a token from
+ the compositor and returns it, or an empty string. ACTIVATION_TOKEN_SOURCE in the environment of a shell has the bus
+ name and the object path for this, and a secret of the tab, separated by commas. Only a program which sends the secret
+ of the active tab of the focused window receives a token, so none does while the user looks at another tab or window.
+ The compositor refuses the token once the user presses another key. Konsole has a similar method, activationToken of
+ org.kde.konsole.Session.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/vte/-/issues/2788
+Forwarded: no
+Last-Update: 2026-12-27
+---
+diff --git a/src/ptyxis-application.c b/src/ptyxis-application.c
+--- a/src/ptyxis-application.c
++++ b/src/ptyxis-application.c
+@@ -37,6 +37,7 @@
+ #include "ptyxis-util.h"
+ #include "ptyxis-window.h"
+ 
++#define ACTIVATION_TOKEN_SOURCE_INTERFACE "org.gnome.ActivationTokenSource"
+ #define PORTAL_BUS_NAME "org.freedesktop.portal.Desktop"
+ #define PORTAL_OBJECT_PATH "/org/freedesktop/portal/desktop"
+ #define PORTAL_SETTINGS_INTERFACE "org.freedesktop.portal.Settings"
+@@ -62,6 +63,7 @@ struct _PtyxisApplication
+   GHashTable          *exited;
+   GVariant            *session;
+   GFileMonitor        *xdg_terminals_list_monitor;
++  guint                activation_token_source_id;
+ 
+   /* The dialog which asked whether to quit last, or NULL. It can be closed
+    * already.
+@@ -105,6 +107,16 @@ struct _PtyxisApplication
+   guint                fullscreen : 1;
+ };
+ 
++static const char activation_token_source_xml[] =
++  "<node>"
++  "  <interface name='" ACTIVATION_TOKEN_SOURCE_INTERFACE "'>"
++  "    <method name='RequestToken'>"
++  "      <arg type='s' name='secret' direction='in'/>"
++  "      <arg type='s' name='token' direction='out'/>"
++  "    </method>"
++  "  </interface>"
++  "</node>";
++
+ static void ptyxis_application_about             (GSimpleAction *action,
+                                                   GVariant      *param,
+                                                   gpointer       user_data);
+@@ -1427,6 +1439,131 @@ ptyxis_application_get_property (GObject    *object,
+ 
+ static void ptyxis_application_shutdown (GApplication *application);
+ 
++/*
++ * Replies to a program in a terminal which requests an activation token, with
++ * which the compositor focuses the window the program opens. The reply is an
++ * empty string when there is no token for the program.
++ */
++static void
++activation_token_source_method_call (GDBusConnection       *connection,
++                                     const char            *sender,
++                                     const char            *object_path,
++                                     const char            *interface_name,
++                                     const char            *method_name,
++                                     GVariant              *parameters,
++                                     GDBusMethodInvocation *invocation,
++                                     gpointer               user_data)
++{
++  PtyxisApplication *self = user_data;
++  g_autofree char *token = NULL;
++  const char *secret;
++
++  g_assert (PTYXIS_IS_APPLICATION (self));
++
++  g_variant_get (parameters, "(&s)", &secret);
++
++  /* The compositor would accept the token of the focused window for a program
++   * in any tab, so only the tab which the user sees and types into is asked.
++   */
++  for (const GList *iter = gtk_application_get_windows (GTK_APPLICATION (self));
++       iter != NULL && token == NULL;
++       iter = iter->next)
++    {
++      PtyxisTab *tab;
++
++      if (PTYXIS_IS_WINDOW (iter->data) &&
++          gtk_window_is_active (GTK_WINDOW (iter->data)) &&
++          (tab = ptyxis_window_get_active_tab (PTYXIS_WINDOW (iter->data))))
++        token = ptyxis_tab_request_activation_token (tab, secret);
++    }
++
++  g_dbus_method_invocation_return_value (invocation, g_variant_new ("(s)", token ? token : ""));
++}
++
++static gboolean
++ptyxis_application_dbus_register (GApplication     *application,
++                                  GDBusConnection  *connection,
++                                  const char       *object_path,
++                                  GError          **error)
++{
++  static const GDBusInterfaceVTable vtable = { activation_token_source_method_call };
++  PtyxisApplication *self = (PtyxisApplication *)application;
++  g_autoptr(GDBusNodeInfo) info = NULL;
++
++  g_assert (PTYXIS_IS_APPLICATION (self));
++
++  if (!G_APPLICATION_CLASS (ptyxis_application_parent_class)->dbus_register (application, connection, object_path, error))
++    return FALSE;
++
++  if (!(info = g_dbus_node_info_new_for_xml (activation_token_source_xml, error)))
++    return FALSE;
++
++  self->activation_token_source_id = g_dbus_connection_register_object (connection,
++                                                                        object_path,
++                                                                        info->interfaces[0],
++                                                                        &vtable,
++                                                                        self,
++                                                                        NULL,
++                                                                        error);
++
++  return self->activation_token_source_id != 0;
++}
++
++static void
++ptyxis_application_dbus_unregister (GApplication    *application,
++                                    GDBusConnection *connection,
++                                    const char      *object_path)
++{
++  PtyxisApplication *self = (PtyxisApplication *)application;
++
++  g_assert (PTYXIS_IS_APPLICATION (self));
++
++  if (self->activation_token_source_id != 0)
++    {
++      g_dbus_connection_unregister_object (connection, self->activation_token_source_id);
++      self->activation_token_source_id = 0;
++    }
++
++  G_APPLICATION_CLASS (ptyxis_application_parent_class)->dbus_unregister (application, connection, object_path);
++}
++
++/**
++ * ptyxis_application_dup_activation_token_source:
++ * @self: a #PtyxisApplication
++ * @secret: the secret of a tab
++ *
++ * Describes where a program which runs in the tab with @secret can request an
++ * activation token, as the value of the environment variable
++ * `ACTIVATION_TOKEN_SOURCE`: a bus name, the path of the object with the
++ * interface `org.gnome.ActivationTokenSource`, and @secret, separated by commas.
++ *
++ * Returns: (transfer full) (nullable): the value, or %NULL without a session bus
++ */
++char *
++ptyxis_application_dup_activation_token_source (PtyxisApplication *self,
++                                                const char        *secret)
++{
++  GDBusConnection *connection;
++
++  g_return_val_if_fail (PTYXIS_IS_APPLICATION (self), NULL);
++  g_return_val_if_fail (secret != NULL, NULL);
++
++  if (self->activation_token_source_id == 0)
++    return NULL;
++
++  /* The unique name reaches this process also when it is a standalone
++   * instance, which does not own the name of the application, and a message to
++   * it does not start Ptyxis again after this process ended.
++   */
++  connection = g_application_get_dbus_connection (G_APPLICATION (self));
++
++  return g_strjoin (",",
++                    g_dbus_connection_get_unique_name (connection),
++                    g_application_get_dbus_object_path (G_APPLICATION (self)),
++                    secret,
++                    NULL);
++}
++
+ static void
+ ptyxis_application_class_init (PtyxisApplicationClass *klass)
+ {
+@@ -1442,6 +1579,8 @@ ptyxis_application_class_init (PtyxisApplicationClass *klass)
+   app_class->open = ptyxis_application_open;
+   app_class->after_emit = ptyxis_application_after_emit;
+   app_class->shutdown = ptyxis_application_shutdown;
++  app_class->dbus_register = ptyxis_application_dbus_register;
++  app_class->dbus_unregister = ptyxis_application_dbus_unregister;
+ 
+   properties[PROP_CONTAINERS] =
+     g_param_spec_object ("containers", NULL, NULL,
+@@ -2094,6 +2233,7 @@ typedef struct _Spawn
+   char *last_working_directory_uri;
+   VtePty *pty;
+   char **argv;
++  char **env;
+ } Spawn;
+ 
+ static void
+@@ -2106,6 +2246,7 @@ spawn_free (gpointer data)
+   g_clear_object (&spawn->pty);
+   g_clear_pointer (&spawn->last_working_directory_uri, g_free);
+   g_clear_pointer (&spawn->argv, g_strfreev);
++  g_clear_pointer (&spawn->env, g_strfreev);
+   g_free (spawn);
+ }
+ 
+@@ -2169,6 +2310,7 @@ ptyxis_application_check_shell_cb (GObject      *object,
+                              spawn->last_working_directory_uri,
+                              spawn->pty,
+                              (const char * const *)spawn->argv,
++                             (const char * const *)spawn->env,
+                              g_task_get_cancellable (task),
+                              ptyxis_application_spawn_cb,
+                              g_object_ref (task));
+@@ -2222,6 +2364,7 @@ ptyxis_application_spawn_async (PtyxisApplication   *self,
+                                 const char          *last_working_directory_uri,
+                                 VtePty              *pty,
+                                 const char * const  *argv,
++                                const char * const  *env,
+                                 GCancellable        *cancellable,
+                                 GAsyncReadyCallback  callback,
+                                 gpointer             user_data)
+@@ -2245,6 +2388,7 @@ ptyxis_application_spawn_async (PtyxisApplication   *self,
+   g_set_object (&spawn->pty, pty);
+   g_set_str (&spawn->last_working_directory_uri, last_working_directory_uri);
+   spawn->argv = g_strdupv ((char **)argv);
++  spawn->env = g_strdupv ((char **)env);
+   g_task_set_task_data (task, spawn, spawn_free);
+ 
+   ptyxis_client_discover_shell_async (self->client,
+diff --git a/src/ptyxis-application.h b/src/ptyxis-application.h
+--- a/src/ptyxis-application.h
++++ b/src/ptyxis-application.h
+@@ -68,12 +68,15 @@ void                ptyxis_application_spawn_async                (PtyxisApplica
+                                                                    const char           *last_working_directory_uri,
+                                                                    VtePty               *pty,
+                                                                    const char * const   *argv,
++                                                                   const char * const   *env,
+                                                                    GCancellable         *cancellable,
+                                                                    GAsyncReadyCallback   callback,
+                                                                    gpointer              user_data);
+ PtyxisIpcProcess   *ptyxis_application_spawn_finish               (PtyxisApplication    *self,
+                                                                    GAsyncResult         *result,
+                                                                    GError              **error);
++char               *ptyxis_application_dup_activation_token_source (PtyxisApplication   *self,
++                                                                   const char           *secret);
+ void                ptyxis_application_wait_async                 (PtyxisApplication    *self,
+                                                                    PtyxisIpcProcess     *process,
+                                                                    GCancellable         *cancellable,
+diff --git a/src/ptyxis-client.c b/src/ptyxis-client.c
+--- a/src/ptyxis-client.c
++++ b/src/ptyxis-client.c
+@@ -603,6 +603,7 @@ ptyxis_client_spawn_async (PtyxisClient        *self,
+                            const char          *last_working_directory_uri,
+                            VtePty              *pty,
+                            const char * const  *alt_argv,
++                           const char * const  *extra_env,
+                            GCancellable        *cancellable,
+                            GAsyncReadyCallback  callback,
+                            gpointer             user_data)
+@@ -672,6 +673,18 @@ ptyxis_client_spawn_async (PtyxisClient        *self,
+   g_snprintf (vte_version, sizeof vte_version, "%u", VTE_VERSION_NUMERIC);
+   env = g_environ_setenv (env, "VTE_VERSION", vte_version, TRUE);
+ 
++  for (guint i = 0; extra_env != NULL && extra_env[i] != NULL; i++)
++    {
++      const char *eq = strchr (extra_env[i], '=');
++      g_autofree char *key = NULL;
++
++      if (eq == NULL)
++        continue;
++
++      key = g_strndup (extra_env[i], eq - extra_env[i]);
++      env = g_environ_setenv (env, key, eq + 1, TRUE);
++    }
++
+   argv_builder = g_strv_builder_new ();
+ 
+   if (alt_argv != NULL && alt_argv[0] != NULL)
+diff --git a/src/ptyxis-client.h b/src/ptyxis-client.h
+--- a/src/ptyxis-client.h
++++ b/src/ptyxis-client.h
+@@ -59,6 +59,7 @@ void                ptyxis_client_spawn_async                (PtyxisClient
+                                                               const char           *last_working_directory_uri,
+                                                               VtePty               *pty,
+                                                               const char * const   *alt_argv,
++                                                              const char * const   *extra_env,
+                                                               GCancellable         *cancellable,
+                                                               GAsyncReadyCallback   callback,
+                                                               gpointer              user_data);
+diff --git a/src/ptyxis-tab.c b/src/ptyxis-tab.c
+--- a/src/ptyxis-tab.c
++++ b/src/ptyxis-tab.c
+@@ -61,6 +61,7 @@ struct _PtyxisTab
+   char                    *title_prefix;
+   PtyxisTabMonitor        *monitor;
+   char                    *uuid;
++  char                    *activation_secret;
+   PtyxisIpcContainer      *container_at_creation;
+   char                   **command;
+   char                    *initial_title;
+@@ -531,6 +532,8 @@ ptyxis_tab_respawn (PtyxisTab *self)
+   g_autofree char *default_container = NULL;
+   g_autoptr(PtyxisIpcContainer) container = NULL;
+   g_autoptr(VtePty) new_pty = NULL;
++  g_autofree char *activation_token_source = NULL;
++  g_auto(GStrv) env = NULL;
+   PtyxisApplication *app;
+   const char *profile_uuid;
+   const char *cwd_uri;
+@@ -599,12 +602,16 @@ ptyxis_tab_respawn (PtyxisTab *self)
+   if (self->initial_working_directory_uri)
+     cwd_uri = self->initial_working_directory_uri;
+ 
++  if ((activation_token_source = ptyxis_application_dup_activation_token_source (app, self->activation_secret)))
++    env = g_environ_setenv (env, "ACTIVATION_TOKEN_SOURCE", activation_token_source, TRUE);
++
+   ptyxis_application_spawn_async (PTYXIS_APPLICATION_DEFAULT,
+                                   container,
+                                   self->profile,
+                                   cwd_uri,
+                                   pty,
+                                   (const char * const *)self->command,
++                                  (const char * const *)env,
+                                   NULL,
+                                   ptyxis_tab_spawn_cb,
+                                   g_object_ref (self));
+@@ -1248,6 +1255,7 @@ ptyxis_tab_finalize (GObject *object)
+   PtyxisTab *self = (PtyxisTab *)object;
+ 
+   g_clear_pointer (&self->uuid, g_free);
++  g_clear_pointer (&self->activation_secret, g_free);
+   g_clear_pointer (&self->screen_text, g_free);
+ 
+   G_OBJECT_CLASS (ptyxis_tab_parent_class)->finalize (object);
+@@ -1535,6 +1543,7 @@ ptyxis_tab_init (PtyxisTab *self)
+   self->state = PTYXIS_TAB_STATE_INITIAL;
+   self->zoom = PTYXIS_ZOOM_LEVEL_DEFAULT;
+   self->uuid = g_uuid_string_random ();
++  self->activation_secret = g_uuid_string_random ();
+ 
+   gtk_widget_init_template (GTK_WIDGET (self));
+ 
+@@ -2103,6 +2112,38 @@ ptyxis_tab_get_uuid (PtyxisTab *self)
+   return self->uuid;
+ }
+ 
++/**
++ * ptyxis_tab_request_activation_token:
++ * @self: a #PtyxisTab in the focused window
++ * @secret: the secret which the program that needs the token sent
++ *
++ * Requests an activation token from the compositor for a window which a program
++ * in the tab is about to open. The compositor accepts the token until the user
++ * presses another key or uses another window.
++ *
++ * Returns: (transfer full) (nullable): the token, or %NULL if @secret is not the
++ *   secret of this tab or the compositor has no tokens
++ */
++char *
++ptyxis_tab_request_activation_token (PtyxisTab  *self,
++                                     const char *secret)
++{
++  g_autoptr(GdkAppLaunchContext) context = NULL;
++
++  g_return_val_if_fail (PTYXIS_IS_TAB (self), NULL);
++  g_return_val_if_fail (secret != NULL, NULL);
++
++  if (!g_str_equal (secret, self->activation_secret))
++    return NULL;
++
++  /* Without an application, the compositor does not show one as starting,
++   * as the program might open no window.
++   */
++  context = gdk_display_get_app_launch_context (gtk_widget_get_display (GTK_WIDGET (self)));
++
++  return g_app_launch_context_get_startup_notify_id (G_APP_LAUNCH_CONTEXT (context), NULL, NULL);
++}
++
+ PtyxisIpcContainer *
+ ptyxis_tab_dup_container (PtyxisTab *self)
+ {
+diff --git a/src/ptyxis-tab.h b/src/ptyxis-tab.h
+--- a/src/ptyxis-tab.h
++++ b/src/ptyxis-tab.h
+@@ -90,6 +90,8 @@ void                ptyxis_tab_apply_profile                      (PtyxisTab
+                                                                    PtyxisProfile        *new_profile);
+ PtyxisIpcProcess   *ptyxis_tab_get_process                        (PtyxisTab            *self);
+ const char         *ptyxis_tab_get_uuid                           (PtyxisTab            *self);
++char               *ptyxis_tab_request_activation_token           (PtyxisTab            *self,
++                                                                   const char           *secret);
+ const char         *ptyxis_tab_get_command_line                   (PtyxisTab            *self);
+ void                ptyxis_tab_set_command                        (PtyxisTab            *self,
+                                                                    const char * const   *command);

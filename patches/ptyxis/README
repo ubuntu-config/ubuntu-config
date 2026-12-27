@@ -143,37 +143,42 @@ save-session-at-shutdown.patch
     saving, so a session changed less than 3 seconds before it, as before a reboot started from
     a terminal, which stops every application with SIGTERM, restores without that change.
 
-activation-token-for-commands.patch
-    Lets a program started from a command line receive the focus. Mutter focuses the window of a
-    program which was started with an activation token of the focused window. A token is valid once
-    and for at most 15 seconds, so Ptyxis cannot give its shell one for later commands, and with
-    focus-new-windows set to strict, no program started from a terminal was focused. Without strict,
-    a file which was open already in Text Editor was not either. VTE issue
+activation-token-source.patch
+    Lets an application which a program in the terminal opens receive the focus, like the browser
+    for a link opened with xdg-open. Mutter focuses a new window which is opened with an activation
+    token of the focused window. A program in a terminal has no window, so it cannot request a
+    token, and the terminal does not know when a program needs one, so with focus-new-windows set to
+    strict, no application opened from a terminal was focused. VTE issue
     https://gitlab.gnome.org/GNOME/vte/-/issues/2788 discusses this for all terminals and has no
     solution yet.
 
-    With the patch, Ptyxis requests a token when Return is pressed in a terminal, before the shell
-    receives the key, which takes about 0.02 ms, and writes it to a file of the tab in
-    $XDG_RUNTIME_DIR/app/org.gnome.Ptyxis/, which only the user can read.
-    PTYXIS_ACTIVATION_TOKEN_FILE names the file in the environment of the shell.
-    ptyxis/activation-token.bash, which configure-ptyxis.sh installs and sources in ~/.bashrc,
-    exports the token to the command bash is about to run, as XDG_ACTIVATION_TOKEN and
-    DESKTOP_STARTUP_ID, and empties the file. Konsole lets a program ask it for a token
-    (https://invent.kde.org/utilities/konsole/-/merge_requests/1119). Here only a key press of the
-    user leads to a token, so no program in a terminal can request one and open a window while the
-    user types elsewhere.
+    With the patch, a program can request a token from Ptyxis. The environment of each shell has
+    ACTIVATION_TOKEN_SOURCE, with three fields separated by commas: the unique name of Ptyxis on the
+    session bus, the path of an object, and a secret of the tab. The object has the interface
+    org.gnome.ActivationTokenSource with one method, RequestToken(in s secret, out s token), which
+    requests a token from the compositor and returns it, or an empty string when there is none for
+    the caller. Only the active tab of the focused window has a token, as mutter would otherwise
+    accept one for a program in another tab too. gio open, which xdg-open runs, requests its token
+    this way, with patches/glib2.0/gio-request-activation-token.patch.
 
-    Not covered: a shell other than bash 5.3 or newer, programs which already run in the terminal
-    and open a window later, as they received the token of their own start, a shell on another
-    machine or in a container without the file, and a tmux session which is attached from another
-    tab than the one it was started in. A command which opens a window more than 15 seconds after
-    Return, or after the user pressed another key, does not receive the focus, as mutter does not
-    accept the token then. LibreOffice does not pass the token on to an instance which already runs.
+    Mutter refuses the token when the user presses a key or uses another window between the request
+    and the opening of the window. This is a matter of milliseconds for an application which runs
+    already, so its window can still receive the focus while the user types in the terminal.
 
-    The session test ptyxis-command-focus of tests/session/ checks this with strict, and fails
-    without the patch. After a version bump, check that a tab still starts its shell through
-    ptyxis_application_spawn_async, to which the patch adds the environment. Drop the patch once
-    Ptyxis or VTE gives commands a token.
+    Konsole has a similar method, activationToken of org.kde.konsole.Session, since version 25.12
+    (https://invent.kde.org/utilities/konsole/-/merge_requests/1119), which only Kate and Konsole
+    themselves use. Its interface and its variables are those of Konsole, and it returns a token
+    also for a tab in the background, so the patch has an interface of its own which any terminal
+    could have.
+
+    Not covered: a program which opens a window itself, as neither GTK nor Firefox requests a token
+    from the terminal, a shell on another machine, and a tmux session which is attached from another
+    tab than the one it was started in. After a click into the terminal, mutter accepts the token
+    only while the pointer is over its window, until the next key press there, as GTK requests the
+    token for the click.
+
+    The session test ptyxis-xdg-open-focus of tests/session/ checks this with strict, and fails
+    without the patch. Drop the patch once VTE or Ptyxis solves issue 2788.
 
 The patches exist because none of this is reachable through settings. A shortcut in Ptyxis is
 spread across four places, and only the first is visible from outside:

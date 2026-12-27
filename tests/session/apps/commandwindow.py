@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A GTK 4 window which runs a command when Return is pressed in it, as a terminal does, with an activation token.
+"""A GTK 4 window which runs a command when Return is pressed in it, with an activation token, as a launcher does.
 
 Usage: commandwindow.py TITLE COMMAND...
 

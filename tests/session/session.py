@@ -264,10 +264,9 @@ class Session:
             self.press(self.KEYSYMS.get(char, char))
 
     def run_in_session(self, *argv):
-        """Runs a command as the user would from a terminal of the session, in a unit of the user's service manager
-        with the session's environment, and waits until it exits. As in a terminal, the command has an activation token,
-        see ptyxis/activation-token.bash, and the processes it starts keep running when it exits, which in a service only
-        KillMode=process allows."""
+        """Runs a command in a unit of the user's service manager with the session's environment, and waits until it
+        exits. The command has an activation token, as one from a launcher. As from a terminal, the processes it starts
+        keep running when it exits, which in a service only KillMode=process allows."""
         token = self.call("activationToken")
         subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--wait", "--property=KillMode=process",
                         f"--setenv=XDG_ACTIVATION_TOKEN={token}", f"--setenv=DESKTOP_STARTUP_ID={token}", "--", *argv], check=True)

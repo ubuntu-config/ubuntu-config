@@ -162,3 +162,18 @@ gio-pass-activation-token.patch
     commands for an application on a test bus and checks that they wait for its reply and pass the
     token on. The session test xdg-open-focus of tests/session/ checks both patches with Text
     Editor. Both tests fail without either patch.
+
+gio-request-activation-token.patch
+    Makes gio open and gio launch request an activation token from the terminal when they were
+    started without one, so that an application which xdg-open launches from the terminal receives
+    the focus with focus-new-windows set to strict. A program in a terminal has no window, and
+    neither has gio, so only the terminal can request a token. gio requests it over D-Bus from the
+    object which ACTIVATION_TOKEN_SOURCE names, right before it launches an application whose
+    desktop entry has StartupNotify=true. patches/ptyxis/README describes the interface, with
+    activation-token-source.patch. gio waits up to 2 seconds for a terminal which does not respond,
+    and then launches the application without a token.
+
+    The patch extends the test /appinfo/gio-tool with requests to such an object, which fails
+    without the patch, and the session test ptyxis-xdg-open-focus checks it with Ptyxis. Not
+    proposed upstream yet. Drop the patch together with the one for Ptyxis, once VTE issue
+    https://gitlab.gnome.org/GNOME/vte/-/issues/2788 is solved.
