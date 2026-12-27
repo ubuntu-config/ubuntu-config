@@ -4969,11 +4969,9 @@ def global_menu_libreoffice(session, checks, out_dir):
         '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse">'
         f'<value>{version.group(1) if version else ""}</value></prop></item>\n'
         '</oor:items>\n')
-    # The splash screen, which comes first, has the title "LibreOffice" with the version.
-    # At its first start with a new profile, LibreOffice can show its Start Center for a moment, which uses the activation token,
-    # so with strict, the window of the document has no focus.
-    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'smart'")
-    return electron_or_browser(session, checks, "LibreOffice", "env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore",
+    # With a new profile, LibreOffice can restart itself at its first start, and then shows a splash screen which uses the activation
+    # token, so the window of the document would have no focus. --nologo turns the splash screen off.
+    return electron_or_browser(session, checks, "LibreOffice", "env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore --nologo",
                                "LibreOffice Writer", None, "f", [(["Window", "New Window"], "opens a second window",
                                                                   more_windows(session))])
 
@@ -5771,9 +5769,14 @@ xdg-open "$1"
           before_request(lambda: session.press("t", "Control_L")), expected=False)
 
     def open_window():
-        """Opens another window of the terminal, which then has the focus."""
+        """Opens another window of the terminal and focuses it."""
+        known = {w["id"] for w in session.windows(PTYXIS)}
         session.press("n", "Control_L")
-        wait_for(lambda: focused().get("app") == PTYXIS and focused()["id"] != terminal["id"], 10)
+        opened = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] not in known and w["width"] > 0), 10)
+        # Mutter does not focus the window when both keys are released before Ptyxis requests its activation token.
+        if opened:
+            focus(opened)
+        checks.check("another window of the terminal has the focus", bool(opened) and focused().get("id") == opened["id"], str(window_summary(focused())))
 
     # The first tab is the active one of the window again.
     focus(terminal)
