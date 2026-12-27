@@ -203,6 +203,12 @@ The tests:
                   With focus-new-windows set to strict, the window which "Search online" in the search of the overview
                   opens receives the focus, when Firefox starts and when it runs already, which needs
                   patches/gnome-shell-ubuntu-extensions/web-search-keep-event-time.patch.
+  search-result-focus
+                  With focus-new-windows set to strict, a page of Settings chosen in the search of the overview opens
+                  with the focus, when Settings is closed, open on the workspace and open on another one, which needs
+                  patches/gnome-shell/search-result-activates-single-window.patch and SingleMainWindow in the desktop
+                  entry of Settings, as configure-gnome-desktop.sh sets it. A result of Calculator is copied and opens
+                  no window.
   login-desktop-focus
                   After logging in without any window, the overview is closed and the desktop has the keyboard focus, so
                   that Down and Return open the file on it, with Ubuntu's extensions alone and with Just Perfection and
@@ -520,14 +526,14 @@ without the pages and questions of a first start, through /etc/firefox/policies/
 preferences of firefox/policies.json, as Firefox reads only one such file, and /etc/chromium.d/session-test. The tests
 serve their pages from a web server on localhost, and set Firefox as the default browser.
 
-prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and
-Chromium from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
-SESSION_TEST_APPS names them: calculator for calculator-focus and dock-quit-question, signal for
-dock-launch-single-window, global-menu-login, global-menu-signal and global-menu-reenable, gtk for
-looking-glass-focus, text-editor-focus, gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK,
-global-menu-date-menu, global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow,
-global-menu-memory, global-menu-registrar and global-menu-dynamic, gtk and ibus for global-menu-input-method, qt,
-vscode and libreoffice, and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb
+prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and Chromium
+from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
+SESSION_TEST_APPS names them: calculator for calculator-focus, dock-quit-question and search-result-focus, signal for
+dock-launch-single-window, global-menu-login, global-menu-signal and global-menu-reenable, gtk for looking-glass-focus,
+text-editor-focus, gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu,
+global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory,
+global-menu-registrar and global-menu-dynamic, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice,
+and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb
 files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a

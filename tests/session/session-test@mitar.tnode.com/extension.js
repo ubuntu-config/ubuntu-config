@@ -448,6 +448,41 @@ class SessionTest {
     }
 
     /**
+     * Clicks the first result which the search provider of an application has for the text in the search of the overview,
+     * once it was the first one for a second, as the results change with each letter typed.
+     *
+     * @param {string} appId - the ID of the application
+     * @returns {Promise<boolean>} whether there was such a result within about 6 seconds
+     */
+    async clickSearchResult(appId) {
+        const results = Main.overview._overview.controls._searchController._searchResults;
+        let first = null;
+        let since = 0;
+        for (let i = 0; i < 30; i++) {
+            // Web Search Provider has the ID of the browser, and is not remote.
+            const provider = results._providers.find(p => p.isRemoteProvider && p.id === appId);
+            const result = provider?.display?.visible ? provider.display.getFirstResult() : null;
+            if (result !== first) {
+                first = result;
+                since = i;
+            }
+            if (first?.mapped && i - since >= 5) {
+                try {
+                    // eslint-disable-next-line no-await-in-loop
+                    await this._click(first);
+                    return true;
+                } catch {
+                    // GNOME Shell replaced the result before the click.
+                    first = null;
+                }
+            }
+            // eslint-disable-next-line no-await-in-loop
+            await sleep(200);
+        }
+        return false;
+    }
+
+    /**
      * @returns {Promise<string>} the text in the clipboard, as the next paste would insert it
      */
     clipboardText() {

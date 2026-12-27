@@ -6148,6 +6148,77 @@ def web_search_focus(session, checks, out_dir):
 
 
 @test
+def search_result_focus(session, checks, out_dir):
+    """A page of Settings chosen in the search of the overview opens with the focus while another window had it, with
+    focus-new-windows set to strict, when Settings is closed, when its window is on the workspace, and when it is on another
+    one, to which the workspace then switches. The overview closes each time. The search provider of an application receives
+    no activation token, so GNOME Shell activates an application with a single main window before it opens the result
+    (patches/gnome-shell/search-result-activates-single-window.patch). It does not activate other applications: a result of
+    Calculator is copied, and opens no window."""
+    settings = "org.gnome.Settings.desktop"
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+
+    def focused():
+        return find(session.windows(), lambda w: w["focused"])
+
+    def click_result(app, text):
+        """Clicks the first result of an application in the search of the overview, and returns whether it had one."""
+        # GNOME Shell drops the results when it reads the installed applications again, as it does a while after the login,
+        # until the text changes, so the search is repeated.
+        for _ in range(4):
+            session.eval("Main.overview.show(); true")
+            wait_for(lambda: session.eval("Main.overview._shown && !Main.overview._animationInProgress"), 10)
+            session.type_text(text)
+            if session.call("clickSearchResult", app):
+                return True
+            session.eval("Main.overview.hide(); true")
+            wait_for(lambda: not session.eval("Main.overview.visible"), 10)
+        return False
+
+    def open_editor():
+        known = {w["id"] for w in session.windows(TEXT_EDITOR)}
+        session.call("openNewWindow", TEXT_EDITOR)
+        editor = shown_window(session, TEXT_EDITOR, lambda w: w["id"] not in known)
+        return bool(editor and editor["focused"])
+
+    def check_page(where, text, page):
+        checks.check(f"{where}, the search finds the page {page}", click_result(settings, text))
+        shown = wait_for(lambda: (focused() or {}).get("app") == settings, 15)
+        last = wait_for(lambda: page in subprocess.run(["gsettings", "get", "org.gnome.Settings", "last-panel"],
+                                                       capture_output=True, text=True).stdout, 5)
+        checks.check(f"{where}, Settings shows the page {page} with the focus", bool(shown and last),
+                     str([window_summary(w) for w in session.windows()]))
+        # Long enough for the overview to open again.
+        time.sleep(1)
+        checks.check(f"{where}, the overview is closed", not session.eval("Main.overview.visible"))
+
+    session.call("activateWorkspace", 1)
+    checks.check("Text Editor has the focus before the first search", open_editor(), str(window_summary(focused())))
+    windows = session.windows()
+    session.call("clearClipboard")
+    checks.check("the search finds a result of Calculator", click_result(CALCULATOR, "12*34"))
+    copied = wait_for(lambda: "408" in (session.call("clipboardText") or ""), 10)
+    time.sleep(3)
+    checks.check("a result of Calculator is copied and opens no window", bool(copied) and len(session.windows()) == len(windows),
+                 str([session.call("clipboardText"), [window_summary(w) for w in session.windows()]]))
+
+    check_page("when Settings is closed", "keyboard", "keyboard")
+    session.call("activateWindow", windows[0]["id"])
+    check_page("when the window of Settings is on the workspace", "printers", "printers")
+    session.call("activateWorkspace", 4)
+    time.sleep(1)
+    checks.check("Text Editor has the focus on another workspace", open_editor(), str(window_summary(focused())))
+    check_page("when the window of Settings is on another workspace", "keyboard", "keyboard")
+    checks.check("the workspace switches to the one of the window of Settings", session.call("workspaces")["active"] == 1,
+                 str(session.call("workspaces")))
+    checks.check("Settings has one window", len(session.windows(settings)) == 1,
+                 str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
 def slow_launch_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the window of a program launched from the dock has the focus also when it opens
     after more than 15 seconds, when mutter forgot the launch, with patches/mutter/strict-focus-while-unset.patch. GNOME

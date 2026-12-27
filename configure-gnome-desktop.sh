@@ -1060,6 +1060,9 @@ install_autostart slack.desktop
 override_desktop_entry signal-desktop.desktop SingleMainWindow=true StartupNotify=true
 override_desktop_entry freetube.desktop StartupNotify=true
 override_desktop_entry Zoom.desktop SingleMainWindow=true StartupNotify=true
+# With SingleMainWindow, GNOME Shell activates Settings before its search provider opens a page chosen in the search of the
+# overview, so that the page has the focus (patches/gnome-shell/search-result-activates-single-window.patch).
+override_desktop_entry org.gnome.Settings.desktop SingleMainWindow=true
 # Zoom runs through Xwayland by default, where it cannot use an activation token.
 set_zoom_setting xwayland false
 # The global menu in the top bar (gnome-extensions/global-menu@mitar.tnode.com) needs its registrar to run before the

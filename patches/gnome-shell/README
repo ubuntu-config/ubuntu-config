@@ -300,3 +300,17 @@ quit-action-token.patch
     dock-quit-question checks it with the three applications.
 
     Reported as https://gitlab.gnome.org/GNOME/gnome-shell/-/issues/9603.
+
+search-result-activates-single-window.patch
+    Gives the focus to the window in which an application shows a result chosen in the search of the
+    overview, with focus-new-windows set to strict, when the application has only one main window
+    (SingleMainWindow in its desktop entry), such as Settings, for which configure-gnome-desktop.sh sets
+    that key. GNOME Shell only tells the application's search provider to open the result, through
+    org.gnome.Shell.SearchProvider2, which has no activation token. The patch activates the application
+    first, as a click on its icon does. The results of other applications stay as they are: activating
+    Calculator, whose results only copy a number, would open a window, and activating Files a second
+    one.
+
+    GNOME Shell's main branch has the same interface (checked on 2026-12-27). The session test
+    search-result-focus checks Settings when it is closed, open on the workspace and open on another
+    one, and that a result of Calculator opens no window.

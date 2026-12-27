@@ -1,0 +1,72 @@
+Description: Search: Launch a single-window application before opening its search result.
+ A click on a result of an application in the search of the overview tells the application's search provider to open
+ the result. The interface of the search providers has no activation token, so with focus-new-windows set to strict,
+ mutter did not give the focus to the window which the application opened or raised, such as the one of Settings for
+ one of its pages.
+ .
+ An application which has only one main window, as its desktop entry says with SingleMainWindow, shows every result in
+ that window. It is now activated first, as with a click on its icon, which gives its window the focus, and the search
+ provider is told to open the result after that. Nothing changes for other applications, whose results can open further
+ windows, as in Files, or none, as in Calculator. The same holds for a click on the icon next to the results.
+ .
+ Activating a window hides the overview already, so the overview is now hidden after a result was chosen, and not
+ toggled, which showed it again.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-27
+---
+--- a/js/ui/remoteSearch.js
++++ b/js/ui/remoteSearch.js
+@@ -315,7 +315,18 @@
+         }
+     }
+ 
++    // The search provider receives no activation token, so a window which it
++    // opens or raises can be refused the focus. An application which has only
++    // one main window shows every result in it, so it is activated first, like
++    // with a click on its icon, which does give the window the focus. The
++    // results of other applications can open further windows, or none.
++    _activateSingleWindowApp() {
++        if (this.appInfo.get_boolean('SingleMainWindow'))
++            Shell.AppSystem.get_default().lookup_app(this.id)?.activate();
++    }
++
+     activateResult(id) {
++        this._activateSingleWindowApp();
+         this.proxy.ActivateResultAsync(id).catch(logError);
+     }
+ 
+@@ -335,11 +346,13 @@
+     }
+ 
+     activateResult(id, terms) {
++        this._activateSingleWindowApp();
+         this.proxy.ActivateResultAsync(
+             id, terms, global.get_current_time()).catch(logError);
+     }
+ 
+     launchSearch(terms) {
++        this._activateSingleWindowApp();
+         this.proxy.LaunchSearchAsync(
+             terms, global.get_current_time()).catch(logError);
+     }
+--- a/js/ui/search.js
++++ b/js/ui/search.js
+@@ -65,7 +65,7 @@
+             St.Clipboard.get_default().set_text(
+                 St.ClipboardType.CLIPBOARD, this.metaInfo.clipboardText);
+         }
+-        Main.overview.toggle();
++        Main.overview.hide();
+     }
+ });
+ 
+@@ -300,7 +300,7 @@
+         this.providerInfo.connect('clicked', () => {
+             this.providerInfo.animateLaunch();
+             provider.launchSearch(this._terms);
+-            Main.overview.toggle();
++            Main.overview.hide();
+         });
+ 
+         this._container.add_child(this.providerInfo);

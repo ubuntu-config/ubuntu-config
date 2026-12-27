@@ -956,7 +956,7 @@ every day.
 
 Some windows which the user opens still have no focus: of Visual Studio Code, VLC and other applications whose desktop
 entries do not announce that they use the token (`StartupNotify`), of LibreOffice started by a command, and of a result
-of an application's search provider in the overview, like a page of Settings.
+in the search of the overview when its application can have several windows, like a folder in Files.
 
 #### A launched application receives the focus
 
@@ -979,6 +979,9 @@ of an application's search provider in the overview, like a page of Settings.
   click, which mutter refuses. It is patched to keep the time ([issue
   1](https://gitlab.gnome.org/Community/Ubuntu/gnome-shell-web-search-provider/-/work_items/1),
   `patches/gnome-shell-ubuntu-extensions/`).
+- GNOME Shell tells an application to open its result in the search of the overview, like a page of Settings, without a
+  token. It is patched to activate the application first when its desktop entry says that it has a single main window
+  (`patches/gnome-shell/search-result-activates-single-window.patch`).
 - GTK 4 replaced the token of a launch, so Text Editor launched from the dock had no focus, and requested none for a
   window opened from a menu. It is patched with [merge request
   9269](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9269) and [merge request
@@ -988,9 +991,9 @@ Signal, FreeTube and Zoom run only once, but their desktop entries do not tell G
 from the dock on another workspace, started them a second time, and GNOME refused the focus to the window which the
 running application then showed. `configure-gnome-desktop.sh` therefore writes copies of their entries with the missing
 keys (`SingleMainWindow` and `StartupNotify`) into `/usr/local/share/applications`, where they hide the entries of the
-packages. After an update which changes the entry of a package, run the script again. The script also has Zoom run
-natively on Wayland (`xwayland` set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use the
-activation token of its launch.
+packages. Settings has such a copy too, for the results in the search of the overview. After an update which changes the
+entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland` set to `false` in
+`~/.config/zoomus.conf`), as through Xwayland it cannot use the activation token of its launch.
 
 #### Commands and links in the terminal pass the focus on
 

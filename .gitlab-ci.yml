@@ -393,6 +393,7 @@ test_session:
       - TEST:
           - calculator-focus
           - dock-quit-question
+          - search-result-focus
         SESSION_TEST_APPS: calculator
       - TEST: thunderbird-primary-password
         SESSION_TEST_APPS: thunderbird

@@ -195,12 +195,20 @@ with open(sys.argv[2], "w") as file:
 EOF
 fi
 
-# Signal's desktop entry says that it has a single main window, as the copy configure-gnome-desktop.sh installs does.
-if [ -e /usr/share/applications/signal-desktop.desktop ]; then
+# The desktop entries of Signal and Settings say that they have a single main window, as the copies
+# configure-gnome-desktop.sh installs do.
+override_desktop_entry() {
+  local entry=/usr/share/applications/$1 options=() key
+  shift
+  [ -e "$entry" ] || return 0
+  for key in "$@"; do
+    options+=(--set-key="$key" --set-value=true)
+  done
   mkdir -p /usr/local/share/applications
-  desktop-file-install --dir=/usr/local/share/applications --set-key=SingleMainWindow --set-value=true \
-    --set-key=StartupNotify --set-value=true /usr/share/applications/signal-desktop.desktop
-fi
+  desktop-file-install --dir=/usr/local/share/applications "${options[@]}" "$entry"
+}
+override_desktop_entry signal-desktop.desktop SingleMainWindow StartupNotify
+override_desktop_entry org.gnome.Settings.desktop SingleMainWindow
 
 # The extension through which the tests drive GNOME Shell, for every user of the container.
 rm -rf /usr/share/gnome-shell/extensions/session-test@mitar.tnode.com
