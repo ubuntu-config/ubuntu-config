@@ -4970,9 +4970,8 @@ def global_menu_libreoffice(session, checks, out_dir):
         f'<value>{version.group(1) if version else ""}</value></prop></item>\n'
         '</oor:items>\n')
     # The splash screen, which comes first, has the title "LibreOffice" with the version.
-    # While the desktop has the focus, Desktop Icons NG activates the window of the document as the splash screen closes, before
-    # the window is shown. Mutter then treats the activation token of the command as outdated, and with strict, the window has
-    # no focus. ding-leave-focus-to-launches.patch prevents that only for launches with an application ID.
+    # At its first start with a new profile, LibreOffice can show its Start Center for a moment, which uses the activation token,
+    # so with strict, the window of the document has no focus.
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'smart'")
     return electron_or_browser(session, checks, "LibreOffice", "env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore",
                                "LibreOffice Writer", None, "f", [(["Window", "New Window"], "opens a second window",
@@ -6221,6 +6220,40 @@ def search_result_focus(session, checks, out_dir):
 
 
 @test
+def splash_screen_focus(session, checks, out_dir):
+    """A command which shows a splash screen first opens its window with the focus, with focus-new-windows set to strict, when
+    the desktop had the focus: on an empty workspace, and on one with a window which does not have the focus. The end of the
+    splash screen, which had no focus, must not make Desktop Icons NG activate a window, as mutter counts that as activity of
+    the user after the launch (patches/gnome-shell-ubuntu-extensions/ding-leave-focus-to-launches.patch). The program is
+    apps/splashapp.py."""
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+
+    def check_start(where):
+        checks.check(f"{where}, the desktop has the focus", bool(wait_for(lambda: desktop_focused(session), 10)),
+                     str([window_summary(w) for w in session.windows()]))
+        known = {w["id"] for w in session.windows()}
+        session.call("spawnCommandLine", f"python3 {APPS_DIR}/splashapp.py")
+        splash = wait_for(lambda: find(session.windows(), lambda w: w["title"] == "splash-screen" and w["width"] > 0), 20)
+        checks.check(f"{where}, the splash screen opens without the focus", bool(splash and not splash["focused"]),
+                     str(window_summary(splash)))
+        window = shown_window(session, None, lambda w: w["title"] == "splash-document" and w["id"] not in known)
+        checks.check(f"{where}, the window after the splash screen has the focus", bool(window and window["focused"]),
+                     str([window_summary(w) for w in session.windows()]))
+
+    session.call("activateWorkspace", 1)
+    check_start("on an empty workspace")
+    session.call("activateWorkspace", 3)
+    session.call("openNewWindow", TEXT_EDITOR)
+    editor = shown_window(session, TEXT_EDITOR, lambda w: True)
+    checks.check("Text Editor has a window on another workspace", bool(editor), str(window_summary(editor)))
+    session.call("activateDesktopWindow", session.call("desktopWindows")[0]["id"])
+    check_start("on a workspace with a window")
+    session.logout()
+    return {}
+
+
+@test
 def slow_launch_focus(session, checks, out_dir):
     """With focus-new-windows set to strict, the window of a program launched from the dock has the focus also when it opens
     after more than 15 seconds, when mutter forgot the launch, with patches/mutter/strict-focus-while-unset.patch. GNOME
@@ -6432,6 +6465,57 @@ def dock_launch_single_window(session, checks, out_dir):
         checks.check(f"{where}, the window of Signal stays on its workspace, which is shown",
                      [w["workspace"] for w in windows] == [1] and session.call("workspaces")["active"] == 1,
                      str([window_summary(w) for w in windows]))
+    session.logout()
+    return {}
+
+
+# Applications which use the activation token of their launch, while their desktop entries do not say so.
+STARTUP_NOTIFY_APPS = ["gnome-language-selector.desktop", "org.gnome.Extensions.desktop", "org.remmina.Remmina.desktop",
+                       "update-manager.desktop"]
+
+
+@test
+def dock_launch_startup_notify(session, checks, out_dir):
+    """Each of STARTUP_NOTIFY_APPS, clicked in Ubuntu Dock, opens its window with the focus while another window had it, with
+    focus-new-windows set to strict and with the keys which configure-gnome-desktop.sh adds to its desktop entry. The launch
+    is complete then, and GNOME does not show the busy pointer any longer, as it does for 15 seconds after the launch of an
+    application which does not use its token. A click on another workspace focuses the same window."""
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.gsettings("org.gnome.shell", "favorite-apps", str(STARTUP_NOTIFY_APPS))
+    session.login()
+
+    def open_terminal():
+        known = {w["id"] for w in session.windows(PTYXIS)}
+        session.call("openNewWindow", PTYXIS)
+        terminal = shown_window(session, PTYXIS, lambda w: w["id"] not in known)
+        return bool(terminal and terminal["focused"])
+
+    def pending(app):
+        """Returns whether the launch of an application is not complete."""
+        return session.eval("imports.gi.Shell.WindowTracker.get_default().get_startup_sequences().some(sequence => "
+                            f"sequence.get_application_id()?.endsWith('/{app}') && !sequence.get_completed())")
+
+    for index, app in enumerate(STARTUP_NOTIFY_APPS):
+        # Two workspaces for each application, so that no window of the one before is there.
+        own, other = 2 * index, 2 * index + 1
+        session.call("activateWorkspace", own)
+        checks.check(f"{app}: a terminal has the focus before the launch", open_terminal())
+        session.call("clickDockIcon", app)
+        window = wait_for(lambda: find(session.windows(app), lambda w: w["focused"] and w["width"] > 0), 40)
+        checks.check(f"{app}: its window has the focus", bool(window), str([window_summary(w) for w in session.windows()]))
+        checks.check(f"{app}: the launch is complete", bool(wait_for(lambda: not pending(app), 5)))
+        if not window:
+            continue
+        # Long enough for the application to finish starting.
+        time.sleep(3)
+        session.call("activateWorkspace", other)
+        time.sleep(1)
+        checks.check(f"{app}: a terminal has the focus on another workspace", open_terminal())
+        session.call("clickDockIcon", app)
+        focused = wait_for(lambda: find(session.windows(app), lambda w: w["focused"]), 15)
+        checks.check(f"{app}: a click on another workspace focuses the same window",
+                     bool(focused) and focused["id"] == window["id"] and session.call("workspaces")["active"] == own,
+                     str([window_summary(w) for w in session.windows()]))
     session.logout()
     return {}
 

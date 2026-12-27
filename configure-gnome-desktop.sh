@@ -1063,6 +1063,15 @@ override_desktop_entry Zoom.desktop SingleMainWindow=true StartupNotify=true
 # With SingleMainWindow, GNOME Shell activates Settings before its search provider opens a page chosen in the search of the
 # overview, so that the page has the focus (patches/gnome-shell/search-result-activates-single-window.patch).
 override_desktop_entry org.gnome.Settings.desktop SingleMainWindow=true
+# These applications give the focus to their window with the activation token of a launch, but their entries do not say so, and
+# GNOME requests no token without StartupNotify. An application which never uses the token, like VLC, shows the busy pointer
+# for 15 seconds with that key, so it does not have it. Software Updater does not pass the token on to its first process.
+override_desktop_entry gnome-language-selector.desktop StartupNotify=true
+override_desktop_entry naps2.desktop StartupNotify=true
+override_desktop_entry org.gnome.Extensions.desktop StartupNotify=true
+override_desktop_entry org.remmina.Remmina.desktop StartupNotify=true
+override_desktop_entry proton.vpn.app.gtk.desktop StartupNotify=true
+override_desktop_entry update-manager.desktop SingleMainWindow=true StartupNotify=true
 # Zoom runs through Xwayland by default, where it cannot use an activation token.
 set_zoom_setting xwayland false
 # The global menu in the top bar (gnome-extensions/global-menu@mitar.tnode.com) needs its registrar to run before the

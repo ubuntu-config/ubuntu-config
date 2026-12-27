@@ -382,6 +382,7 @@ test_session:
           - workspace-switch-vertical
       - TEST:
           - looking-glass-focus
+          - splash-screen-focus
           - fixed-size-window-centered
           - text-editor-focus
           - gtk-activation-token
@@ -395,6 +396,8 @@ test_session:
           - dock-quit-question
           - search-result-focus
         SESSION_TEST_APPS: calculator
+      - TEST: dock-launch-startup-notify
+        SESSION_TEST_APPS: startup-notify
       - TEST: thunderbird-primary-password
         SESSION_TEST_APPS: thunderbird
 

@@ -7,13 +7,16 @@ Description: Desktop Icons NG: Activate no window while an application starts or
  closed a splash screen before its window opened, as LibreOffice does.
  .
  The extension now activates a window only while a desktop window or no window has the keyboard focus, and while no
- application is starting. Upstream removed the activation with its port to GTK 4 (commit aa27c4a5), but with GNOME 50
- the overview which GNOME Shell shows at login then stays open, as Main.activateWindow() closes it, and with an extension
- which closes that overview, no window has the keyboard focus after it.
+ application is starting. It also activates none after a window closed which did not have the focus. A command run
+ with Alt+F2 or a shortcut starts no application which GNOME Shell knows, so when LibreOffice was started that way on
+ an empty workspace, the end of its splash screen still led to an activation. Upstream removed the activation with its
+ port to GTK 4 (commit aa27c4a5), but with GNOME 50 the overview which GNOME Shell shows at login then stays open, as
+ Main.activateWindow() closes it, and with an extension which closes that overview, no window has the keyboard focus
+ after it.
 Author: Mitar
 Bug: https://gitlab.com/rastersoft/desktop-icons-ng/-/issues/362
 Forwarded: no
-Last-Update: 2026-12-25
+Last-Update: 2026-12-27
 ---
 --- a/subprojects/desktop-icons-ng/emulateX11WindowType.js
 +++ b/subprojects/desktop-icons-ng/emulateX11WindowType.js
@@ -25,7 +28,20 @@ Last-Update: 2026-12-25
  import * as Main from 'resource:///org/gnome/shell/ui/main.js'
  
  
-@@ -424,6 +425,17 @@ export class EmulateX11WindowType {
+@@ -331,7 +332,11 @@
+             if (before && before.customJS_ding && before.customJS_ding._keepAtBottom) {
+                 this._focusAfterClose = before;
+             }
+-            this._refreshWindows(true);
++            // Only a window which had the focus can leave it to the desktop. An application can close a splash screen before
++            // its window opens, and an activation then would keep that window from receiving the focus, see
++            // _focusBelongsElsewhere(). The focus can also have moved away already.
++            const focus = global.display.focus_window;
++            this._refreshWindows(!window || window.has_focus() || !focus || this._focusedBefore.get(focus) === window);
+         });
+         /* Something odd happens with "stick" when using popup submenus, so
+            this implements the same functionality
+@@ -427,6 +432,17 @@
          window.customJS_ding = null;
      }
  
@@ -43,7 +59,7 @@ Last-Update: 2026-12-25
      _refreshWindows(checkWorkspace) {
          if (!this._activate_window_ID) {
              this._activate_window_ID = GLib.idle_add(GLib.PRIORITY_LOW, () => {
-@@ -437,7 +449,7 @@ export class EmulateX11WindowType {
+@@ -440,7 +456,7 @@
                      if (checkWorkspace && desktop && this._windowList.includes(desktop) &&
                          desktop.located_on_workspace(activeWorkspace)) {
                          Main.activateWindow(desktop);

@@ -95,6 +95,11 @@ The tests:
                   has, on its workspace and from another one, with the keys configure-gnome-desktop.sh adds to
                   Signal's desktop entry. The dock otherwise starts Signal again, and its window does not receive the
                   focus.
+  dock-launch-startup-notify
+                  With focus-new-windows set to strict, Language Support, Extensions, Remmina and Software Updater,
+                  clicked in Ubuntu Dock, open their window with the focus, and the launch is complete then, so the
+                  busy pointer ends. A click on another workspace focuses the same window. This needs the keys which
+                  configure-gnome-desktop.sh adds to their desktop entries.
   ptyxis-quit     Ctrl+Q, which configure-ptyxis.sh binds to the quit action of patches/ptyxis/quit-action.patch, asks
                   first while a program runs in a tab of another window, and cancelling changes nothing. Confirmed,
                   Ptyxis quits, and its next start restores both windows to their workspaces, also the one with the
@@ -192,6 +197,10 @@ The tests:
                   With focus-new-windows set to strict, a program launched from the dock which opens its window only
                   after 17 seconds receives the focus, which needs patches/mutter/strict-focus-while-unset.patch. It
                   does not when another window was used meanwhile.
+  splash-screen-focus
+                  With focus-new-windows set to strict, the window which apps/splashapp.py opens after its splash
+                  screen has the focus when the desktop had it before, on an empty workspace and on one with a window,
+                  which needs patches/gnome-shell-ubuntu-extensions/ding-leave-focus-to-launches.patch.
   run-dialog-focus
                   With focus-new-windows set to strict, the window of a program started with the Alt+F2 dialog receives
                   the focus, which needs patches/gnome-shell/spawn-commands-in-scope.patch.
@@ -528,9 +537,10 @@ serve their pages from a web server on localhost, and set Firefox as the default
 
 prepare-container.sh installs the session and the patched packages, so it needs the .deb files built here, and Chromium
 from the xtradeb repository in sources.list.d/. Some tests need further applications, which it installs when
-SESSION_TEST_APPS names them: calculator for calculator-focus, dock-quit-question and search-result-focus, signal for
-dock-launch-single-window, global-menu-login, global-menu-signal and global-menu-reenable, gtk for looking-glass-focus,
-text-editor-focus, gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu,
+SESSION_TEST_APPS names them: calculator for calculator-focus, dock-quit-question and search-result-focus,
+startup-notify for dock-launch-startup-notify, signal for dock-launch-single-window, global-menu-login,
+global-menu-signal and global-menu-reenable, gtk for looking-glass-focus, splash-screen-focus, text-editor-focus,
+gtk-activation-token, xdg-open-focus, ptyxis-command-focus, the tests of GTK, global-menu-date-menu,
 global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory,
 global-menu-registrar and global-menu-dynamic, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice,
 and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb

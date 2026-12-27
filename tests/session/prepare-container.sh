@@ -21,6 +21,7 @@
 #   qt            PyQt6, with Qt's Wayland platform
 #   gtk           GTK 3 and GTK 4 for Python
 #   calculator    GNOME Calculator
+#   startup-notify  Extensions, Language Support, Remmina and Software Updater, whose desktop entries lack StartupNotify
 #   ibus          IBus with its Pinyin engine, an input method which composes Chinese text from the letters typed
 #   thunderbird   Thunderbird, from a DEBS_DIR, as Ubuntu has it only as a snap
 
@@ -63,6 +64,7 @@ for app in ${SESSION_TEST_APPS:-}; do
     gtk) apps+=(gir1.2-gtk-3.0 gir1.2-gtk-4.0) ;;
     calculator) apps+=(gnome-calculator) ;;
     ibus) apps+=(ibus ibus-libpinyin) ;;
+    startup-notify) apps+=(gnome-shell-extension-prefs language-selector-gnome remmina update-manager) ;;
     thunderbird) thunderbird=1 ;;
     *) echo "unknown application $app in SESSION_TEST_APPS" >&2; exit 2 ;;
   esac
@@ -195,20 +197,16 @@ with open(sys.argv[2], "w") as file:
 EOF
 fi
 
-# The desktop entries of Signal and Settings say that they have a single main window, as the copies
-# configure-gnome-desktop.sh installs do.
-override_desktop_entry() {
-  local entry=/usr/share/applications/$1 options=() key
-  shift
-  [ -e "$entry" ] || return 0
-  for key in "$@"; do
-    options+=(--set-key="$key" --set-value=true)
+# The desktop entries which configure-gnome-desktop.sh overrides, with the keys it sets.
+while read -r _ entry keys; do
+  [ -e "/usr/share/applications/$entry" ] || continue
+  options=()
+  for key in $keys; do
+    options+=("--set-key=${key%%=*}" "--set-value=${key#*=}")
   done
   mkdir -p /usr/local/share/applications
-  desktop-file-install --dir=/usr/local/share/applications "${options[@]}" "$entry"
-}
-override_desktop_entry signal-desktop.desktop SingleMainWindow StartupNotify
-override_desktop_entry org.gnome.Settings.desktop SingleMainWindow
+  desktop-file-install --dir=/usr/local/share/applications "${options[@]}" "/usr/share/applications/$entry"
+done < <(grep '^override_desktop_entry ' "$REPO_DIR/configure-gnome-desktop.sh")
 
 # The extension through which the tests drive GNOME Shell, for every user of the container.
 rm -rf /usr/share/gnome-shell/extensions/session-test@mitar.tnode.com

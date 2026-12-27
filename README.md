@@ -993,9 +993,10 @@ Signal, FreeTube and Zoom run only once, but their desktop entries do not tell G
 from the dock on another workspace, started them a second time, and GNOME refused the focus to the window which the
 running application then showed. `configure-gnome-desktop.sh` therefore writes copies of their entries with the missing
 keys (`SingleMainWindow` and `StartupNotify`) into `/usr/local/share/applications`, where they hide the entries of the
-packages. Settings has such a copy too, for the results in the search of the overview. After an update which changes the
-entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland` set to `false` in
-`~/.config/zoomus.conf`), as through Xwayland it cannot use the activation token of its launch.
+packages. Language Support, Software Updater, Remmina, NAPS2, Extensions and Proton VPN have such copies too, as GNOME
+gives them no token without `StartupNotify`, and Settings for the results in the search of the overview. After an update
+which changes the entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland`
+set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use the activation token of its launch.
 
 #### Commands and links in the terminal pass the focus on
 
