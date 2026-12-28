@@ -542,6 +542,49 @@ key-serials-until-next-press.patch
 
     Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5347.
 
+attention-other-workspace.patch
+    Keeps mutter from marking windows as demanding attention when the user goes to their workspace for
+    the first time since they opened. mutter decides whether a new window receives the focus when it
+    shows the window for the first time, and a window which opened on another workspace is shown when
+    the user goes there. With focus-new-windows set to strict, mutter then refused the focus to each of
+    them and marked the ones which overlapped the focused window, and GNOME Shell announced each with a
+    notification. That happened to all windows restored to other workspaces after a login. With smart,
+    each of them received the focus in turn.
+
+    With the patch, a window placed while another workspace is active is not new anymore, and going to
+    its workspace gives the focus to the window used last there.
+
+    The test /wayland/toplevel/attention/other-workspace is added to src/tests/wayland-unit-tests.c,
+    which runs during the build. After a version bump, check that implement_showing() in
+    src/core/window.c still places windows which it hides.
+
+attention-restored-windows.patch
+    Keeps mutter from marking a window which a program restores on the current workspace as demanding
+    attention. mutter marks a new window which overlaps the focused one and does not receive the focus,
+    which with focus-new-windows set to strict was every restored window except the first one. The patch
+    leaves out windows restored with the session management protocol, as Firefox and Ptyxis restore
+    theirs. Other new windows are marked as before.
+
+    The test /wayland/toplevel/attention/restored is added to src/tests/wayland-unit-tests.c, which runs
+    during the build. After a version bump, check that meta_window_show() in src/core/window.c still
+    marks windows on its own, and that on_restore_toplevel() in
+    src/wayland/meta-wayland-xdg-session-manager.c still knows when a window was restored.
+
+attention-focused-window.patch
+    Keeps mutter from marking the window which has the focus as demanding attention. mutter marks a
+    window which a program activates with a token which is not valid, and removes the mark only when the
+    window receives the focus, so the focused window kept it. Firefox activates the window it opens for
+    a launch with the token of the launch, and then once more with one it requested itself, which is
+    not valid.
+
+    The test /wayland/toplevel/attention/focused is added to src/tests/wayland-unit-tests.c, which runs
+    during the build.
+
+Each of the tests of these three patches fails without its patch. The session test restored-attention
+checks all three with Ptyxis and Firefox. Ubuntu Dock goes through the windows which demand attention
+first, so without the patches, each click on the icon of Firefox or Ptyxis focused another of its windows
+until none was marked anymore. The patches are not reported upstream.
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu

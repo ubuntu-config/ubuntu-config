@@ -1,0 +1,135 @@
+Description: Do not mark a window restored from a session as demanding attention.
+ mutter marks a new window which does not receive the focus and overlaps the focused window as demanding attention, so
+ that the user notices it, and GNOME Shell announces it with a notification. With focus-new-windows set to strict, that
+ happened to every window which a client restored on the current workspace, except the first one. Such a window is put
+ back where it was, which needs no attention.
+ .
+ The test /wayland/toplevel/attention/restored checks that a new window under the focused one demands attention, and
+ that a restored one there does not. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-28
+---
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -2993,14 +2993,15 @@
+ 
+       /* If the window will be obscured by the focus window, then the
+        * user might not notice the window appearing so set the
+-       * demands attention hint.
++       * demands attention hint. A window restored from a session is
++       * put back where it was, which needs no attention.
+        *
+        * We set the hint ourselves rather than calling
+        * meta_window_set_demands_attention() because that would cause
+        * a recalculation of overlap, and a call to set_net_wm_state()
+        * which we are going to call ourselves here a few lines down.
+        */
+-      if (overlap)
++      if (overlap && !window->restored_from_session)
+         {
+           if (!window->wm_state_demands_attention)
+             {
+--- a/src/core/window-private.h
++++ b/src/core/window-private.h
+@@ -559,6 +559,9 @@
+   /* whether or not the window is from a program running on another machine */
+   guint is_remote : 1;
+ 
++  /* whether the window is restored from the saved session of its client */
++  guint restored_from_session : 1;
++
+   /* whether focus should be restored on map */
+   guint restore_focus_on_map : 1;
+ 
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -3266,6 +3266,69 @@
+ }
+ 
+ static void
++toplevel_attention_restored (void)
++{
++  MetaSessionManager *session_manager =
++    meta_context_get_session_manager (test_context);
++  MetaDisplay *display = meta_context_get_display (test_context);
++  g_autoptr (GSettings) wm_prefs = NULL;
++  g_autoptr (GError) error = NULL;
++  g_autofree char *session_id = NULL;
++  MetaWaylandTestClient *wayland_test_client;
++  MetaTestClient *client;
++  MetaWindow *window, *focus_window;
++
++  g_signal_connect (session_manager, "session-instantiated",
++                    G_CALLBACK (on_session_instantiated), &session_id);
++  wayland_test_client =
++    meta_wayland_test_client_new (test_context, "xdg-session-management-restore");
++  wait_for_sync_point (0);
++  meta_wayland_test_driver_emit_sync_event (test_driver, 0);
++  meta_wayland_test_client_finish (wayland_test_client);
++  g_assert_nonnull (session_id);
++
++  wm_prefs = g_settings_new ("org.gnome.desktop.wm.preferences");
++  g_settings_set_enum (wm_prefs, "focus-new-windows",
++                       G_DESKTOP_FOCUS_NEW_WINDOWS_STRICT);
++
++  client = meta_test_client_new (test_context, "attention-restored",
++                                 META_WINDOW_CLIENT_TYPE_WAYLAND, &error);
++  g_assert_no_error (error);
++  focus_window = show_test_window (client, "focused");
++  meta_window_maximize (focus_window);
++  meta_wait_for_effects (focus_window);
++
++  g_test_message ("A new window under the focused one demands attention");
++  window = show_test_window (client, "new");
++  g_assert_true (window->wm_state_demands_attention);
++
++  g_test_message ("A restored one does not");
++  wayland_test_client =
++    meta_wayland_test_client_new_with_args (test_context,
++                                            "xdg-session-management-restore",
++                                            session_id,
++                                            NULL);
++  wait_for_sync_point (0);
++  window = find_client_window ("toplevel1");
++  g_assert_nonnull (window);
++  while (meta_window_is_hidden (window))
++    g_main_context_iteration (NULL, TRUE);
++  meta_wait_for_effects (window);
++  g_assert_true (meta_display_get_focus_window (display) == focus_window);
++  g_assert_false (window->wm_state_demands_attention);
++
++  g_signal_handlers_disconnect_by_func (session_manager,
++                                        on_session_instantiated,
++                                        &session_id);
++  meta_wayland_test_driver_emit_sync_event (test_driver, 0);
++  meta_wayland_test_client_finish (wayland_test_client);
++  meta_test_client_quit (client, &error);
++  g_assert_no_error (error);
++  meta_test_client_destroy (client);
++  g_settings_reset (wm_prefs, "focus-new-windows");
++}
++
++static void
+ init_tests (void)
+ {
+   g_test_add_func ("/wayland/color-representation/state",
+@@ -3328,6 +3391,8 @@
+                    toplevel_activation_shortcut_outdated);
+   g_test_add_func ("/wayland/toplevel/strict-focus-while-unset",
+                    toplevel_strict_focus_while_unset);
++  g_test_add_func ("/wayland/toplevel/attention/restored",
++                   toplevel_attention_restored);
+   g_test_add_func ("/wayland/toplevel/attention/other-workspace",
+                    toplevel_attention_other_workspace);
+   g_test_add_func ("/wayland/startup-sequence/timeout-while-grabbed",
+--- a/src/wayland/meta-wayland-xdg-session-manager.c
++++ b/src/wayland/meta-wayland-xdg-session-manager.c
+@@ -87,6 +87,7 @@
+   if (!meta_session_state_restore_window (session_state, name, window))
+     return FALSE;
+ 
++  window->restored_from_session = TRUE;
+   meta_wayland_xdg_toplevel_set_hint_restored (xdg_toplevel);
+ 
+   return TRUE;

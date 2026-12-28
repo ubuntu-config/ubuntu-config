@@ -1004,6 +1004,14 @@ gives them no token without `StartupNotify`, and Settings for the results in the
 which changes the entry of a package, run the script again. The script also has Zoom run natively on Wayland (`xwayland`
 set to `false` in `~/.config/zoomus.conf`), as through Xwayland it cannot use the activation token of its launch.
 
+#### Restored windows demand no attention
+
+With `strict`, mutter marked the windows which applications restore as demanding attention, the ones on the current
+workspace right away and the others when the user went to their workspace, and GNOME showed a notification for each. A
+click on the icon in the dock then focused another of these windows each time. Mutter is patched to mark neither
+restored windows nor windows which opened earlier on another workspace, and never the focused window
+(`patches/mutter/`).
+
 #### Links and files opened from the terminal receive the focus
 
 A browser or another application which `xdg-open` launches from the terminal receives the focus, also when a program

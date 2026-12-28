@@ -90,6 +90,12 @@ The tests:
                   icon in Ubuntu Dock opens a new window on the current workspace, which needs
                   workspace-agnostic-urgent-windows off, as configure-gnome-desktop.sh sets it. A click on the
                   notification that the window is ready goes to that window.
+  restored-attention
+                  With focus-new-windows set to strict, Ptyxis and Firefox restore two windows on the current workspace
+                  and two on another one, and none of them demands attention: not after the start, and not once the
+                  user goes to the other workspace, nor does the window opened for the launch. Each click on the icon in
+                  Ubuntu Dock then keeps the focus on that window. It needs attention-other-workspace.patch,
+                  attention-restored-windows.patch and attention-focused-window.patch of patches/mutter/.
   dock-launch-single-window
                   With another window focused, a click on Signal's icon in Ubuntu Dock focuses the one window Signal
                   has, on its workspace and from another one, with the keys configure-gnome-desktop.sh adds to
@@ -572,9 +578,9 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
-        dock-launch-new-window dock-click-attention ptyxis-quit shutdown lock-screen lock-reply lid-open \
-        resume-idle-mode workspace-attention overview-launch-focus launch-focus-window-closed focus-after-close \
-        slow-launch-focus run-dialog-focus shortcut-focus shortcut-release-focus web-search-focus \
+        dock-launch-new-window dock-click-attention restored-attention ptyxis-quit shutdown lock-screen \
+        lock-reply lid-open resume-idle-mode workspace-attention overview-launch-focus launch-focus-window-closed \
+        focus-after-close slow-launch-focus run-dialog-focus shortcut-focus shortcut-release-focus web-search-focus \
         firefox-primary-password login-desktop-focus portal-inhibit overview-thumbnails restore-monitors \
         desktop-keyboard-monitors desktop-click-and-arrows desktop-selection desktop-preview-and-focus \
         restart-bus portal-after-logout switcher-quick-release switcher-desktops modal-reentrant-pop'

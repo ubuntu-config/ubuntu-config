@@ -347,6 +347,7 @@ test_session:
           - dock-quit-isolated
           - dock-launch-new-window
           - dock-click-attention
+          - restored-attention
           - ptyxis-quit
           - ptyxis-quick-end
           - shutdown

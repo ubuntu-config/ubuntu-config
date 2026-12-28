@@ -1,0 +1,77 @@
+Description: Do not mark the focused window as demanding attention.
+ When a client activates a window with a token which is not valid, mutter marks the window as demanding attention if
+ another window seems to cover it. Only receiving the focus removes the mark, so a window which had the focus already
+ kept it. Firefox activates the window it opens for a launch with the token of the launch, and then once more with a
+ token it requested itself, which is not valid.
+ .
+ The test /wayland/toplevel/attention/focused checks that a covered window with the focus is not marked, and that it is
+ without the focus. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-28
+---
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -7138,6 +7138,12 @@
+   if (window->wm_state_demands_attention)
+     return;
+ 
++  /* Only receiving the focus unsets the hint, so a window which has the focus
++   * already would keep it.
++   */
++  if (window->has_focus)
++    return;
++
+   if (!meta_window_located_on_workspace (window, workspace))
+     {
+       /* windows on other workspaces are necessarily obscured */
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -3329,6 +3329,38 @@
+ }
+ 
+ static void
++toplevel_attention_focused (void)
++{
++  MetaDisplay *display = meta_context_get_display (test_context);
++  g_autoptr (GError) error = NULL;
++  MetaTestClient *client;
++  MetaWindow *window, *above_window;
++
++  client = meta_test_client_new (test_context, "attention-focused",
++                                 META_WINDOW_CLIENT_TYPE_WAYLAND, &error);
++  g_assert_no_error (error);
++  above_window = show_test_window (client, "above");
++  meta_window_maximize (above_window);
++  meta_window_make_above (above_window);
++  window = show_test_window (client, "below");
++  meta_window_focus (window, META_CURRENT_TIME);
++  g_assert_true (meta_display_get_focus_window (display) == window);
++
++  g_test_message ("An obscured window with the focus does not demand attention");
++  meta_window_set_demands_attention (window);
++  g_assert_false (window->wm_state_demands_attention);
++
++  g_test_message ("It does without the focus");
++  meta_window_focus (above_window, META_CURRENT_TIME);
++  meta_window_set_demands_attention (window);
++  g_assert_true (window->wm_state_demands_attention);
++
++  meta_test_client_quit (client, &error);
++  g_assert_no_error (error);
++  meta_test_client_destroy (client);
++}
++
++static void
+ init_tests (void)
+ {
+   g_test_add_func ("/wayland/color-representation/state",
+@@ -3391,6 +3423,8 @@
+                    toplevel_activation_shortcut_outdated);
+   g_test_add_func ("/wayland/toplevel/strict-focus-while-unset",
+                    toplevel_strict_focus_while_unset);
++  g_test_add_func ("/wayland/toplevel/attention/focused",
++                   toplevel_attention_focused);
+   g_test_add_func ("/wayland/toplevel/attention/restored",
+                    toplevel_attention_restored);
+   g_test_add_func ("/wayland/toplevel/attention/other-workspace",

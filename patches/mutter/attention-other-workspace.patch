@@ -1,0 +1,124 @@
+Description: Do not mark a window as demanding attention when its workspace is activated for the first time.
+ mutter decides whether a new window receives the focus when it shows the window for the first time. A window which
+ opened on another workspace is shown when the user activates that workspace. With focus-new-windows set to strict,
+ mutter then refused it the focus and marked it as demanding attention when it overlapped the focused window, which
+ could still be the one of the workspace before, and GNOME Shell announced each such window with a notification. With
+ smart, each of these windows received the focus in turn, instead of only the one used last.
+ .
+ A window which was placed while another workspace was active is now not new anymore when it is shown. Activating its
+ workspace gives the focus to the window used last there, as it does for all other windows.
+ .
+ The test /wayland/toplevel/attention/other-workspace opens two windows on another workspace, activates it, and checks
+ that neither demands attention and that the last one has the focus. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-28
+---
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -2847,6 +2847,16 @@
+         meta_compositor_sync_updates_frozen (window->display->compositor,
+                                              window);
+ 
++      /* A window which opened on another workspace is not new when that
++       * workspace is activated, which focuses the window used last there.
++       */
++      if (window_has_buffer (window) &&
++          (window->placed ||
++           !meta_window_config_is_floating (window->config)) &&
++          !meta_window_located_on_workspace (window,
++                                             window->display->workspace_manager->active_workspace))
++        window->showing_for_first_time = FALSE;
++
+       if (!window->override_redirect)
+         sync_client_window_mapped (window);
+     }
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -3195,6 +3195,77 @@
+ }
+ 
+ static void
++move_to_second_workspace (MetaDisplay *display,
++                          MetaWindow  *window,
++                          gpointer     user_data)
++{
++  meta_window_change_workspace_by_index (window, 1, FALSE);
++}
++
++static void
++toplevel_attention_other_workspace (void)
++{
++  MetaDisplay *display = meta_context_get_display (test_context);
++  MetaWorkspaceManager *workspace_manager =
++    meta_display_get_workspace_manager (display);
++  g_autoptr (GSettings) wm_prefs = NULL;
++  g_autoptr (GError) error = NULL;
++  MetaTestClient *client;
++  MetaWorkspace *workspace;
++  MetaWindow *first, *second;
++  gulong created_handler_id;
++
++  wm_prefs = g_settings_new ("org.gnome.desktop.wm.preferences");
++  g_settings_set_enum (wm_prefs, "focus-new-windows",
++                       G_DESKTOP_FOCUS_NEW_WINDOWS_STRICT);
++  meta_workspace_manager_update_num_workspaces (workspace_manager,
++                                                META_CURRENT_TIME, 2);
++
++  client = meta_test_client_new (test_context, "attention-workspace",
++                                 META_WINDOW_CLIENT_TYPE_WAYLAND, &error);
++  g_assert_no_error (error);
++  show_test_window (client, "focused");
++
++  g_test_message ("Two windows open on another workspace");
++  created_handler_id = g_signal_connect (display, "window-created",
++                                         G_CALLBACK (move_to_second_workspace),
++                                         NULL);
++  meta_test_client_run (client,
++                        "create first csd\n"
++                        "show first\n"
++                        "create second csd\n"
++                        "show second\n");
++  first = meta_test_client_find_window (client, "first", &error);
++  g_assert_no_error (error);
++  second = meta_test_client_find_window (client, "second", &error);
++  g_assert_no_error (error);
++  while (!first->mapped || !second->mapped)
++    g_main_context_iteration (NULL, TRUE);
++  g_signal_handler_disconnect (display, created_handler_id);
++  g_assert_true (first->hidden);
++  g_assert_true (second->hidden);
++
++  g_test_message ("Neither demands attention when that workspace is activated");
++  workspace = meta_workspace_manager_get_workspace_by_index (workspace_manager, 1);
++  meta_workspace_activate (workspace, META_CURRENT_TIME);
++  while (first->hidden || second->hidden)
++    g_main_context_iteration (NULL, TRUE);
++  meta_wait_for_effects (second);
++  g_assert_false (first->wm_state_demands_attention);
++  g_assert_false (second->wm_state_demands_attention);
++  g_assert_true (meta_display_get_focus_window (display) == second);
++
++  workspace = meta_workspace_manager_get_workspace_by_index (workspace_manager, 0);
++  meta_workspace_activate (workspace, META_CURRENT_TIME);
++  meta_test_client_quit (client, &error);
++  g_assert_no_error (error);
++  meta_test_client_destroy (client);
++  meta_workspace_manager_update_num_workspaces (workspace_manager,
++                                                META_CURRENT_TIME, 1);
++  g_settings_reset (wm_prefs, "focus-new-windows");
++}
++
++static void
+ init_tests (void)
+ {
+   g_test_add_func ("/wayland/color-representation/state",
+@@ -3257,6 +3328,8 @@
+                    toplevel_activation_shortcut_outdated);
+   g_test_add_func ("/wayland/toplevel/strict-focus-while-unset",
+                    toplevel_strict_focus_while_unset);
++  g_test_add_func ("/wayland/toplevel/attention/other-workspace",
++                   toplevel_attention_other_workspace);
+   g_test_add_func ("/wayland/startup-sequence/timeout-while-grabbed",
+                    startup_sequence_timeout_while_grabbed);
+   g_test_add_func ("/wayland/toplevel/sessions/basic",

@@ -6496,6 +6496,59 @@ def dock_launch_new_window(session, checks, out_dir):
 
 
 @test
+def restored_attention(session, checks, out_dir):
+    """With focus-new-windows set to strict, none of the windows which Ptyxis and Firefox restore when they start demands
+    attention, which GNOME Shell announces with a notification: not on the current workspace, not on another one once it is
+    activated, and not the window opened for the launch. Each click on the icon in Ubuntu Dock then keeps the focus on that
+    window, while the dock goes through the windows which demand attention first. This needs
+    patches/mutter/attention-other-workspace.patch, patches/mutter/attention-restored-windows.patch and
+    patches/mutter/attention-focused-window.patch."""
+    apps = {"Ptyxis": PTYXIS, "Firefox": FIREFOX}
+    session.gsettings("org.gnome.shell", "favorite-apps", str(list(apps.values())))
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    for name, app in apps.items():
+        for workspace in (1, 4):
+            session.call("activateWorkspace", workspace)
+            for opens in ("clickDockIcon", "openNewWindow"):
+                known = {w["id"] for w in session.windows(app)}
+                session.call(opens, app)
+                window = shown_window(session, app, lambda w: w["id"] not in known, 60)
+                if not window or window["workspace"] != workspace:
+                    checks.check(f"{name} opens a window on workspace {workspace + 1}", False, str(window_summary(window)))
+                    return {}
+                time.sleep(1)
+    # Both applications save their session a few seconds after a change.
+    time.sleep(5)
+    session.logout()
+
+    session.login()
+    for name, app in apps.items():
+        def attention():
+            return [window_summary(w) for w in session.windows(app) if w["demandsAttention"]]
+
+        session.call("activateWorkspace", 1)
+        session.call("clickDockIcon", app)
+        restored = wait_for(lambda: len(session.windows(app)) == 5, 60)
+        time.sleep(4)
+        windows = [window_summary(w) for w in session.windows(app)]
+        checks.check(f"{name} restores two windows on each of two workspaces and opens one for the launch",
+                     restored and sorted(w["workspace"] for w in windows) == [1, 1, 1, 4, 4], str(windows))
+        checks.check(f"{name}: no window demands attention after the restore", not attention(), str(attention()))
+        focused = []
+        for _ in range(4):
+            focused.append([w["id"] for w in session.windows() if w["focused"]])
+            session.call("clickDockIcon", app)
+            time.sleep(1)
+        checks.check(f"{name}: each click in the dock keeps the focus on the same window",
+                     focused[0] and all(ids == focused[0] for ids in focused), str(focused))
+        session.call("activateWorkspace", 4)
+        time.sleep(2)
+        checks.check(f"{name}: no window demands attention on the other workspace", not attention(), str(attention()))
+    return {}
+
+
+@test
 def dock_click_attention(session, checks, out_dir):
     """While a window of Text Editor on another workspace demands attention, a click on its icon in Ubuntu Dock opens a new
     window on the current workspace, as the configured desktop has workspace-agnostic-urgent-windows off. A click on the

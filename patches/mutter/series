@@ -25,3 +25,6 @@ launch-timeout-pauses-while-grabbed.patch
 strict-focus-while-unset.patch
 popup-without-keyboard.patch
 key-serials-until-next-press.patch
+attention-other-workspace.patch
+attention-restored-windows.patch
+attention-focused-window.patch
