@@ -958,8 +958,9 @@ Some windows which the user opens still have no focus: of an application which i
 command, like `firefox`, and not with `xdg-open`, also by a program there, as Python's `webbrowser` module does, of
 Visual Studio Code, VLC and other applications whose desktop entries do not announce that they use the token
 (`StartupNotify`), of a document which opens while LibreOffice is running ([LibreOffice bug
-175045](https://bugs.documentfoundation.org/show_bug.cgi?id=175045)), and of a result in the search of the overview when
-its application can have several windows, like a folder in Files.
+175045](https://bugs.documentfoundation.org/show_bug.cgi?id=175045)) and sometimes of LibreOffice at its first start,
+when its splash screen uses the token ([bug 175058](https://bugs.documentfoundation.org/show_bug.cgi?id=175058)), and of
+a result in the search of the overview when its application can have several windows, like a folder in Files.
 
 #### A launched application receives the focus
 

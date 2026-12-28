@@ -4969,8 +4969,9 @@ def global_menu_libreoffice(session, checks, out_dir):
         '<item oor:path="/org.openoffice.Setup/Product"><prop oor:name="ooSetupLastVersion" oor:op="fuse">'
         f'<value>{version.group(1) if version else ""}</value></prop></item>\n'
         '</oor:items>\n')
-    # With a new profile, LibreOffice can restart itself at its first start, and then shows a splash screen which uses the activation
+    # With a new profile, LibreOffice restarts itself at its first start, and can then show a splash screen which uses the activation
     # token, so the window of the document would have no focus. --nologo turns the splash screen off.
+    # See: https://bugs.documentfoundation.org/show_bug.cgi?id=175058
     return electron_or_browser(session, checks, "LibreOffice", "env SAL_USE_VCLPLUGIN=gtk3 soffice --writer --norestore --nologo",
                                "LibreOffice Writer", None, "f", [(["Window", "New Window"], "opens a second window",
                                                                   more_windows(session))])
