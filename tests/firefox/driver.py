@@ -167,16 +167,27 @@ def open_windows(m, count):
 
 
 def load_pages(m, urls):
-    """Loads each of urls into the selected tab of a window of its own."""
+    """Loads each of urls into the selected tab of a window of its own, and returns once the session store has them."""
+    # A new window can still be loading its start page after its load event, and a page loaded meanwhile is lost. The
+    # session store has an entry for a tab only once a page has loaded in it.
     m.script("""
         let [resolve] = arguments;
         let urls = %s;
         let windows = Array.from(Services.wm.getEnumerator("navigator:browser"));
         let principal = Services.scriptSecurityManager.getSystemPrincipal();
-        windows.forEach((win, i) => {
-          win.gBrowser.selectedBrowser.fixupAndLoadURIString(urls[i], { triggeringPrincipal: principal });
+        let stored = (win, isPage) => new Promise(done => {
+          let check = () => {
+            let { entries, index } = JSON.parse(SessionStore.getTabState(win.gBrowser.selectedTab));
+            if (entries.length && isPage(entries[index - 1].url)) done();
+            else win.setTimeout(check, 100);
+          };
+          check();
         });
-        resolve(true);
+        Promise.all(windows.map(async (win, i) => {
+          await stored(win, () => true);
+          win.gBrowser.selectedBrowser.fixupAndLoadURIString(urls[i], { triggeringPrincipal: principal });
+          await stored(win, url => url == urls[i]);
+        })).then(() => resolve(true));
     """ % json.dumps(urls))
 
 
@@ -446,6 +457,7 @@ def main():
     # Session store collects window data, and so calls GetWorkspaceID(), every second.
     time.sleep(5)
     report("run 1: %s windows shown", mapped_toplevels(os.path.join(log_dir, "run1.log")), 3)
+    report("run 1: pages of the windows %s", window_pages(m), [[page] for page in pages])
     if crash:
         proc.kill()
         proc.wait()

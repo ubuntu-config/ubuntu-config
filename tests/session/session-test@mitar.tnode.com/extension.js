@@ -11,6 +11,12 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Util from 'resource:///org/gnome/shell/misc/util.js';
 
+// The virtual keyboard and pointer, kept for as long as GNOME Shell runs. GNOME Shell disables and enables this extension
+// too when it disables or enables one it enabled earlier, and the devices of a disabled instance would be removed
+// whenever the garbage collector runs. An application whose seat has lost its keyboard can consider its focused window
+// inactive, and Electron then drops the action of a menu item which acts on the window.
+const virtualDevices = {keyboard: null, pointer: null, pointerReady: null};
+
 /**
  * Returns the window with the given ID.
  *
@@ -535,9 +541,9 @@ class SessionTest {
         });
         const time = () => GLib.get_monotonic_time();
         for (const keyval of keyvals)
-            this._keyboard.notify_keyval(time(), keyval, Clutter.KeyState.PRESSED);
+            virtualDevices.keyboard.notify_keyval(time(), keyval, Clutter.KeyState.PRESSED);
         for (const keyval of keyvals.reverse())
-            this._keyboard.notify_keyval(time(), keyval, Clutter.KeyState.RELEASED);
+            virtualDevices.keyboard.notify_keyval(time(), keyval, Clutter.KeyState.RELEASED);
     }
 
     /**
@@ -879,10 +885,10 @@ class SessionTest {
     }
 
     async _ensureKeyboard() {
-        if (this._keyboard)
+        if (virtualDevices.keyboard)
             return;
         const seat = Clutter.get_default_backend().get_default_seat();
-        this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        virtualDevices.keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
         // Keys sent before the new device is set up are lost.
         await sleep(500);
     }
@@ -895,19 +901,19 @@ class SessionTest {
      * @returns {Promise<void>} resolved once the pointer is ready
      */
     _ensurePointer() {
-        if (!this._pointerReady) {
+        if (!virtualDevices.pointerReady) {
             // The new pointer appears in the hot corner, which would open the overview, or close it while it is open.
             const setCornerSize = size => Main.layoutManager.hotCorners.forEach(corner => corner?.setBarrierSize(size));
             setCornerSize(0);
             const seat = Clutter.get_default_backend().get_default_seat();
-            this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
-            this._pointerReady = sleep(500).then(() => {
-                this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
+            virtualDevices.pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            virtualDevices.pointerReady = sleep(500).then(() => {
+                virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
                     global.stage.height / 2);
                 return sleep(300);
             }).then(() => setCornerSize(Main.layoutManager.panelBox.height));
         }
-        return this._pointerReady;
+        return virtualDevices.pointerReady;
     }
 
     /**
@@ -916,7 +922,7 @@ class SessionTest {
      */
     async movePointerAway() {
         await this._ensurePointer();
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
+        virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
             global.stage.height - 2);
         await sleep(100);
     }
@@ -926,12 +932,12 @@ class SessionTest {
      */
     async clickAway() {
         await this._ensurePointer();
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
+        virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), global.stage.width / 2,
             global.stage.height / 2);
         await sleep(200);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await sleep(50);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     }
 
     /**
@@ -943,11 +949,11 @@ class SessionTest {
      */
     async clickAt(x, y, button = Clutter.BUTTON_PRIMARY) {
         await this._ensurePointer();
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         await sleep(200);
-        this._pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.PRESSED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.PRESSED);
         await sleep(50);
-        this._pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.RELEASED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.RELEASED);
     }
 
     /**
@@ -991,7 +997,7 @@ class SessionTest {
      */
     async movePointer(x, y) {
         await this._ensurePointer();
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+        virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
         await sleep(200);
     }
 
@@ -1003,9 +1009,9 @@ class SessionTest {
      */
     async rightClick(x, y) {
         await this.movePointer(x, y);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
         await sleep(50);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
     }
 
     /**
@@ -1016,11 +1022,11 @@ class SessionTest {
     async clickWindow(id) {
         await this._ensurePointer();
         const rect = windowById(id).get_frame_rect();
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), rect.x + rect.width / 2, rect.y + rect.height / 2);
+        virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), rect.x + rect.width / 2, rect.y + rect.height / 2);
         await sleep(200);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await sleep(50);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     }
 
     /**
@@ -1064,7 +1070,7 @@ class SessionTest {
         let place = await this._placeOf(actor);
         for (let i = 0; i < 5; i++) {
             const [x, y, width, height] = place;
-            this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
+            virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
             // eslint-disable-next-line no-await-in-loop
             await sleep(200);
             // eslint-disable-next-line no-await-in-loop
@@ -1072,9 +1078,9 @@ class SessionTest {
             if (place[0] === x && place[1] === y)
                 break;
         }
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
         await sleep(50);
-        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
+        virtualDevices.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
     }
 
     /**
@@ -1135,7 +1141,7 @@ class SessionTest {
             throw new Error(`No button ${target} in the top bar`);
         await this._ensurePointer();
         const [x, y, width, height] = await this._placeOf(button);
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
+        virtualDevices.pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + width / 2, y + height / 2);
         await sleep(200);
     }
 
@@ -1175,7 +1181,7 @@ class SessionTest {
         const keyval = Clutter[`KEY_${key}`];
         if (keyval === undefined)
             throw new Error(`No key ${key}`);
-        this._keyboard.notify_keyval(GLib.get_monotonic_time(), keyval,
+        virtualDevices.keyboard.notify_keyval(GLib.get_monotonic_time(), keyval,
             pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
     }
 }
