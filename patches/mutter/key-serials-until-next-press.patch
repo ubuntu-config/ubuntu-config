@@ -13,7 +13,7 @@ Description: Keep the serials of released keys valid until the next key press.
  released, in both orders, and /wayland/toplevel/activation/shortcut-outdated the serials of events before and after
  another key press. Both fail without the change.
 Author: Mitar
-Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/3267
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5347
 Forwarded: no
 Last-Update: 2026-12-28
 ---

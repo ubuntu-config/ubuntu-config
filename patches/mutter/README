@@ -537,9 +537,10 @@ key-serials-until-next-press.patch
     The tests /wayland/toplevel/activation/shortcut and /wayland/toplevel/activation/shortcut-outdated
     are added to src/tests/wayland-unit-tests.c, which runs during the build, and the session test
     shortcut-release-focus opens windows of four programs with shortcuts. All of them fail without the
-    patch. mutter issue
-    https://gitlab.gnome.org/GNOME/mutter/-/issues/3267 was about the same check for menus, and its fix
-    covers keys which are still held. Not proposed upstream yet.
+    patch. mutter issue https://gitlab.gnome.org/GNOME/mutter/-/issues/3267 was about the same check
+    for menus, and its fix covers keys which are still held.
+
+    Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5347.
 
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,

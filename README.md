@@ -968,8 +968,8 @@ its application can have several windows, like a folder in Files.
   focus to a new window when nothing else has it, as after the launch of an application which needs longer to start
   ([mutter issue 5341](https://gitlab.gnome.org/GNOME/mutter/-/work_items/5341), `patches/mutter/`).
 - Mutter refused the focus to a window opened with a shortcut like Ctrl+N when both keys were released before the
-  application was ready. It is patched to accept the shortcut until the next key is pressed
-  (`patches/mutter/key-serials-until-next-press.patch`).
+  application was ready. It is patched to accept the shortcut until the next key is pressed ([mutter issue
+  5347](https://gitlab.gnome.org/GNOME/mutter/-/work_items/5347), `patches/mutter/key-serials-until-next-press.patch`).
 - GNOME Shell passed no token to a running application which opens a new window, like Calculator. It is patched with the
   fix of GNOME 51 ([merge request 4071](https://gitlab.gnome.org/GNOME/gnome-shell/-/merge_requests/4071),
   `patches/gnome-shell/`).
