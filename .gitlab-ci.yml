@@ -348,6 +348,7 @@ test_session:
           - dock-launch-new-window
           - dock-click-attention
           - restored-attention
+          - cycle-windows-attention
           - ptyxis-quit
           - ptyxis-quick-end
           - shutdown

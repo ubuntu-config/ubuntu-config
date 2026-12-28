@@ -934,6 +934,9 @@ set_key org.gnome.mutter dynamic-workspaces               "false"
 set_key org.gnome.mutter center-new-windows               "false"
 set_key org.gnome.mutter edge-tiling                      "false"
 set_key org.gnome.mutter workspaces-only-on-primary       "false"
+# When this is on, Ctrl+Tab can go to a window on another workspace which demands attention. The setting comes from
+# patches/mutter, and without the patched mutter it is skipped. The dock has one of the same name, set below.
+set_key org.gnome.mutter workspace-agnostic-urgent-windows "false"
 set_key org.gnome.desktop.wm.preferences num-workspaces                   "12"
 set_key org.gnome.desktop.wm.preferences action-middle-click-titlebar     "'none'"
 # A new window receives the focus only when the user opened it, which its application shows with an activation token, when

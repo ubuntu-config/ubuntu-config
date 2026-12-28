@@ -29,3 +29,4 @@ attention-other-workspace.patch
 attention-restored-windows.patch
 attention-focused-window.patch
 attention-after-delay.patch
+workspace-agnostic-urgent-windows.patch

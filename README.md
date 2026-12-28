@@ -360,11 +360,14 @@ For the terminal, started from the dock or with a directory from the file manage
 A click on an application's icon in the dock focuses the window of the application used last on the current workspace,
 and opens a new one when it has none there (`click-action` of Ubuntu Dock set to `skip`, with `isolate-workspaces`). A
 window on another workspace which demands attention does not change that (`workspace-agnostic-urgent-windows` turned
-off), and a click on the notification of that window goes to it. The application's icon in the search results and in the
-app grid of the overview always opens a new window (`patches/gnome-shell-ubuntu-extensions/`), and so does a click on
-the icon in the dock with the middle button, or with Shift or Ctrl held. Scrolling on the icon switches between the
-windows of the application on the workspace. An application which GNOME knows to have only one window, such as Settings,
-shows that window.
+off), and a click on the notification of that window goes to it. Ctrl+Tab switches only between the windows of the
+current workspace too. Mutter also gave it the windows on other workspaces which demand attention, and is patched with a
+setting which leaves them out, `workspace-agnostic-urgent-windows` of `org.gnome.mutter` ([mutter issue
+5202](https://gitlab.gnome.org/GNOME/mutter/-/work_items/5202), `patches/mutter/`). The application's icon in the search
+results and in the app grid of the overview always opens a new window (`patches/gnome-shell-ubuntu-extensions/`), and so
+does a click on the icon in the dock with the middle button, or with Shift or Ctrl held. Scrolling on the icon switches
+between the windows of the application on the workspace. An application which GNOME knows to have only one window, such
+as Settings, shows that window.
 
 ### Text Editor keeps unsaved documents without warnings
 

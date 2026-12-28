@@ -1,0 +1,212 @@
+Description: Let the windows of a workspace leave out the ones of others which demand attention.
+ The list which mutter gives window switchers for a workspace starts with the windows on other workspaces which demand
+ attention, also when current-workspace-only of org.gnome.shell.window-switcher is on, which promises only the windows
+ of the current workspace. So with one such window, Ctrl+Tab (cycle-windows) stayed on the focused window, and with
+ several it went to another workspace.
+ .
+ With the new setting workspace-agnostic-urgent-windows of org.gnome.mutter off, the list has only the windows of the
+ workspace. It is on by default, as mutter works without the change. The setting has the name and the meaning of the one
+ of Dash to Dock, which does the same for the windows in the dock.
+ .
+ The test /wayland/toplevel/attention/tab-list checks the list with the setting on and off. It fails when the setting
+ has no effect.
+Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5202
+Forwarded: no
+Last-Update: 2026-12-29
+---
+--- a/data/org.gnome.mutter.gschema.xml.in
++++ b/data/org.gnome.mutter.gschema.xml.in
+@@ -101,6 +101,15 @@
+       </description>
+     </key>
+ 
++    <key name="workspace-agnostic-urgent-windows" type="b">
++      <default>true</default>
++      <summary>Show urgent windows on each workspace</summary>
++      <description>
++        When true, the windows of a workspace, as window switchers list them,
++        include the windows on other workspaces which demand attention.
++      </description>
++    </key>
++
+     <key name="experimental-features"
+         flags='org.gnome.mutter.MetaExperimentalFeature'>
+       <default>[]</default>
+--- a/src/core/display.c
++++ b/src/core/display.c
+@@ -58,6 +58,7 @@
+ #include "core/keybindings-private.h"
+ #include "core/meta-clipboard-manager.h"
+ #include "core/meta-workspace-manager-private.h"
++#include "core/prefs-private.h"
+ #include "core/util-private.h"
+ #include "core/window-private.h"
+ #include "core/workspace-private.h"
+@@ -2135,8 +2136,8 @@
+  * Determine the list of windows that should be displayed for Alt-TAB
+  * functionality.  The windows are returned in most recently used order.
+  * If @workspace is not %NULL, the list only contains windows that are on
+- * @workspace or have the demands-attention hint set; otherwise it contains
+- * all windows.
++ * @workspace or, unless the setting workspace-agnostic-urgent-windows is off,
++ * have the demands-attention hint set; otherwise it contains all windows.
+  *
+  * Returns: (transfer container) (element-type Meta.Window): List of windows
+  */
+@@ -2190,7 +2191,7 @@
+   /* If filtering by workspace, include windows from
+    * other workspaces that demand attention
+    */
+-  if (workspace)
++  if (workspace && meta_prefs_get_workspace_agnostic_urgent_windows ())
+     for (w = windows; w; w = w->next)
+       {
+         MetaWindow *l_window = w->data;
+--- a/src/core/prefs.c
++++ b/src/core/prefs.c
+@@ -84,6 +84,7 @@
+ static GDesktopFocusNewWindows focus_new_windows = G_DESKTOP_FOCUS_NEW_WINDOWS_SMART;
+ static gboolean raise_on_click = TRUE;
+ static gboolean center_new_windows = FALSE;
++static gboolean workspace_agnostic_urgent_windows = TRUE;
+ static gboolean attach_modal_dialogs = FALSE;
+ static int num_workspaces = 4;
+ static GDesktopTitlebarAction action_double_click_titlebar = G_DESKTOP_TITLEBAR_ACTION_TOGGLE_MAXIMIZE;
+@@ -296,6 +297,13 @@
+       &center_new_windows,
+     },
+     {
++      { "workspace-agnostic-urgent-windows",
++        SCHEMA_MUTTER,
++        META_PREF_WORKSPACE_AGNOSTIC_URGENT_WINDOWS,
++      },
++      &workspace_agnostic_urgent_windows,
++    },
++    {
+       { "raise-on-click",
+         SCHEMA_GENERAL,
+         META_PREF_RAISE_ON_CLICK,
+@@ -1174,6 +1182,12 @@
+ }
+ 
+ gboolean
++meta_prefs_get_workspace_agnostic_urgent_windows (void)
++{
++  return workspace_agnostic_urgent_windows;
++}
++
++gboolean
+ meta_prefs_get_attach_modal_dialogs (void)
+ {
+   return attach_modal_dialogs;
+@@ -1681,6 +1695,9 @@
+     case META_PREF_CENTER_NEW_WINDOWS:
+       return "CENTER_NEW_WINDOWS";
+ 
++    case META_PREF_WORKSPACE_AGNOSTIC_URGENT_WINDOWS:
++      return "WORKSPACE_AGNOSTIC_URGENT_WINDOWS";
++
+     case META_PREF_ATTACH_MODAL_DIALOGS:
+       return "ATTACH_MODAL_DIALOGS";
+ 
+--- a/src/core/prefs-private.h
++++ b/src/core/prefs-private.h
+@@ -19,3 +19,5 @@
+ #pragma once
+ 
+ void meta_prefs_init (void);
++
++gboolean meta_prefs_get_workspace_agnostic_urgent_windows (void);
+--- a/src/meta/prefs.h
++++ b/src/meta/prefs.h
+@@ -64,6 +64,7 @@
+  * @META_PREF_CENTER_NEW_WINDOWS: center new windows
+  * @META_PREF_DRAG_THRESHOLD: drag threshold
+  * @META_PREF_LOCATE_POINTER: show pointer location
++ * @META_PREF_WORKSPACE_AGNOSTIC_URGENT_WINDOWS: workspace agnostic urgent windows
+  */
+ 
+ /* Keep in sync with GSettings schemas! */
+@@ -103,6 +104,7 @@
+   META_PREF_DRAG_THRESHOLD,
+   META_PREF_LOCATE_POINTER,
+   META_PREF_CHECK_ALIVE_TIMEOUT,
++  META_PREF_WORKSPACE_AGNOSTIC_URGENT_WINDOWS,
+ } MetaPreference;
+ 
+ typedef void (* MetaPrefsChangedFunc) (MetaPreference pref,
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -3438,6 +3438,62 @@
+ }
+ 
+ static void
++toplevel_attention_tab_list (void)
++{
++  MetaDisplay *display = meta_context_get_display (test_context);
++  MetaWorkspaceManager *workspace_manager =
++    meta_display_get_workspace_manager (display);
++  MetaWorkspace *workspace =
++    meta_workspace_manager_get_workspace_by_index (workspace_manager, 0);
++  g_autoptr (GSettings) settings = g_settings_new ("org.gnome.mutter");
++  g_autoptr (GList) with_urgent = NULL;
++  g_autoptr (GList) without_urgent = NULL;
++  g_autoptr (GList) all = NULL;
++  g_autoptr (GError) error = NULL;
++  MetaTestClient *client;
++  MetaWindow *window, *urgent_window;
++
++  meta_workspace_manager_update_num_workspaces (workspace_manager,
++                                                META_CURRENT_TIME, 2);
++  client = meta_test_client_new (test_context, "attention-tab-list",
++                                 META_WINDOW_CLIENT_TYPE_WAYLAND, &error);
++  g_assert_no_error (error);
++  urgent_window = show_test_window (client, "urgent");
++  window = show_test_window (client, "current");
++  meta_window_change_workspace_by_index (urgent_window, 1, FALSE);
++  meta_window_set_demands_attention (urgent_window);
++  g_assert_true (urgent_window->wm_state_demands_attention);
++
++  g_test_message ("The windows of a workspace include urgent ones on others");
++  with_urgent = meta_display_get_tab_list (display, META_TAB_LIST_NORMAL_ALL,
++                                           workspace);
++  g_assert_cmpuint (g_list_length (with_urgent), ==, 2);
++  g_assert_nonnull (g_list_find (with_urgent, urgent_window));
++  g_assert_nonnull (g_list_find (with_urgent, window));
++
++  g_test_message ("They do not when the setting is off");
++  g_assert_true (g_settings_set_boolean (settings,
++                                         "workspace-agnostic-urgent-windows",
++                                         FALSE));
++  without_urgent = meta_display_get_tab_list (display,
++                                              META_TAB_LIST_NORMAL_ALL,
++                                              workspace);
++  g_assert_cmpuint (g_list_length (without_urgent), ==, 1);
++  g_assert_true (without_urgent->data == window);
++
++  g_test_message ("The windows of all workspaces still include them");
++  all = meta_display_get_tab_list (display, META_TAB_LIST_NORMAL_ALL, NULL);
++  g_assert_cmpuint (g_list_length (all), ==, 2);
++
++  g_settings_reset (settings, "workspace-agnostic-urgent-windows");
++  meta_test_client_quit (client, &error);
++  g_assert_no_error (error);
++  meta_test_client_destroy (client);
++  meta_workspace_manager_update_num_workspaces (workspace_manager,
++                                                META_CURRENT_TIME, 1);
++}
++
++static void
+ init_tests (void)
+ {
+   g_test_add_func ("/wayland/color-representation/state",
+@@ -3504,6 +3560,8 @@
+                    toplevel_attention_activated);
+   g_test_add_func ("/wayland/toplevel/attention/focused",
+                    toplevel_attention_focused);
++  g_test_add_func ("/wayland/toplevel/attention/tab-list",
++                   toplevel_attention_tab_list);
+   g_test_add_func ("/wayland/toplevel/attention/restored",
+                    toplevel_attention_restored);
+   g_test_add_func ("/wayland/toplevel/attention/other-workspace",

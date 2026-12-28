@@ -6553,6 +6553,47 @@ def restored_attention(session, checks, out_dir):
 
 
 @test
+def cycle_windows_attention(session, checks, out_dir):
+    """While windows of Text Editor on two other workspaces demand attention, Ctrl+Tab switches between its two windows on
+    the current workspace, with patches/mutter/workspace-agnostic-urgent-windows.patch, as the configured desktop has
+    workspace-agnostic-urgent-windows of org.gnome.mutter off. With the setting on, Ctrl+Tab goes to another workspace."""
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{TEXT_EDITOR}']")
+    session.gsettings("org.gnome.desktop.wm.keybindings", "cycle-windows", "['<Primary>Tab']")
+    session.login()
+    opened = {}
+    for workspace, opens in ((4, "clickDockIcon"), (7, "clickDockIcon"), (1, "clickDockIcon"), (1, "openNewWindow")):
+        session.call("activateWorkspace", workspace)
+        known = {w["id"] for w in session.windows(TEXT_EDITOR)}
+        session.call(opens, TEXT_EDITOR)
+        window = shown_window(session, TEXT_EDITOR, lambda w: w["id"] not in known)
+        if not window or window["workspace"] != workspace:
+            checks.check(f"Text Editor opens a window on workspace {workspace + 1}", False, str(window_summary(window)))
+            return {}
+        opened.setdefault(workspace, []).append(window["id"])
+        time.sleep(1)
+    marked = opened[4] + opened[7]
+    for window in marked:
+        session.call("setDemandsAttention", window)
+    checks.check("a window on each of two other workspaces demands attention",
+                 bool(wait_for(lambda: {w["id"] for w in session.windows(TEXT_EDITOR) if w["demandsAttention"]} == set(marked), 5)))
+
+    def cycle():
+        session.press("Tab", "Control_L")
+        time.sleep(1)
+        return [w["id"] for w in session.windows() if w["focused"]], session.call("workspaces")["active"]
+
+    first, second = opened[1]
+    cycled = [cycle() for _ in range(4)]
+    checks.check("Ctrl+Tab switches between the two windows of the current workspace",
+                 cycled == [([first], 1), ([second], 1)] * 2, f"{cycled}, opened: {opened}")
+    session.gsettings("org.gnome.mutter", "workspace-agnostic-urgent-windows", "true")
+    cycled = cycle()
+    checks.check("with the setting on, Ctrl+Tab goes to a window on another workspace which demands attention",
+                 cycled in (([opened[4][0]], 4), ([opened[7][0]], 7)), f"{cycled}, opened: {opened}")
+    return {}
+
+
+@test
 def dock_click_attention(session, checks, out_dir):
     """While a window of Text Editor on another workspace demands attention, a click on its icon in Ubuntu Dock opens a new
     window on the current workspace, as the configured desktop has workspace-agnostic-urgent-windows off. A click on the

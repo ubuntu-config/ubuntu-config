@@ -596,7 +596,28 @@ attention-after-delay.patch
     demands attention. The patch changes the same lines as attention-restored-windows.patch, so it
     follows it.
 
-Each of the tests of these four patches fails without its patch. The session test restored-attention
+workspace-agnostic-urgent-windows.patch
+    Adds the setting workspace-agnostic-urgent-windows to org.gnome.mutter, which is on by default. When
+    it is off, as configure-gnome-desktop.sh sets it, the list of the windows of a workspace, which window
+    switchers show, leaves out the windows on other workspaces which demand attention. mutter puts these
+    windows at the start of the list otherwise, also when current-workspace-only of
+    org.gnome.shell.window-switcher is on: with one of them, Ctrl+Tab stayed on the focused window, and
+    with several it went to another workspace. Everything which asks mutter for the windows of a workspace
+    uses this list, also V-Shell. Notifications for these windows stay, and a click on one still goes to
+    the window.
+
+    The setting of Ubuntu Dock with the same name does the same for the windows in the dock, and the two
+    are independent. The patch adds a value at the end of MetaPreference in the public header, and exports
+    no function, so debian/libmutter-18-0.symbols stays as it is.
+
+    The test /wayland/toplevel/attention/tab-list is added to src/tests/wayland-unit-tests.c, which runs
+    during the build, and the session test cycle-windows-attention presses Ctrl+Tab with the setting off
+    and on. After a version bump, check that meta_display_get_tab_list() in src/core/display.c is still
+    the only place which adds these windows.
+
+    mutter issue https://gitlab.gnome.org/GNOME/mutter/-/issues/5202 asks for such a setting.
+
+Each of the tests of these five patches fails without its patch. The session test restored-attention
 checks the first three with Ptyxis and Firefox. Ubuntu Dock goes through the windows which demand attention
 first, so without the patches, each click on the icon of Firefox or Ptyxis focused another of its windows
 until none was marked anymore. The patches are not reported upstream.

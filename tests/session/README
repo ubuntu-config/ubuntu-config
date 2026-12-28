@@ -96,6 +96,11 @@ The tests:
                   user goes to the other workspace, nor does the window opened for the launch. Each click on the icon in
                   Ubuntu Dock then keeps the focus on that window. It needs attention-other-workspace.patch,
                   attention-restored-windows.patch and attention-focused-window.patch of patches/mutter/.
+  cycle-windows-attention
+                  While windows on two other workspaces demand attention, Ctrl+Tab switches between the two windows of
+                  the current workspace, which needs workspace-agnostic-urgent-windows of org.gnome.mutter off, as
+                  configure-gnome-desktop.sh sets it, and patches/mutter/workspace-agnostic-urgent-windows.patch, which
+                  adds it. With the setting on, Ctrl+Tab goes to another workspace.
   dock-launch-single-window
                   With another window focused, a click on Signal's icon in Ubuntu Dock focuses the one window Signal
                   has, on its workspace and from another one, with the keys configure-gnome-desktop.sh adds to
@@ -579,8 +584,8 @@ their debug symbols:
       /repo/tests/session/prepare-container.sh /debs &&
       /repo/tests/session/run-session-tests.sh /out/run spawn-scopes text-editor ptyxis firefox \
         firefox-launch-window firefox-local-handler chromium chromium-quit dock-quit-firefox dock-quit-isolated \
-        dock-launch-new-window dock-click-attention restored-attention ptyxis-quit shutdown lock-screen \
-        lock-reply lid-open resume-idle-mode workspace-attention overview-launch-focus launch-focus-window-closed \
+        dock-launch-new-window dock-click-attention restored-attention cycle-windows-attention ptyxis-quit shutdown \
+        lock-screen lock-reply lid-open resume-idle-mode workspace-attention overview-launch-focus launch-focus-window-closed \
         focus-after-close slow-launch-focus run-dialog-focus shortcut-focus shortcut-release-focus web-search-focus \
         firefox-primary-password login-desktop-focus portal-inhibit overview-thumbnails restore-monitors \
         desktop-keyboard-monitors desktop-click-and-arrows desktop-selection desktop-preview-and-focus \
