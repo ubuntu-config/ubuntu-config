@@ -362,6 +362,7 @@ test_session:
           - slow-launch-focus
           - run-dialog-focus
           - shortcut-focus
+          - shortcut-release-focus
           - web-search-focus
           - firefox-primary-password
           - login-desktop-focus

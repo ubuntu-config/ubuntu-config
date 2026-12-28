@@ -1134,6 +1134,24 @@ class SessionTest {
     }
 
     /**
+     * Presses the keys of a shortcut and releases them one after another, as fingers do.
+     *
+     * @param {string[]} keys - the names of the keys' keysyms, in the order in which they are pressed
+     * @param {string[]} released - the same names in the order in which the keys are released
+     * @param {number} held - for how many milliseconds all keys are held
+     * @param {number} apart - how many milliseconds pass between two releases
+     */
+    async pressShortcut(keys, released, held, apart) {
+        for (const key of keys)
+            await this.setKey(key, true);
+        await sleep(held);
+        for (const key of released) {
+            await this.setKey(key, false);
+            await sleep(apart);
+        }
+    }
+
+    /**
      * Presses a key and releases it later, so that the key is held meanwhile, as pressKey() does not do.
      *
      * @param {string} key - the name of the key's keysym

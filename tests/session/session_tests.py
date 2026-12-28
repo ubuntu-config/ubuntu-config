@@ -5773,7 +5773,6 @@ xdg-open "$1"
         known = {w["id"] for w in session.windows(PTYXIS)}
         session.press("n", "Control_L")
         opened = wait_for(lambda: find(session.windows(PTYXIS), lambda w: w["id"] not in known and w["width"] > 0), 10)
-        # Mutter does not focus the window when both keys are released before Ptyxis requests its activation token.
         if opened:
             focus(opened)
         checks.check("another window of the terminal has the focus", bool(opened) and focused().get("id") == opened["id"], str(window_summary(focused())))
@@ -6157,6 +6156,42 @@ def run_dialog_focus(session, checks, out_dir):
     window = shown_window(session, None, lambda w: "Text Editor" in (w["title"] or ""))
     checks.check("the window of the program started in the dialog receives the focus", bool(window and window["focused"]),
                  str([window_summary(w) for w in session.windows()]))
+    session.logout()
+    return {}
+
+
+@test
+def shortcut_release_focus(session, checks, out_dir):
+    """With focus-new-windows set to strict, a window which Text Editor, Ptyxis, Firefox or Chromium opens for a shortcut
+    receives the focus in whichever order and however soon the keys of the shortcut are released, with
+    patches/mutter/key-serials-until-next-press.patch. When the programs open the window, they show mutter the serial of a key
+    event, GTK the one of the last event, also of a release, and Firefox and Chromium the one of the last press. mutter
+    otherwise forgets it when another key of the shortcut is released."""
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+
+    for name, app, keys in (("Text Editor", TEXT_EDITOR, ["Control_L", "n"]), ("Ptyxis", PTYXIS, ["Control_L", "Shift_L", "n"]),
+                            ("Firefox", FIREFOX, ["Control_L", "n"]), ("Chromium", CHROMIUM, ["Control_L", "n"])):
+        session.call("openNewWindow", app)
+        first = wait_for(lambda: find(session.windows(app), lambda w: w["width"] > 0), 40)
+        checks.check(f"{name} opens a window", bool(first))
+        if not first:
+            continue
+        time.sleep(3)
+        for order, released in (("the last key first", keys[::-1]), ("the first key first", keys)):
+            unfocused = []
+            for apart in (0, 15, 40, 80):
+                session.call("activateWindow", first["id"])
+                wait_for(lambda: find(session.windows(app), lambda w: w["id"] == first["id"] and w["focused"]), 10)
+                time.sleep(0.4)
+                known = {w["id"] for w in session.windows(app)}
+                session.call("pressShortcut", keys, released, 30, apart)
+                opened = wait_for(lambda: find(session.windows(app), lambda w: w["id"] not in known and w["width"] > 0), 15)
+                if not opened or not wait_for(lambda: find(session.windows(app), lambda w: w["id"] == opened["id"] and w["focused"]), 2):
+                    unfocused.append(f"{apart} ms apart: {window_summary(opened)}")
+            checks.check(f"{name}: each window opened with {' '.join(keys)} receives the focus when the keys are released with {order}",
+                         not unfocused, str(unfocused))
     session.logout()
     return {}
 

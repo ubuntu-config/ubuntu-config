@@ -504,6 +504,39 @@ strict-focus-while-unset.patch
 
     Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5341.
 
+popup-without-keyboard.patch
+    Fixes a critical error when a program opens a popup which grabs the input, like a menu, while no
+    keyboard is connected. Unless the program opens it for the last click, mutter also compares its
+    serial with the ones of the keyboard, whose table exists only while there is one. With the patch,
+    mutter skips the keyboard then.
+
+    The test /wayland/popup/grab-without-keyboard is added to src/tests/wayland-unit-tests.c, which
+    runs during the build, and fails without the patch. Not proposed upstream yet.
+
+key-serials-until-next-press.patch
+    Lets a window which a program opens for a shortcut like Ctrl+N receive the focus with
+    focus-new-windows set to strict, however soon and in whichever order the keys are released. A
+    program shows mutter the serial of a key event when it requests an activation token or opens a
+    popup which grabs the input. mutter forgot the serial of a pressed key at the first key event after
+    its own release, so releasing Ctrl after N ended the validity of both events of N. GTK shows the
+    serial of the last key event, also of a release, and Firefox and Chromium the one of the last
+    press, so either could be refused.
+
+    With the patch, only the next key press ends the validity of the serials of released keys. Keys
+    which are still held stay valid, as before. A window still does not receive the focus when the user
+    pressed a key or clicked after the program requested the token, as mutter compares the time of
+    both, for which it treats only presses as actions of the user.
+
+    The patch needs popup-without-keyboard.patch before it, as it adds a second list of serials which
+    exists only while a keyboard is connected.
+
+    The tests /wayland/toplevel/activation/shortcut and /wayland/toplevel/activation/shortcut-outdated
+    are added to src/tests/wayland-unit-tests.c, which runs during the build, and the session test
+    shortcut-release-focus opens windows of four programs with shortcuts. All of them fail without the
+    patch. mutter issue
+    https://gitlab.gnome.org/GNOME/mutter/-/issues/3267 was about the same check for menus, and its fix
+    covers keys which are still held. Not proposed upstream yet.
+
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,
     watched-modifiers.patch and forward-key-event.patch add in debian/libmutter-18-0.symbols. Ubuntu

@@ -1,0 +1,178 @@
+Description: Do not look for the serial of a popup in a keyboard which the seat does not have.
+ mutter compares the serial with which a client opens a popup that grabs the input with the last click, then with the
+ serials of the keyboard, and then with the ones of the touch screen, whether the seat has these devices or not. The
+ table with the serials of the keyboard exists only while there is one, so without a keyboard, mutter used an iterator
+ which was never initialized, after "g_hash_table_iter_init: assertion 'hash_table != NULL' failed". The function now
+ returns that the serial is not one of the keyboard.
+ .
+ The test /wayland/popup/grab-without-keyboard opens such a popup without a keyboard. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-28
+---
+--- a/src/wayland/meta-wayland-keyboard.c
++++ b/src/wayland/meta-wayland-keyboard.c
+@@ -858,6 +858,10 @@
+   GHashTableIter iter;
+   gpointer value;
+ 
++  /* The seat has no keyboard */
++  if (!keyboard->key_down_serials)
++    return FALSE;
++
+   if (keyboard->last_key_up_serial == serial)
+     return TRUE;
+ 
+--- a/src/tests/wayland-test-clients/meson.build
++++ b/src/tests/wayland-test-clients/meson.build
+@@ -58,6 +58,9 @@
+     ],
+   },
+   {
++    'name': 'popup-grab-refused',
++  },
++  {
+     'name': 'service-client',
+     'extra_sources': [
+       built_dbus_sources['meta-dbus-service-channel'],
+--- /dev/null
++++ b/src/tests/wayland-test-clients/popup-grab-refused.c
+@@ -0,0 +1,95 @@
++/*
++ * Copyright (C) 2026 Mitar
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of the
++ * License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program; if not, see <http://www.gnu.org/licenses/>.
++ *
++ */
++
++#include "config.h"
++
++#include <glib.h>
++#include <wayland-client.h>
++
++#include "wayland-test-client-utils.h"
++
++#include "xdg-shell-client-protocol.h"
++
++static gboolean popup_dismissed;
++
++static void
++handle_popup_configure (void             *data,
++                        struct xdg_popup *xdg_popup,
++                        int32_t           x,
++                        int32_t           y,
++                        int32_t           width,
++                        int32_t           height)
++{
++  g_assert_not_reached ();
++}
++
++static void
++handle_popup_done (void             *data,
++                   struct xdg_popup *xdg_popup)
++{
++  popup_dismissed = TRUE;
++}
++
++static const struct xdg_popup_listener popup_listener = {
++  handle_popup_configure,
++  handle_popup_done,
++};
++
++int
++main (int    argc,
++      char **argv)
++{
++  g_autoptr (WaylandDisplay) display = NULL;
++  g_autoptr (WaylandSurface) parent_surface = NULL;
++  struct xdg_positioner *positioner;
++  struct wl_surface *popup_wl_surface;
++  struct xdg_surface *popup_xdg_surface;
++  struct xdg_popup *xdg_popup;
++
++  display = wayland_display_new (WAYLAND_DISPLAY_CAPABILITY_TEST_DRIVER);
++  parent_surface = wayland_surface_new (display, "popup-grab-refused-parent",
++                                        100, 100, 0xffff00ff);
++  wl_surface_commit (parent_surface->wl_surface);
++  wait_for_window_shown (display, parent_surface->wl_surface);
++
++  positioner = xdg_wm_base_create_positioner (display->xdg_wm_base);
++  xdg_positioner_set_size (positioner, 10, 10);
++  xdg_positioner_set_anchor_rect (positioner, 0, 0, 1, 1);
++
++  popup_wl_surface = wl_compositor_create_surface (display->compositor);
++  popup_xdg_surface = xdg_wm_base_get_xdg_surface (display->xdg_wm_base,
++                                                   popup_wl_surface);
++  xdg_popup = xdg_surface_get_popup (popup_xdg_surface,
++                                     parent_surface->xdg_surface,
++                                     positioner);
++  xdg_popup_add_listener (xdg_popup, &popup_listener, NULL);
++
++  /* No event has this serial. */
++  xdg_popup_grab (xdg_popup, display->wl_seat, UINT32_MAX);
++  wl_surface_commit (popup_wl_surface);
++
++  while (!popup_dismissed)
++    wayland_display_dispatch (display);
++
++  xdg_popup_destroy (xdg_popup);
++  xdg_surface_destroy (popup_xdg_surface);
++  wl_surface_destroy (popup_wl_surface);
++  xdg_positioner_destroy (positioner);
++
++  return EXIT_SUCCESS;
++}
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -40,6 +40,8 @@
+ #include "tests/meta-wayland-test-utils.h"
+ #include "wayland/meta-wayland-client-private.h"
+ #include "wayland/meta-wayland-filter-manager.h"
++#include "wayland/meta-wayland-private.h"
++#include "wayland/meta-wayland-seat.h"
+ #include "wayland/meta-wayland-surface-private.h"
+ #include "wayland/meta-wayland-window-configuration.h"
+ #include "wayland/meta-window-wayland.h"
+@@ -1046,6 +1048,22 @@
+   toplevel_activation_serial ("key-release", CLUTTER_KEYBOARD_DEVICE);
+ }
+ 
++static void
++popup_grab_without_keyboard (void)
++{
++  MetaWaylandCompositor *wayland_compositor =
++    meta_context_get_wayland_compositor (test_context);
++  MetaWaylandTestClient *wayland_test_client;
++
++  /* A virtual keyboard of an earlier test can still exist. */
++  while (wayland_compositor->seat->capabilities & WL_SEAT_CAPABILITY_KEYBOARD)
++    g_main_context_iteration (NULL, TRUE);
++
++  wayland_test_client =
++    meta_wayland_test_client_new (test_context, "popup-grab-refused");
++  meta_wayland_test_client_finish (wayland_test_client);
++}
++
+ static MetaWindow *
+ show_test_window (MetaTestClient *client,
+                   const char     *id)
+@@ -3101,6 +3119,8 @@
+                    toplevel_activation_key_press);
+   g_test_add_func ("/wayland/toplevel/activation/key-release",
+                    toplevel_activation_key_release);
++  g_test_add_func ("/wayland/popup/grab-without-keyboard",
++                   popup_grab_without_keyboard);
+   g_test_add_func ("/wayland/toplevel/strict-focus-while-unset",
+                    toplevel_strict_focus_while_unset);
+   g_test_add_func ("/wayland/startup-sequence/timeout-while-grabbed",
