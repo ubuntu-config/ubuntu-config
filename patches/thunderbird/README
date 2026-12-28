@@ -119,3 +119,8 @@ desktop-name.patch (debian-series)
     Names the application Thunderbird in its desktop file, in every language, instead of Thunderbird Mail, which GNOME
     showed in the dock, the overview and the top bar. Its generic name, Mail Client, stays. The session test
     global-menu-thunderbird checks the name in the top bar.
+
+single-main-window.patch (debian-series)
+    Adds SingleMainWindow=true to Thunderbird's desktop file, as Thunderbird only shows the window it has when it is
+    launched again. Without the key, GNOME offers New Window in the menu of its icon. Open in New Window in the menu of
+    a folder still opens another window. The session test thunderbird-single-window checks both.

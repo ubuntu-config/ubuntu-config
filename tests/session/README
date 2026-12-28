@@ -178,6 +178,11 @@ The tests:
                   patches/thunderbird/primary-password-desktop-dialog.patch, and
                   patches/mutter/launch-timeout-pauses-while-grabbed.patch or
                   patches/mutter/strict-focus-while-unset.patch.
+  thunderbird-single-window
+                  GNOME offers no New Window for Thunderbird, which opens no other window when it is launched again, and
+                  a click in the dock from another workspace focuses the window Thunderbird has, which needs
+                  patches/thunderbird/single-main-window.patch. Open in New Window in the menu of a folder still opens a
+                  second window, which receives the focus.
   calculator-focus
                   With focus-new-windows set to strict, Calculator receives the focus when it is clicked in the dock
                   while it does not run, and while it runs, from the workspace of its window and from another one, and
@@ -548,8 +553,8 @@ global-menu-signal and global-menu-reenable, gtk for looking-glass-focus, splash
 gtk-activation-token, xdg-open-focus, ptyxis-xdg-open-focus, the tests of GTK, global-menu-date-menu,
 global-menu-top-bar, global-menu-activities, global-menu-lock, global-menu-overflow, global-menu-memory,
 global-menu-registrar and global-menu-dynamic, gtk and ibus for global-menu-input-method, qt, vscode and libreoffice,
-and thunderbird for global-menu-thunderbird and thunderbird-primary-password, which installs Thunderbird from the .deb
-files built here, as Ubuntu has it only as a snap.
+and thunderbird for global-menu-thunderbird, thunderbird-primary-password and thunderbird-single-window, which installs
+Thunderbird from the .deb files built here, as Ubuntu has it only as a snap.
 run-session-tests.sh then runs the tests. Both run as root in a privileged container, and refuse to run anywhere else.
 The processes of a container of rootless Docker count against the inotify instances of the user who runs Docker, and a
 few sessions side by side with the desktop need more than the kernel's default of 128, to which

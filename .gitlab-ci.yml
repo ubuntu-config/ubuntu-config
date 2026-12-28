@@ -399,7 +399,9 @@ test_session:
         SESSION_TEST_APPS: calculator
       - TEST: dock-launch-startup-notify
         SESSION_TEST_APPS: startup-notify
-      - TEST: thunderbird-primary-password
+      - TEST:
+          - thunderbird-primary-password
+          - thunderbird-single-window
         SESSION_TEST_APPS: thunderbird
 
   before_script:

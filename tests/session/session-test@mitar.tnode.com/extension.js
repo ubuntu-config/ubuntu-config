@@ -996,6 +996,19 @@ class SessionTest {
     }
 
     /**
+     * Clicks the secondary button of the virtual pointer at a place on the stage, which opens a context menu.
+     *
+     * @param {number} x - the horizontal position
+     * @param {number} y - the vertical position
+     */
+    async rightClick(x, y) {
+        await this.movePointer(x, y);
+        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.PRESSED);
+        await sleep(50);
+        this._pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_SECONDARY, Clutter.ButtonState.RELEASED);
+    }
+
+    /**
      * Clicks the middle of a window with the virtual pointer.
      *
      * @param {number} id - the window's ID

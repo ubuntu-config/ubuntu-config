@@ -6584,6 +6584,76 @@ def dock_launch_single_window(session, checks, out_dir):
     return {}
 
 
+# Unfolds the account Local Folders in the folder pane of the main window of Thunderbird, and returns the middle of its folder
+# Inbox, from the corner of the window, or null.
+THUNDERBIRD_INBOX = """
+const pane = document.getElementById("tabmail").currentAbout3Pane;
+const rows = [...pane.document.querySelectorAll("#folderTree li")];
+const account = rows.find(row => row.uri?.endsWith("/nobody@Local%20Folders"));
+if (account?.classList.contains("collapsed"))
+  pane.folderTree.expandRow(account);
+const rect = rows.find(row => row.uri?.endsWith("/Inbox"))?.querySelector(".name").getBoundingClientRect();
+return rect?.width ? [pane.mozInnerScreenX - window.mozInnerScreenX + rect.x + rect.width / 2,
+                      pane.mozInnerScreenY - window.mozInnerScreenY + rect.y + rect.height / 2] : null;
+"""
+
+
+@test
+def thunderbird_single_window(session, checks, out_dir):
+    """GNOME offers no New Window for Thunderbird, which opens no other window when it is launched again, with
+    patches/thunderbird/single-main-window.patch, and a click in the dock from another workspace focuses the window Thunderbird
+    has. Open in New Window in the menu of a folder still opens a second window, which receives the focus. Marionette tells
+    where the folder is."""
+    app = "thunderbird.desktop"
+    profile = pathlib.Path.home() / "thunderbird-profile"
+    folders = profile / "Mail/Local Folders"
+    folders.mkdir(parents=True)
+    (profile / "user.js").write_text(THUNDERBIRD_PREFS)
+    # Each empty file in the directory of Local Folders is a folder.
+    for name in ("Inbox", "Sent", "Trash"):
+        (folders / name).touch()
+    launch_with_arguments(app, f"--marionette --profile {profile}")
+    subprocess.run(["systemctl", "--user", "set-environment", "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1"], check=True)
+    session.gsettings("org.gnome.shell", "favorite-apps", f"['{app}']")
+    session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
+    session.login()
+    session.call("activateWorkspace", 1)
+    session.call("clickDockIcon", app)
+    first = shown_window(session, app, lambda w: True, 60)
+    checks.check("a click in the dock starts Thunderbird", bool(first and first["focused"]), str(window_summary(first)))
+    if not first:
+        return {}
+    offered = session.eval(f"imports.gi.Shell.AppSystem.get_default().lookup_app('{app}').can_open_new_window()")
+    checks.check("GNOME offers no New Window for Thunderbird", offered is False, str(offered))
+
+    session.call("activateWorkspace", 2)
+    session.call("openNewWindow", PTYXIS)
+    other = shown_window(session, PTYXIS, lambda w: True)
+    checks.check("a window on another workspace has the focus", bool(other and other["focused"]), str(window_summary(other)))
+    session.call("clickDockIcon", app)
+    wait_for(lambda: find(session.windows(app), lambda w: w["focused"]), 10)
+    time.sleep(2)
+    windows = session.windows(app)
+    checks.check("a click in the dock from there focuses the one window of Thunderbird",
+                 [(w["id"], w["focused"], w["workspace"]) for w in windows] == [(first["id"], True, 1)], str([window_summary(w) for w in windows]))
+
+    marionette = Marionette()
+    marionette.use_window("chrome://messenger/content/messenger.xhtml")
+    inbox = wait_for(lambda: marionette.run(THUNDERBIRD_INBOX), 15)
+    checks.check("the window shows the folder Inbox", bool(inbox), str(inbox))
+    if not inbox:
+        return {}
+    session.call("rightClick", windows[0]["x"] + inbox[0], windows[0]["y"] + inbox[1])
+    time.sleep(1)
+    # The access key of Open in New Window.
+    session.press("o")
+    second = wait_for(lambda: find(session.windows(app), lambda w: w["id"] != first["id"] and w["width"] > 0 and w["focused"]), 20)
+    checks.check("Open in New Window in the menu of the folder opens a second window, which has the focus", bool(second),
+                 str([window_summary(w) for w in session.windows(app)]))
+    session.logout()
+    return {}
+
+
 # Applications which use the activation token of their launch, while their desktop entries do not say so.
 STARTUP_NOTIFY_APPS = ["gnome-language-selector.desktop", "org.gnome.Extensions.desktop", "org.remmina.Remmina.desktop",
                        "update-manager.desktop"]

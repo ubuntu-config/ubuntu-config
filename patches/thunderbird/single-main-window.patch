@@ -1,0 +1,17 @@
+Description: Tell the desktop that a launch opens no other window of Thunderbird.
+ Thunderbird shows the window it has when it is launched again. GNOME assumes that an application can open another
+ window unless its desktop entry says otherwise, so it offered New Window in the menu of Thunderbird's icon, which only
+ showed that window. With SingleMainWindow, GNOME does not offer it. Thunderbird's own menus still open further windows.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-28
+--- a/debian/thunderbird.desktop.in
++++ b/debian/thunderbird.desktop.in
+@@ -117,6 +117,7 @@
+ Categories=Application;Network;Email;
+ MimeType=x-scheme-handler/mailto;application/x-xpinstall;x-scheme-handler/webcal;x-scheme-handler/mid;message/rfc822;
+ StartupNotify=true
++SingleMainWindow=true
+ Actions=Compose;Contacts
+ 
+ [Desktop Action Compose]
