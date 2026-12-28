@@ -511,7 +511,11 @@ popup-without-keyboard.patch
     mutter skips the keyboard then.
 
     The test /wayland/popup/grab-without-keyboard is added to src/tests/wayland-unit-tests.c, which
-    runs during the build, and fails without the patch. Not proposed upstream yet.
+    runs during the build, and fails without the patch.
+
+    Reported as https://gitlab.gnome.org/GNOME/mutter/-/issues/5346 and proposed upstream as
+    https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5559, with the test
+    /wayland/popup/grab-refused instead. Drop the patch once Ubuntu ships a mutter with the fix.
 
 key-serials-until-next-press.patch
     Lets a window which a program opens for a shortcut like Ctrl+N receive the focus with

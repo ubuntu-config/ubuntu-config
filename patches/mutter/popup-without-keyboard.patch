@@ -7,7 +7,8 @@ Description: Do not look for the serial of a popup in a keyboard which the seat 
  .
  The test /wayland/popup/grab-without-keyboard opens such a popup without a keyboard. It fails without the change.
 Author: Mitar
-Forwarded: no
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5346
+Forwarded: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5559
 Last-Update: 2026-12-28
 ---
 --- a/src/wayland/meta-wayland-keyboard.c
