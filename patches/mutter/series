@@ -28,3 +28,4 @@ key-serials-until-next-press.patch
 attention-other-workspace.patch
 attention-restored-windows.patch
 attention-focused-window.patch
+attention-after-delay.patch

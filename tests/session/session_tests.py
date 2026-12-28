@@ -6167,7 +6167,8 @@ def shortcut_release_focus(session, checks, out_dir):
     receives the focus in whichever order and however soon the keys of the shortcut are released, with
     patches/mutter/key-serials-until-next-press.patch. When the programs open the window, they show mutter the serial of a key
     event, GTK the one of the last event, also of a release, and Firefox and Chromium the one of the last press. mutter
-    otherwise forgets it when another key of the shortcut is released."""
+    otherwise forgets it when another key of the shortcut is released. None of these windows demands attention before it
+    receives the focus, with patches/mutter/attention-after-delay.patch."""
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
     session.login()
     session.call("activateWorkspace", 1)
@@ -6181,7 +6182,7 @@ def shortcut_release_focus(session, checks, out_dir):
             continue
         time.sleep(3)
         for order, released in (("the last key first", keys[::-1]), ("the first key first", keys)):
-            unfocused = []
+            unfocused, attention = [], []
             for apart in (0, 15, 40, 80):
                 session.call("activateWindow", first["id"])
                 wait_for(lambda: find(session.windows(app), lambda w: w["id"] == first["id"] and w["focused"]), 10)
@@ -6191,8 +6192,11 @@ def shortcut_release_focus(session, checks, out_dir):
                 opened = wait_for(lambda: find(session.windows(app), lambda w: w["id"] not in known and w["width"] > 0), 15)
                 if not opened or not wait_for(lambda: find(session.windows(app), lambda w: w["id"] == opened["id"] and w["focused"]), 2):
                     unfocused.append(f"{apart} ms apart: {window_summary(opened)}")
+                attention += [event for event in session.call("windowEvents")
+                              if event["event"] == "attention" and opened and event["window"] == opened["id"]]
             checks.check(f"{name}: each window opened with {' '.join(keys)} receives the focus when the keys are released with {order}",
                          not unfocused, str(unfocused))
+            checks.check(f"{name}: none of these windows demands attention before", not attention, str(attention))
     session.logout()
     return {}
 

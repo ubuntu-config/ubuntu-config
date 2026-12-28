@@ -580,8 +580,24 @@ attention-focused-window.patch
     The test /wayland/toplevel/attention/focused is added to src/tests/wayland-unit-tests.c, which runs
     during the build.
 
-Each of the tests of these three patches fails without its patch. The session test restored-attention
-checks all three with Ptyxis and Firefox. Ubuntu Dock goes through the windows which demand attention
+attention-after-delay.patch
+    Keeps mutter from marking a window as demanding attention which receives the focus right after it
+    opens. mutter marked a new window when it showed it, and with focus-new-windows set to strict, the
+    window of a shortcut like Ctrl+N receives the focus only once mutter handles its activation, which a
+    program can request only for a window it has. In between, GNOME Shell showed a notification that the
+    window is ready, which could be visible for a moment, and Ubuntu Dock counted the window as urgent.
+
+    With the patch, mutter waits for half a second after it showed the window, and marks it only if it has
+    not received the focus by then. The notification for a window which opens without the focus comes
+    that much later.
+
+    The test /wayland/toplevel/attention/activated is added to src/tests/wayland-unit-tests.c, which runs
+    during the build, and the session test shortcut-release-focus checks that no window which it opens
+    demands attention. The patch changes the same lines as attention-restored-windows.patch, so it
+    follows it.
+
+Each of the tests of these four patches fails without its patch. The session test restored-attention
+checks the first three with Ptyxis and Firefox. Ubuntu Dock goes through the windows which demand attention
 first, so without the patches, each click on the icon of Firefox or Ptyxis focused another of its windows
 until none was marked anymore. The patches are not reported upstream.
 

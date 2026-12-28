@@ -223,7 +223,8 @@ The tests:
   shortcut-release-focus
                   With focus-new-windows set to strict, the windows which Text Editor, Ptyxis, Firefox and Chromium open
                   for a shortcut receive the focus in whichever order and however soon the keys of the shortcut are
-                  released, which needs patches/mutter/key-serials-until-next-press.patch.
+                  released, which needs patches/mutter/key-serials-until-next-press.patch. None of them demands
+                  attention before, which needs patches/mutter/attention-after-delay.patch.
   web-search-focus
                   With focus-new-windows set to strict, the window which "Search online" in the search of the overview
                   opens receives the focus, when Firefox starts and when it runs already, which needs

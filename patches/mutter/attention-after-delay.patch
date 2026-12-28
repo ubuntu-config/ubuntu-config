@@ -1,0 +1,261 @@
+Description: Give a new window time to receive the focus before it demands attention.
+ mutter marks a new window which does not receive the focus and overlaps the focused window as demanding attention when
+ it shows the window. With focus-new-windows set to strict, that is every window until it is activated with a token. A
+ client can activate a window only once it has it, so the request can arrive after the window is shown, and even with
+ one which arrives before, mutter shows the window first. So a window which the user opened, as with Ctrl+N, demanded
+ attention until it received the focus a few milliseconds later. GNOME Shell showed a notification for it, which could
+ be visible for a moment, and Ubuntu Dock counted it as urgent.
+ .
+ mutter now waits for half a second, and marks the window only if it has not received the focus by then.
+ .
+ The test /wayland/toplevel/attention/activated checks that a window which is activated after it was shown never demands
+ attention, and that one which is not activated does. It fails without the change. The tests other-workspace and
+ restored next to it wait now too before they check that a window does not demand attention.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-29
+---
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -117,6 +117,11 @@
+ #define SUSPEND_HIDDEN_TIMEOUT_S 3
+ #define PARENT_WAIT_TIMEOUT_MS 1000
+ 
++/* How long a new window which did not receive the focus can still receive it
++ * before it demands attention
++ */
++#define ATTENTION_DELAY_MS 500
++
+ /* Each window has a "stamp" which is a non-recycled 64-bit ID. They
+  * start after the end of the XID space so that, for stacking
+  * we can keep a guint64 that represents one or the other
+@@ -194,6 +199,7 @@
+   unsigned int mapped_inhibit_count;
+ 
+   guint parent_wait_timeout_id;
++  guint attention_timeout_id;
+ 
+   GHashTable *external_constraints;
+ } MetaWindowPrivate;
+@@ -1838,6 +1844,7 @@
+ 
+   reset_pending_auto_maximize (window);
+   g_clear_handle_id (&priv->parent_wait_timeout_id, g_source_remove);
++  g_clear_handle_id (&priv->attention_timeout_id, g_source_remove);
+   g_clear_handle_id (&priv->suspend_timoeut_id, g_source_remove);
+   g_clear_handle_id (&window->close_dialog_timeout_id, g_source_remove);
+ 
+@@ -2896,6 +2903,35 @@
+   return window_actor && meta_window_actor_is_tied_to_drag (window_actor);
+ }
+ 
++static gboolean
++attention_timeout_cb (gpointer user_data)
++{
++  MetaWindow *window = META_WINDOW (user_data);
++  MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
++  priv->attention_timeout_id = 0;
++  meta_window_set_demands_attention (window);
++
++  return G_SOURCE_REMOVE;
++}
++
++/* Marks @window as demanding attention, unless it receives the focus within
++ * ATTENTION_DELAY_MS.
++ */
++static void
++queue_demands_attention (MetaWindow *window)
++{
++  MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
++  /* The client can request the activation of the window only once it has it,
++   * so the request can arrive after the window is shown.
++   */
++  if (!priv->attention_timeout_id)
++    priv->attention_timeout_id = g_timeout_add (ATTENTION_DELAY_MS,
++                                                attention_timeout_cb,
++                                                window);
++}
++
+ static void
+ meta_window_show (MetaWindow *window)
+ {
+@@ -2904,7 +2940,6 @@
+   gboolean place_on_top_on_map;
+   gboolean needs_stacking_adjustment;
+   MetaWindow *focus_window;
+-  gboolean notify_demands_attention = FALSE;
+   MetaPlaceFlag place_flags = META_PLACE_FLAG_NONE;
+ 
+   meta_topic (META_DEBUG_WINDOW_STATE,
+@@ -2995,20 +3030,9 @@
+        * user might not notice the window appearing so set the
+        * demands attention hint. A window restored from a session is
+        * put back where it was, which needs no attention.
+-       *
+-       * We set the hint ourselves rather than calling
+-       * meta_window_set_demands_attention() because that would cause
+-       * a recalculation of overlap, and a call to set_net_wm_state()
+-       * which we are going to call ourselves here a few lines down.
+        */
+       if (overlap && !window->restored_from_session)
+-        {
+-          if (!window->wm_state_demands_attention)
+-            {
+-              window->wm_state_demands_attention = TRUE;
+-              notify_demands_attention = TRUE;
+-            }
+-        }
++        queue_demands_attention (window);
+     }
+ 
+   if (window->hidden)
+@@ -3093,13 +3117,6 @@
+    */
+   window->initial_timestamp_set = FALSE;
+ 
+-  if (notify_demands_attention)
+-    {
+-      g_object_notify_by_pspec (G_OBJECT (window), obj_props[PROP_DEMANDS_ATTENTION]);
+-      g_signal_emit_by_name (window->display, "window-demands-attention",
+-                             window);
+-    }
+-
+   update_suspend_state (window);
+ 
+   if (did_show)
+@@ -6180,7 +6197,10 @@
+ {
+   if (focused)
+     {
++      MetaWindowPrivate *priv = meta_window_get_instance_private (window);
++
+       window->has_focus = TRUE;
++      g_clear_handle_id (&priv->attention_timeout_id, g_source_remove);
+       if (window->override_redirect)
+         return;
+ 
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -3194,6 +3194,19 @@
+   g_clear_object (&virtual_monitor);
+ }
+ 
++/* Waits for longer than a new window can still receive the focus before it
++ * demands attention.
++ */
++static void
++wait_for_attention (void)
++{
++  gboolean waited = FALSE;
++
++  g_timeout_add_once (1000, set_true_cb, &waited);
++  while (!waited)
++    g_main_context_iteration (NULL, TRUE);
++}
++
+ static void
+ move_to_second_workspace (MetaDisplay *display,
+                           MetaWindow  *window,
+@@ -3251,6 +3264,7 @@
+   while (first->hidden || second->hidden)
+     g_main_context_iteration (NULL, TRUE);
+   meta_wait_for_effects (second);
++  wait_for_attention ();
+   g_assert_false (first->wm_state_demands_attention);
+   g_assert_false (second->wm_state_demands_attention);
+   g_assert_true (meta_display_get_focus_window (display) == second);
+@@ -3300,6 +3314,7 @@
+ 
+   g_test_message ("A new window under the focused one demands attention");
+   window = show_test_window (client, "new");
++  wait_for_attention ();
+   g_assert_true (window->wm_state_demands_attention);
+ 
+   g_test_message ("A restored one does not");
+@@ -3314,6 +3329,7 @@
+   while (meta_window_is_hidden (window))
+     g_main_context_iteration (NULL, TRUE);
+   meta_wait_for_effects (window);
++  wait_for_attention ();
+   g_assert_true (meta_display_get_focus_window (display) == focus_window);
+   g_assert_false (window->wm_state_demands_attention);
+ 
+@@ -3361,6 +3377,67 @@
+ }
+ 
+ static void
++count_window_cb (MetaDisplay *display,
++                 MetaWindow  *window,
++                 gpointer     user_data)
++{
++  int *count = user_data;
++
++  (*count)++;
++}
++
++static void
++toplevel_attention_activated (void)
++{
++  MetaDisplay *display = meta_context_get_display (test_context);
++  g_autoptr (GSettings) wm_prefs = NULL;
++  g_autoptr (GError) error = NULL;
++  MetaTestClient *client;
++  MetaWindow *focus_window, *window;
++  int n_attention = 0;
++
++  wm_prefs = g_settings_new ("org.gnome.desktop.wm.preferences");
++  g_settings_set_enum (wm_prefs, "focus-new-windows",
++                       G_DESKTOP_FOCUS_NEW_WINDOWS_STRICT);
++
++  client = meta_test_client_new (test_context, "attention-activated",
++                                 META_WINDOW_CLIENT_TYPE_WAYLAND, &error);
++  g_assert_no_error (error);
++  focus_window = show_test_window (client, "focused");
++  meta_window_maximize (focus_window);
++  meta_wait_for_effects (focus_window);
++  g_signal_connect (display, "window-demands-attention",
++                    G_CALLBACK (count_window_cb), &n_attention);
++
++  g_test_message ("A window activated after it was shown demands no attention");
++  window = show_test_window (client, "activated");
++  g_assert_true (meta_display_get_focus_window (display) == focus_window);
++  meta_window_activate (window, META_CURRENT_TIME);
++  g_assert_true (meta_display_get_focus_window (display) == window);
++  meta_window_activate (focus_window, META_CURRENT_TIME);
++  wait_for_attention ();
++  g_assert_cmpint (n_attention, ==, 0);
++
++  g_test_message ("One which is not activated does");
++  window = show_test_window (client, "ignored");
++  wait_for_attention ();
++  g_assert_true (window->wm_state_demands_attention);
++  g_assert_cmpint (n_attention, ==, 1);
++
++  g_test_message ("One which is closed before does not");
++  window = show_test_window (client, "closed");
++  meta_test_client_run (client, "destroy closed\n");
++  wait_for_attention ();
++  g_assert_cmpint (n_attention, ==, 1);
++
++  g_signal_handlers_disconnect_by_func (display, count_window_cb, &n_attention);
++  meta_test_client_quit (client, &error);
++  g_assert_no_error (error);
++  meta_test_client_destroy (client);
++  g_settings_reset (wm_prefs, "focus-new-windows");
++}
++
++static void
+ init_tests (void)
+ {
+   g_test_add_func ("/wayland/color-representation/state",
+@@ -3423,6 +3500,8 @@
+                    toplevel_activation_shortcut_outdated);
+   g_test_add_func ("/wayland/toplevel/strict-focus-while-unset",
+                    toplevel_strict_focus_while_unset);
++  g_test_add_func ("/wayland/toplevel/attention/activated",
++                   toplevel_attention_activated);
+   g_test_add_func ("/wayland/toplevel/attention/focused",
+                    toplevel_attention_focused);
+   g_test_add_func ("/wayland/toplevel/attention/restored",

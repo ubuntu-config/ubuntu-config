@@ -202,6 +202,7 @@ class SessionTest {
         global.display.connectObject(
             'notify::focus-window', () => this._recordWindowEvent('focus', global.display.focus_window, signalCaller()),
             'window-created', (_display, window) => this._watchWindow(window),
+            'window-demands-attention', (_display, window) => this._recordWindowEvent('attention', window, signalCaller()),
             this);
         global.display.list_all_windows().forEach(window => this._watchWindow(window));
     }
@@ -227,12 +228,14 @@ class SessionTest {
     }
 
     /**
-     * Returns the last focus changes and raises of windows since GNOME Shell enabled the extension, for the details of
-     * a failed check, which show which window took the focus and whether GNOME Shell or an application asked for it.
+     * Returns the last focus changes and raises of windows since GNOME Shell enabled the extension, and the windows
+     * which began to demand attention. In the details of a failed check, they show which window took the focus and
+     * whether GNOME Shell or an application asked for it.
      *
      * @returns {object[]} the changes, oldest first, each as {time, event, window, caller}: the time of day in UTC, the
-     *   event "focus" or "raised", the ID of the window which received the focus, or null for none, or which was
-     *   raised, and the JavaScript function whose call caused the change, see signalCaller()
+     *   event "focus", "raised" or "attention", the ID of the window which received the focus, or null for none, which
+     *   was raised or which demands attention, and the JavaScript function whose call caused the change, see
+     *   signalCaller()
      */
     windowEvents() {
         return this._windowEvents;
