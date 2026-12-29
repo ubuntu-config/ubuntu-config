@@ -10,8 +10,9 @@ Description: Request one activation for the windows shown when session restore f
  Without attention-focused-window.patch of patches/mutter/, the window opened for the launch kept that mark while it had
  the focus, and Ubuntu Dock counted it as urgent.
  .
- Only one of the windows requests its activation now: the one with the postponed focus request, or the first one when
- none of them has it. The focus request is not replayed when such a request was made.
+ Only one window requests its activation now: the one with the postponed focus request, also when the compositor
+ restored it, or without such a request the first one which is shown then. The focus request is not replayed when an
+ activation was requested.
 Author: Mitar
 Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2111687
 Forwarded: https://phabricator.services.mozilla.com/D356078
@@ -26,23 +27,24 @@ Last-Update: 2026-12-29
 +
 +  // Showing a window also requests its activation, but only one window can use
 +  // the launch activation token, and the compositor refuses the requests of the
-+  // others. Activate only the window with the pending focus request, or the
-+  // first one when none of these windows has it.
++  // others. Activate only the window with the pending focus request, which
++  // SetFocus() does below if the window was restored and thus shown before.
++  // Without such a request, activate the first window shown here.
 +  RefPtr<nsWindow> windowToActivate;
-+  if (waitingWindows.Contains(gFocusRequestWindow)) {
++  if (gFocusRequestWindowRaise == Raise::Yes ||
++      waitingWindows.Contains(gFocusRequestWindow)) {
 +    windowToActivate = gFocusRequestWindow;
-+  } else if (!waitingWindows.IsEmpty()) {
-+    windowToActivate = waitingWindows[0];
 +  }
 +  bool activationRequested = false;
    for (const RefPtr<nsWindow>& window : waitingWindows) {
      if (window->IsDestroyed() || !window->mWaitingToSessionRestore) {
        continue;
-@@ -7963,13 +7975,21 @@
+@@ -7963,13 +7975,22 @@
      LOGW("  [%p] was not restored, show it", window.get());
      window->mWaitingToSessionRestore = false;
      if (window->mNeedsShow) {
-+      const bool activate = window == windowToActivate;
++      const bool activate =
++          windowToActivate ? window == windowToActivate : !activationRequested;
 +      window->mWaitingToFocusRestore = !activate;
        window->NativeShow(/* show */ true);
 +      window->mWaitingToFocusRestore = false;
