@@ -235,8 +235,9 @@ restore-minimized-state.patch
     mutter saves whether a window is minimized, but ignored it when it read the session file again, as it
     checked the type of another value. A window minimized at logout returned unminimized after logging in
     again. The test /wayland/toplevel/sessions/serialize-minimized is added to
-    src/tests/wayland-unit-tests.c, which runs during the build, and fails without the patch. Upstream's
-    main has the same mistake.
+    src/tests/wayland-unit-tests.c, which runs during the build, and fails without the patch. Proposed
+    upstream as https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5562. Drop the patch once Ubuntu
+    ships a mutter with the fix.
 
 wayland-client-exited-subprocess.patch
     Mutter's function for starting a program as a Wayland client, which DING uses for its desktop

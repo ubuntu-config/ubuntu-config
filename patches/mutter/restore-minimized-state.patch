@@ -6,7 +6,7 @@ Description: Restore whether a window was minimized from the session file.
  The test /wayland/toplevel/sessions/serialize-minimized writes the state of a minimized window, reads it again and
  restores the window from it. It fails without the change.
 Author: Mitar
-Forwarded: no
+Forwarded: https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5562
 Last-Update: 2026-12-29
 --- a/src/tests/wayland-unit-tests.c
 +++ b/src/tests/wayland-unit-tests.c
