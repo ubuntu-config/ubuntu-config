@@ -1,0 +1,109 @@
+Description: Restore whether a window was minimized from the session file.
+ mutter writes to session.gvdb whether a window is minimized, but when it reads the file, it checks the type of
+ another value and ignores what was saved. A window minimized at logout returned unminimized after logging in again.
+ While mutter runs, it keeps the state in memory, so a program started again in the same session was not affected.
+ .
+ The test /wayland/toplevel/sessions/serialize-minimized writes the state of a minimized window, reads it again and
+ restores the window from it. It fails without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-29
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -1680,6 +1680,76 @@
+  * for it until then, without the window having been unmanaged.
+  */
+ static void
++on_session_state_instantiated (MetaSessionManager *session_manager,
++                               const char         *name,
++                               MetaSessionState   *state,
++                               gpointer            user_data)
++{
++  MetaSessionState **session_state = user_data;
++
++  g_set_object (session_state, state);
++}
++
++static void
++toplevel_sessions_serialize_minimized (void)
++{
++  MetaSessionManager *session_manager;
++  MetaSessionStateClass *state_class;
++  MetaWaylandTestClient *wayland_test_client;
++  MetaWindow *window;
++  g_autoptr (MetaSessionState) state = NULL;
++  g_autoptr (MetaSessionState) parsed_state = NULL;
++  g_autoptr (GHashTable) table = NULL;
++  g_autoptr (GBytes) bytes = NULL;
++  g_autoptr (GError) error = NULL;
++  GvdbTable *parsed_table;
++
++  session_manager = meta_context_get_session_manager (test_context);
++  g_signal_connect (session_manager, "session-instantiated",
++                    G_CALLBACK (on_session_state_instantiated), &state);
++
++  wayland_test_client =
++    meta_wayland_test_client_new (test_context, "xdg-session-management-restore");
++
++  wait_for_sync_point (0);
++
++  g_signal_handlers_disconnect_by_func (session_manager,
++                                        on_session_state_instantiated,
++                                        &state);
++  g_assert_nonnull (state);
++  state_class = (MetaSessionStateClass *) G_OBJECT_GET_CLASS (state);
++
++  window = find_client_window ("toplevel1");
++  g_assert_nonnull (window);
++
++  meta_window_minimize (window);
++  state_class->save_window (state, "toplevel1", window);
++
++  /* Write the state and read it again, as when mutter is restarted */
++  table = gvdb_hash_table_new (NULL, NULL);
++  state_class->serialize (state, table);
++  bytes = gvdb_table_get_contents (table, FALSE);
++  parsed_table = gvdb_table_new_from_bytes (bytes, TRUE, &error);
++  g_assert_no_error (error);
++
++  parsed_state = g_object_new (G_OBJECT_TYPE (state), "name", "parsed", NULL);
++  state_class->parse (parsed_state, parsed_table, &error);
++  g_assert_no_error (error);
++  gvdb_table_free (parsed_table);
++
++  meta_window_unminimize (window);
++  g_assert_false (window->minimized);
++
++  g_assert_true (state_class->restore_window (parsed_state,
++                                              "toplevel1",
++                                              window));
++  g_assert_true (window->minimized);
++
++  meta_wayland_test_driver_emit_sync_event (test_driver, 0);
++  meta_wayland_test_client_finish (wayland_test_client);
++}
++
++static void
+ toplevel_sessions_restore_changed (void)
+ {
+   MetaSessionManager *session_manager;
+@@ -3621,6 +3691,8 @@
+                    toplevel_sessions_restore);
+   g_test_add_func ("/wayland/toplevel/sessions/restore-session-destroyed",
+                    toplevel_sessions_restore_session_destroyed);
++  g_test_add_func ("/wayland/toplevel/sessions/serialize-minimized",
++                   toplevel_sessions_serialize_minimized);
+   g_test_add_func ("/wayland/toplevel/sessions/restore-changed",
+                    toplevel_sessions_restore_changed);
+   g_test_add_func ("/wayland/toplevel/sessions/restore-other-workspace",
+--- a/src/wayland/meta-wayland-xdg-session-state.c
++++ b/src/wayland/meta-wayland-xdg-session-state.c
+@@ -301,7 +301,7 @@
+         }
+ 
+       is_minimized = gvdb_table_get_value (toplevel, "is-minimized");
+-      if (state && g_variant_is_of_type (state, G_VARIANT_TYPE ("b")))
++      if (is_minimized && g_variant_is_of_type (is_minimized, G_VARIANT_TYPE ("b")))
+         toplevel_state->is_minimized = g_variant_get_boolean (is_minimized);
+ 
+       workspace = gvdb_table_get_value (toplevel, "workspace");

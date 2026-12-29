@@ -30,3 +30,4 @@ attention-restored-windows.patch
 attention-focused-window.patch
 attention-after-activation.patch
 workspace-agnostic-urgent-windows.patch
+restore-minimized-state.patch
