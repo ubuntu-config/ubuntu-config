@@ -1,0 +1,64 @@
+Description: Request one activation for the windows shown when session restore finishes.
+ On Wayland, a window which the compositor does not restore, such as one saved without an ID or the one opened for the
+ launch with session-restore-launch-window.patch, is shown when session restore finishes. Showing it requests its
+ activation, with the activation token of the launch if it is still there. Firefox then replayed a focus request which
+ it had postponed until then, also for a window which it had just shown. The compositor had not answered yet, so the
+ window was not active, and Firefox requested its activation again, through GTK and on its own, with tokens which it
+ requested itself. The launch token went to the first of the windows, whichever Firefox wanted to focus.
+ .
+ mutter refuses the request of GTK, as no event of the user is behind it, and marks the window as demanding attention.
+ Without attention-focused-window.patch of patches/mutter/, the window opened for the launch kept that mark while it had
+ the focus, and Ubuntu Dock counted it as urgent.
+ .
+ Only one of the windows requests its activation now: the one with the postponed focus request, or the first one when
+ none of them has it. The focus request is not replayed when such a request was made.
+Author: Mitar
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2064100
+Forwarded: no
+Last-Update: 2026-12-29
+---
+--- a/widget/gtk/nsWindow.cpp
++++ b/widget/gtk/nsWindow.cpp
+@@ -7956,6 +7956,18 @@
+     }
+   }
+   g_list_free(toplevels);
++
++  // Showing a window also requests its activation, but only one window can use
++  // the launch activation token, and the compositor refuses the requests of the
++  // others. Activate only the window with the pending focus request, or the
++  // first one when none of these windows has it.
++  RefPtr<nsWindow> windowToActivate;
++  if (waitingWindows.Contains(gFocusRequestWindow)) {
++    windowToActivate = gFocusRequestWindow;
++  } else if (!waitingWindows.IsEmpty()) {
++    windowToActivate = waitingWindows[0];
++  }
++  bool activationRequested = false;
+   for (const RefPtr<nsWindow>& window : waitingWindows) {
+     if (window->IsDestroyed() || !window->mWaitingToSessionRestore) {
+       continue;
+@@ -7963,13 +7975,21 @@
+     LOGW("  [%p] was not restored, show it", window.get());
+     window->mWaitingToSessionRestore = false;
+     if (window->mNeedsShow) {
++      const bool activate = window == windowToActivate;
++      window->mWaitingToFocusRestore = !activate;
+       window->NativeShow(/* show */ true);
++      window->mWaitingToFocusRestore = false;
++      activationRequested |= activate;
+     }
+   }
+ 
+   if (gFocusRequestWindow) {
+-    gFocusRequestWindow->SetFocus(gFocusRequestWindowRaise,
+-                                  mozilla::dom::CallerType::System);
++    // The window activated above is not active until the compositor answers, so
++    // raising a window now would request another activation.
++    if (!activationRequested || gFocusRequestWindowRaise == Raise::No) {
++      gFocusRequestWindow->SetFocus(gFocusRequestWindowRaise,
++                                    mozilla::dom::CallerType::System);
++    }
+     gFocusRequestWindow = nullptr;
+   }
+ 

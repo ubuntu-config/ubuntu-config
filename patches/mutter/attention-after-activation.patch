@@ -1,0 +1,497 @@
+Description: Mark a window as demanding attention only once its client cannot activate it.
+ mutter marks a new window which does not receive the focus and overlaps the focused window as demanding attention when
+ it shows the window. With focus-new-windows set to strict, that is every window until it is activated with a token,
+ and mutter shows a window before it handles its activation, even when the client requested it before. So a window
+ which the user opened, as with Ctrl+N, demanded attention until it received the focus a few milliseconds later. GNOME
+ Shell showed a notification for it, which could be visible for a moment, and Ubuntu Dock counted it as urgent.
+ .
+ mutter now does not mark a window while it handles its activation, nor while the client holds a token which it
+ requested and did not use yet, as Firefox can request the activation only after mutter showed the window. Once the
+ token is used or expired, after 15 seconds, mutter marks the window if it has not received the focus. A window of a
+ client without such a token is marked right away, as before.
+ .
+ The test /wayland/toplevel/attention/activated checks that a window which its client activates before or after it is
+ shown never demands attention, and /wayland/toplevel/attention/token-used-elsewhere that a window demands attention
+ once the client used the token for another window. Both fail without the change.
+Author: Mitar
+Forwarded: no
+Last-Update: 2026-12-29
+---
+--- a/src/core/window.c
++++ b/src/core/window.c
+@@ -89,6 +89,7 @@
+ #include "meta/meta-external-constraint.h"
+ #include "meta/prefs.h"
+ #include "meta/meta-window-config.h"
++#include "wayland/meta-wayland-activation.h"
+ #include "wayland/meta-wayland-private.h"
+ #include "wayland/meta-wayland-surface-private.h"
+ #include "wayland/meta-window-wayland.h"
+@@ -2896,6 +2897,18 @@
+   return window_actor && meta_window_actor_is_tied_to_drag (window_actor);
+ }
+ 
++static gboolean
++defer_attention (MetaWindow *window)
++{
++  MetaContext *context = meta_display_get_context (window->display);
++
++  if (window->client_type != META_WINDOW_CLIENT_TYPE_WAYLAND)
++    return FALSE;
++
++  return meta_wayland_activation_defer_attention (meta_context_get_wayland_compositor (context),
++                                                  window);
++}
++
+ static void
+ meta_window_show (MetaWindow *window)
+ {
+@@ -2994,14 +3007,17 @@
+       /* If the window will be obscured by the focus window, then the
+        * user might not notice the window appearing so set the
+        * demands attention hint. A window restored from a session is
+-       * put back where it was, which needs no attention.
++       * put back where it was, which needs no attention. A window which
++       * its client can still activate waits for that.
+        *
+        * We set the hint ourselves rather than calling
+        * meta_window_set_demands_attention() because that would cause
+        * a recalculation of overlap, and a call to set_net_wm_state()
+        * which we are going to call ourselves here a few lines down.
+        */
+-      if (overlap && !window->restored_from_session)
++      if (overlap &&
++          !window->restored_from_session &&
++          !defer_attention (window))
+         {
+           if (!window->wm_state_demands_attention)
+             {
+--- a/src/tests/wayland-test-clients/xdg-activation-serial.c
++++ b/src/tests/wayland-test-clients/xdg-activation-serial.c
+@@ -42,6 +42,9 @@
+ static int n_key_events;
+ static uint32_t sequence_serial;
+ static gboolean running;
++static gboolean keep_token;
++static gboolean activate_parent;
++static char *kept_token;
+ 
+ static WaylandDisplay *child_display;
+ static struct wl_registry *child_registry;
+@@ -151,6 +154,18 @@
+ }
+ 
+ static void
++on_sync_event (WaylandDisplay *display,
++               uint32_t        serial)
++{
++  g_assert_nonnull (kept_token);
++  xdg_activation_v1_activate (activation,
++                              kept_token,
++                              activate_parent ? parent_surface->wl_surface
++                                              : child_surface->wl_surface);
++  g_clear_pointer (&kept_token, g_free);
++}
++
++static void
+ on_key_event (WaylandSurface    *surface,
+               struct wl_pointer *wl_pointer,
+               uint32_t           serial,
+@@ -179,9 +194,16 @@
+   child_surface = wayland_surface_new (display,
+                                        "xdg-activation-child",
+                                        100, 100, 0xff00ffff);
+-  xdg_activation_v1_activate (activation,
+-                              token_string,
+-                              child_surface->wl_surface);
++  if (keep_token)
++    {
++      kept_token = g_steal_pointer (&token_string);
++    }
++  else
++    {
++      xdg_activation_v1_activate (activation,
++                                  token_string,
++                                  child_surface->wl_surface);
++    }
+   wl_surface_commit (child_surface->wl_surface);
+ }
+ 
+@@ -214,6 +236,8 @@
+                     G_CALLBACK (on_button_event), NULL);
+   g_signal_connect (parent_surface, "key-event",
+                     G_CALLBACK (on_key_event), NULL);
++  g_signal_connect (display, "sync-event",
++                    G_CALLBACK (on_sync_event), NULL);
+ 
+   wl_surface_commit (parent_surface->wl_surface);
+ 
+@@ -239,6 +263,14 @@
+     serial_source = SERIAL_SOURCE_BUTTON_RELEASE;
+   else if (strcmp (argv[1], "key-press") == 0)
+     serial_source = SERIAL_SOURCE_KEY_PRESS;
++  else if (strcmp (argv[1], "key-press-keep-token") == 0)
++    {
++      /* Use the token only at the next sync event, for the given window. */
++      g_assert_cmpint (argc, ==, 3);
++      serial_source = SERIAL_SOURCE_KEY_PRESS;
++      keep_token = TRUE;
++      activate_parent = strcmp (argv[2], "parent") == 0;
++    }
+   else if (strcmp (argv[1], "key-release") == 0)
+     serial_source = SERIAL_SOURCE_KEY_RELEASE;
+   else if (strcmp (argv[1], "key-sequence") == 0)
+--- a/src/tests/wayland-unit-tests.c
++++ b/src/tests/wayland-unit-tests.c
+@@ -3361,6 +3361,117 @@
+ }
+ 
+ static void
++count_window_cb (MetaDisplay *display,
++                 MetaWindow  *window,
++                 gpointer     user_data)
++{
++  int *count = user_data;
++
++  (*count)++;
++}
++
++/* Opens a window for a key press with the client xdg-activation-serial and
++ * checks that it demands attention only if it is not activated. With
++ * activate_later, the client activates that window or its first one, only
++ * after the window was shown.
++ */
++static void
++check_attention_with_token (const char *mode,
++                            const char *window_to_activate,
++                            gboolean    activate_later,
++                            gboolean    expect_focus)
++{
++  MetaBackend *backend = meta_context_get_backend (test_context);
++  MetaDisplay *display = meta_context_get_display (test_context);
++  ClutterSeat *seat = meta_backend_get_default_seat (backend);
++  g_autoptr (ClutterVirtualInputDevice) virtual_keyboard = NULL;
++  g_autoptr (GSettings) wm_prefs = NULL;
++  MetaWaylandTestClient *wayland_test_client;
++  MetaWindow *parent_window;
++  MetaWindow *child_window;
++  int n_attention = 0;
++
++  wm_prefs = g_settings_new ("org.gnome.desktop.wm.preferences");
++  virtual_keyboard =
++    clutter_seat_create_virtual_device (seat, CLUTTER_KEYBOARD_DEVICE);
++
++  wayland_test_client =
++    meta_wayland_test_client_new_with_args (test_context,
++                                            "xdg-activation-serial",
++                                            mode,
++                                            window_to_activate,
++                                            NULL);
++
++  while (!(parent_window = find_client_window ("xdg-activation-parent")))
++    g_main_context_iteration (NULL, TRUE);
++  g_object_add_weak_pointer (G_OBJECT (parent_window),
++                             (gpointer *) &parent_window);
++  while (meta_window_is_hidden (parent_window))
++    g_main_context_iteration (NULL, TRUE);
++  meta_wait_for_effects (parent_window);
++
++  g_settings_set_enum (wm_prefs, "focus-new-windows",
++                       G_DESKTOP_FOCUS_NEW_WINDOWS_STRICT);
++  meta_window_activate (parent_window, META_CURRENT_TIME);
++  g_signal_connect (display, "window-demands-attention",
++                    G_CALLBACK (count_window_cb), &n_attention);
++
++  clutter_virtual_input_device_notify_key (virtual_keyboard,
++                                           CLUTTER_CURRENT_TIME, KEY_A,
++                                           CLUTTER_KEY_STATE_PRESSED);
++  clutter_virtual_input_device_notify_key (virtual_keyboard,
++                                           CLUTTER_CURRENT_TIME, KEY_A,
++                                           CLUTTER_KEY_STATE_RELEASED);
++
++  while (!(child_window = find_client_window ("xdg-activation-child")))
++    g_main_context_iteration (NULL, TRUE);
++  g_object_add_weak_pointer (G_OBJECT (child_window),
++                             (gpointer *) &child_window);
++  while (meta_window_is_hidden (child_window))
++    g_main_context_iteration (NULL, TRUE);
++  meta_wait_for_effects (child_window);
++
++  if (activate_later)
++    {
++      g_assert_true (meta_display_get_focus_window (display) == parent_window);
++      g_assert_cmpint (n_attention, ==, 0);
++      meta_wayland_test_driver_emit_sync_event (test_driver, 0);
++    }
++
++  while (!meta_window_has_focus (child_window) &&
++         !child_window->wm_state_demands_attention)
++    g_main_context_iteration (NULL, TRUE);
++
++  g_assert_true (meta_display_get_focus_window (display) ==
++                 (expect_focus ? child_window : parent_window));
++  g_assert_cmpint (n_attention, ==, expect_focus ? 0 : 1);
++
++  g_signal_handlers_disconnect_by_func (display, count_window_cb, &n_attention);
++  meta_wayland_test_driver_terminate (test_driver);
++  meta_wayland_test_client_finish (wayland_test_client);
++  g_settings_reset (wm_prefs, "focus-new-windows");
++
++  while (child_window || parent_window)
++    g_main_context_iteration (NULL, TRUE);
++}
++
++static void
++toplevel_attention_activated (void)
++{
++  g_test_message ("A window activated before it is shown");
++  check_attention_with_token ("key-press", NULL, FALSE, TRUE);
++
++  g_test_message ("A window activated after it was shown");
++  check_attention_with_token ("key-press-keep-token", "child", TRUE, TRUE);
++}
++
++static void
++toplevel_attention_token_used_elsewhere (void)
++{
++  check_attention_with_token ("key-press-keep-token", "parent", TRUE, FALSE);
++}
++
++static void
+ init_tests (void)
+ {
+   g_test_add_func ("/wayland/color-representation/state",
+@@ -3425,6 +3536,10 @@
+                    toplevel_strict_focus_while_unset);
+   g_test_add_func ("/wayland/toplevel/attention/focused",
+                    toplevel_attention_focused);
++  g_test_add_func ("/wayland/toplevel/attention/activated",
++                   toplevel_attention_activated);
++  g_test_add_func ("/wayland/toplevel/attention/token-used-elsewhere",
++                   toplevel_attention_token_used_elsewhere);
+   g_test_add_func ("/wayland/toplevel/attention/restored",
+                    toplevel_attention_restored);
+   g_test_add_func ("/wayland/toplevel/attention/other-workspace",
+--- a/src/wayland/meta-wayland-activation.c
++++ b/src/wayland/meta-wayland-activation.c
+@@ -24,7 +24,9 @@
+ #include <glib.h>
+ #include <wayland-server.h>
+ 
++#include "wayland/meta-wayland-client-private.h"
+ #include "wayland/meta-wayland-private.h"
++#include "wayland/meta-wayland-surface-private.h"
+ #include "wayland/meta-wayland-versions.h"
+ 
+ #include "xdg-activation-v1-server-protocol.h"
+@@ -38,6 +40,8 @@
+   struct wl_list token_list;
+   GHashTable *tokens;
+   GHashTable *pending_activations;
++  MetaWindow *activating_window;
++  GHashTable *deferred_attention_windows;
+ };
+ 
+ struct _MetaXdgActivationToken
+@@ -45,6 +49,7 @@
+   MetaWaylandSurface *surface;
+   MetaWaylandSeat *seat;
+   MetaWaylandActivation *activation;
++  MetaWaylandClient *client;
+   MetaStartupSequence *sequence;
+   struct wl_listener surface_listener;
+   char *app_id;
+@@ -64,6 +69,109 @@
+   return meta_context_get_display (context);
+ }
+ 
++/* Whether a client activates @window right now, or can still do so with a
++ * token which it requested and which was not used yet
++ */
++static gboolean
++can_be_activated (MetaWaylandActivation *activation,
++                  MetaWindow            *window)
++{
++  MetaWaylandSurface *surface = meta_window_get_wayland_surface (window);
++  MetaWaylandClient *client;
++  GHashTableIter iter;
++  MetaXdgActivationToken *token;
++
++  if (activation->activating_window == window)
++    return TRUE;
++
++  client = meta_get_wayland_client (wl_resource_get_client (surface->resource));
++  g_hash_table_iter_init (&iter, activation->tokens);
++  while (g_hash_table_iter_next (&iter, NULL, (gpointer *) &token))
++    {
++      if (token->client && token->client == client)
++        return TRUE;
++    }
++
++  return FALSE;
++}
++
++static void on_deferred_window_gone (MetaWindow            *window,
++                                     MetaWaylandActivation *activation);
++
++static gboolean
++stop_deferring_attention (MetaWaylandActivation *activation,
++                          MetaWindow            *window)
++{
++  if (!g_hash_table_remove (activation->deferred_attention_windows, window))
++    return FALSE;
++
++  g_signal_handlers_disconnect_by_func (window, on_deferred_window_gone,
++                                        activation);
++  return TRUE;
++}
++
++/* The window received the focus or is unmanaged */
++static void
++on_deferred_window_gone (MetaWindow            *window,
++                         MetaWaylandActivation *activation)
++{
++  stop_deferring_attention (activation, window);
++}
++
++static void
++update_deferred_attention (MetaWaylandActivation *activation)
++{
++  g_autoptr (GPtrArray) windows = NULL;
++  GHashTableIter iter;
++  MetaWindow *window;
++  size_t i;
++
++  windows = g_ptr_array_new_with_free_func (g_object_unref);
++  g_hash_table_iter_init (&iter, activation->deferred_attention_windows);
++  while (g_hash_table_iter_next (&iter, (gpointer *) &window, NULL))
++    {
++      if (!can_be_activated (activation, window))
++        g_ptr_array_add (windows, g_object_ref (window));
++    }
++
++  for (i = 0; i < windows->len; i++)
++    {
++      window = g_ptr_array_index (windows, i);
++      if (stop_deferring_attention (activation, window))
++        meta_window_set_demands_attention (window);
++    }
++}
++
++/*
++ * meta_wayland_activation_defer_attention:
++ * @compositor: a #MetaWaylandCompositor
++ * @window: a window which was shown without the focus
++ *
++ * Marks @window as demanding attention later if its client can still activate
++ * it: once it cannot anymore, unless the window received the focus by then.
++ *
++ * Returns: %FALSE if the client cannot activate @window, and nothing was done
++ */
++gboolean
++meta_wayland_activation_defer_attention (MetaWaylandCompositor *compositor,
++                                         MetaWindow            *window)
++{
++  MetaWaylandActivation *activation = compositor->activation;
++
++  if (!can_be_activated (activation, window))
++    return FALSE;
++
++  if (g_hash_table_add (activation->deferred_attention_windows, window))
++    {
++      g_signal_connect (window, "focus",
++                        G_CALLBACK (on_deferred_window_gone), activation);
++      g_signal_connect (window, "unmanaging",
++                        G_CALLBACK (on_deferred_window_gone), activation);
++    }
++
++  return TRUE;
++}
++
+ static void
+ unbind_resource (struct wl_resource *resource)
+ {
+@@ -120,6 +228,7 @@
+   meta_startup_notification_remove_sequence (display->startup_notification,
+                                              sequence);
+   g_hash_table_remove (activation->tokens, token->token);
++  update_deferred_attention (activation);
+ }
+ 
+ static void
+@@ -129,6 +238,7 @@
+   MetaWaylandActivation *activation = token->activation;
+ 
+   g_hash_table_remove (activation->tokens, token->token);
++  update_deferred_attention (activation);
+ }
+ 
+ static char *
+@@ -226,6 +336,7 @@
+   if (token->surface)
+     wl_list_remove (&token->surface_listener.link);
+ 
++  g_clear_weak_pointer (&token->client);
+   g_free (token->app_id);
+   g_free (token->token);
+   g_free (token);
+@@ -253,6 +364,7 @@
+ 
+   token = g_new0 (MetaXdgActivationToken, 1);
+   token->activation = activation;
++  g_set_weak_pointer (&token->client, meta_get_wayland_client (client));
+ 
+   token_resource =
+     wl_resource_create (client, &xdg_activation_token_v1_interface,
+@@ -352,6 +464,9 @@
+   if (!sequence)
+     return TRUE;
+ 
++  /* Activating a window which was not shown yet shows it first */
++  activation->activating_window = window;
++
+   if ((token && token_can_activate (token)) ||
+       (!token && startup_sequence_is_recent (display, sequence)))
+     {
+@@ -374,6 +489,9 @@
+ 
+   meta_startup_sequence_complete (sequence);
+ 
++  activation->activating_window = NULL;
++  update_deferred_attention (activation);
++
+   return TRUE;
+ }
+ 
+@@ -495,6 +613,7 @@
+ {
+   g_hash_table_destroy (compositor->activation->tokens);
+   g_hash_table_destroy (compositor->activation->pending_activations);
++  g_hash_table_destroy (compositor->activation->deferred_attention_windows);
+   g_clear_pointer (&compositor->activation, g_free);
+ }
+ 
+@@ -516,6 +635,8 @@
+   activation->pending_activations =
+     g_hash_table_new_full (NULL, NULL, NULL, (GDestroyNotify) g_ptr_array_unref);
+ 
++  activation->deferred_attention_windows = g_hash_table_new (NULL, NULL);
++
+   wl_global_create (compositor->wayland_display,
+                     &xdg_activation_v1_interface,
+                     META_XDG_ACTIVATION_V1_VERSION,
+--- a/src/wayland/meta-wayland-activation.h
++++ b/src/wayland/meta-wayland-activation.h
+@@ -24,8 +24,12 @@
+ #include <glib.h>
+ #include <wayland-server.h>
+ 
++#include "meta/types.h"
+ #include "wayland/meta-wayland-types.h"
+ 
+ void meta_wayland_activation_finalize (MetaWaylandCompositor *compositor);
+ 
+ void meta_wayland_activation_init (MetaWaylandCompositor *compositor);
++
++gboolean meta_wayland_activation_defer_attention (MetaWaylandCompositor *compositor,
++                                                  MetaWindow            *window);

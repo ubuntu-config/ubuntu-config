@@ -574,27 +574,33 @@ attention-focused-window.patch
     Keeps mutter from marking the window which has the focus as demanding attention. mutter marks a
     window which a program activates with a token which is not valid, and removes the mark only when the
     window receives the focus, so the focused window kept it. Firefox activates the window it opens for
-    a launch with the token of the launch, and then once more with one it requested itself, which is
-    not valid.
+    a launch with the token of the launch, and then twice more with tokens it requested itself, one of
+    them through GTK without the serial of an event, which is not valid.
+    patches/firefox/session-restore-activates-one-window.patch removes these requests.
 
     The test /wayland/toplevel/attention/focused is added to src/tests/wayland-unit-tests.c, which runs
     during the build.
 
-attention-after-delay.patch
-    Keeps mutter from marking a window as demanding attention which receives the focus right after it
-    opens. mutter marked a new window when it showed it, and with focus-new-windows set to strict, the
-    window of a shortcut like Ctrl+N receives the focus only once mutter handles its activation, which a
-    program can request only for a window it has. In between, GNOME Shell showed a notification that the
-    window is ready, which could be visible for a moment, and Ubuntu Dock counted the window as urgent.
+attention-after-activation.patch
+    Keeps mutter from marking a window as demanding attention which its program still activates. mutter
+    marked a new window when it showed it, and with focus-new-windows set to strict, the window of a
+    shortcut like Ctrl+N receives the focus only once mutter handles its activation. mutter does so after
+    it showed the window, also for a request which came before. In between, GNOME Shell showed a
+    notification that the window is ready, which could be visible for a moment, and Ubuntu Dock counted
+    the window as urgent.
 
-    With the patch, mutter waits for half a second after it showed the window, and marks it only if it has
-    not received the focus by then. The notification for a window which opens without the focus comes
-    that much later.
+    With the patch, mutter does not mark a window while it handles its activation, nor while the program
+    has an activation token which it requested and did not use yet: Firefox often requests the activation
+    a few milliseconds after its window is shown. When the token was used or expired, after 15 seconds,
+    and the window has no focus, mutter marks it. The window of a program without such a token is marked
+    right away. A program which requests a token and does not use it can so delay the notification for
+    another of its windows by up to 15 seconds. X11 programs have no tokens, so nothing changes for them.
 
-    The test /wayland/toplevel/attention/activated is added to src/tests/wayland-unit-tests.c, which runs
-    during the build, and the session test shortcut-release-focus checks that no window which it opens
-    demands attention. The patch changes the same lines as attention-restored-windows.patch, so it
-    follows it.
+    The tests /wayland/toplevel/attention/activated and /wayland/toplevel/attention/token-used-elsewhere
+    are added to src/tests/wayland-unit-tests.c, which runs during the build, and the session test
+    shortcut-release-focus checks that no window which it opens demands attention. The patch changes the
+    same lines as attention-restored-windows.patch, so it follows it. After a version bump, check that
+    maybe_activate() in src/wayland/meta-wayland-activation.c still handles every activation of a window.
 
 workspace-agnostic-urgent-windows.patch
     Adds the setting workspace-agnostic-urgent-windows to org.gnome.mutter, which is on by default. When

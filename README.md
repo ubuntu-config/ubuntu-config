@@ -1016,7 +1016,8 @@ restored windows nor windows which opened earlier on another workspace, and neve
 (`patches/mutter/`).
 
 A window opened with a shortcut like Ctrl+N receives the focus a moment after it opens, and mutter marked it in between,
-so the notification could show for it too. Mutter is patched to wait for half a second first.
+so the notification could show for it too. Mutter is patched to mark a window only once its application cannot give it
+the focus anymore.
 
 #### Links and files opened from the terminal receive the focus
 

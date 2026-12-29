@@ -511,18 +511,16 @@ def main():
         new_page = link if with_url else "chrome://browser/content/blanktab.html"
         report("run 2: pages of the windows %s", window_pages(m), sorted([[new_page]] + [[page] for page in pages]))
         report("run 2: activation token passed with windows %s", activated_toplevels(run2_log, ACTIVATION_TOKEN), ["add"])
+        # Firefox requests the activation of a window when it shows it and when it focuses it, but here only once.
+        report("run 2: tokens of all activation requests %s", activation_tokens(run2_log, 0, ACTIVATION_TOKEN), ["token"])
         # Mutter gives the keyboard focus to each window it shows without an activation token, so a restored window
         # shown after the new one would take the focus from it. A restored window with a saved ID is shown as soon as
         # Firefox gives it that ID, and the new window only once the session restore finished, after them.
         focus = keyboard_focus(run2_log, ACTIVATION_TOKEN)
         if scenario == "startup-no-ids":
             # The focus is printed but not checked. Windows saved without IDs wait for the session restore to finish
-            # too, and are shown right after the new window, so mutter gives the focus to the restored window it shows
-            # last. Firefox also activates each of them, as it activates every window it adds to the session under a
-            # new ID, so that the window opens on the current workspace. Only a session saved without session
-            # management has windows without IDs, so this happens once for a profile, at its first start with session
-            # management. That does not justify a patch which waits for the restored windows before showing the new
-            # one, as the patches of Ptyxis and Text Editor do.
+            # too, and are shown together with the new window. Mutter does not know the token of this test, so it gives
+            # the focus to the one which draws its content last.
             print("run 2: keyboard focus on the window with the token or another one: %s (not checked)" % focus,
                   flush=True)
             print("run 2: pages of the focused window %s (not checked)" % focused_window_pages(m), flush=True)

@@ -6168,7 +6168,7 @@ def shortcut_release_focus(session, checks, out_dir):
     patches/mutter/key-serials-until-next-press.patch. When the programs open the window, they show mutter the serial of a key
     event, GTK the one of the last event, also of a release, and Firefox and Chromium the one of the last press. mutter
     otherwise forgets it when another key of the shortcut is released. None of these windows demands attention before it
-    receives the focus, with patches/mutter/attention-after-delay.patch."""
+    receives the focus, with patches/mutter/attention-after-activation.patch."""
     session.gsettings("org.gnome.desktop.wm.preferences", "focus-new-windows", "'strict'")
     session.login()
     session.call("activateWorkspace", 1)

@@ -1,8 +1,8 @@
 Description: Do not mark the focused window as demanding attention.
  When a client activates a window with a token which is not valid, mutter marks the window as demanding attention if
  another window seems to cover it. Only receiving the focus removes the mark, so a window which had the focus already
- kept it. Firefox activates the window it opens for a launch with the token of the launch, and then once more with a
- token it requested itself, which is not valid.
+ kept it. Firefox activates the window it opens for a launch with the token of the launch, and then twice more with
+ tokens it requested itself, one of them through GTK without the serial of an event, which is not valid.
  .
  The test /wayland/toplevel/attention/focused checks that a covered window with the focus is not marked, and that it is
  without the focus. It fails without the change.

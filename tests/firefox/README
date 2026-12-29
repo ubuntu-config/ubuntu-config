@@ -57,15 +57,17 @@ Session restore: run-session.sh and driver.py
     when the session restore finishes, as mutter ignores such a token once the startup sequence of the launch timed out,
     15 seconds after the launch. startup-restore and startup-url also check that the new window has the keyboard focus
     in mutter, for which the test adds a keyboard through mutter's remote desktop API before the second run, and that
-    Firefox reports it as its active window. startup-no-ids prints both without checking them: its restored windows have
-    no IDs, so they wait for the end of the session restore like the new window and are shown right after it, and mutter
-    gives the focus to the last one it shows. This happens only at the first start of a profile saved without session
-    management. In menu-restore the token is passed with the window Firefox starts with. Each run exits with status 0,
-    except the first run of startup-restore-crash and startup-url-crash, which has to have left only the recovery file
-    of the session store, sessionstore-backups/recovery.jsonlz4, when it is killed. The script then prints "RESULT: OK"
-    and exits with 0. A value which differs is marked with FAIL, and the script exits with 1. With the GTK of Ubuntu
-    26.04, which lacks the patch of patches/gtk+3.0/, Firefox restores its windows without session management, so the
-    checks of windows restored by the compositor and of the window given the ID above fail, and without
+    Firefox reports it as its active window. startup-no-ids prints both without checking them: its restored windows
+    have no IDs, so they wait for the end of the session restore like the new window and are shown together with it,
+    and mutter, which does not know the token of the test, gives the focus to the one which draws its content last.
+    This happens only at the first start of a profile saved without session management. These scenarios also check
+    that Firefox requests only one activation, with session-restore-activates-one-window.patch. In menu-restore the
+    token is passed with the window Firefox starts with. Each run exits with status 0, except the first run of
+    startup-restore-crash and startup-url-crash, which has to have left only the recovery file of the session store,
+    sessionstore-backups/recovery.jsonlz4, when it is killed. The script then prints "RESULT: OK" and exits with 0. A
+    value which differs is marked with FAIL, and the script exits with 1. With the GTK of Ubuntu 26.04, which lacks
+    the patch of patches/gtk+3.0/, Firefox restores its windows without session management, so the checks of windows
+    restored by the compositor and of the window given the ID above fail, and without
     session-restore-launch-window.patch also those of the new window and the token. The session requests are in the
     WAYLAND_DEBUG output of each run in the output directory:
 

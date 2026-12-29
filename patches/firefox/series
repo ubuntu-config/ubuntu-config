@@ -1,4 +1,5 @@
 session-restore-launch-window.patch
+session-restore-activates-one-window.patch
 sigterm-handler-after-app-shell.patch
 tab-crash-without-frame-loader.patch
 skip-session-init-after-quit.patch
