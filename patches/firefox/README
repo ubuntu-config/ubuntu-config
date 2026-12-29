@@ -74,7 +74,8 @@ session-restore-activates-one-window.patch
     With the patch, only the window which Firefox wants to focus requests its activation, with the token of the launch,
     or the first one when none of them is to be focused. All scenarios of tests/firefox/run-session.sh which open a
     window for the launch check that there is one request, and startup-no-ids fails without the patch. The code is the
-    same in Firefox main (checked on 2026-12-29), so the patch is meant for upstream.
+    same in Firefox main (checked on 2026-12-29). Proposed for Mozilla bug 2111687 in D356078 on
+    phabricator.services.mozilla.com. Drop the patch once the PPA's Firefox has the change.
 
 sigterm-handler-after-app-shell.patch
 tab-crash-without-frame-loader.patch

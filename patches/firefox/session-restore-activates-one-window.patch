@@ -13,8 +13,8 @@ Description: Request one activation for the windows shown when session restore f
  Only one of the windows requests its activation now: the one with the postponed focus request, or the first one when
  none of them has it. The focus request is not replayed when such a request was made.
 Author: Mitar
-Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2064100
-Forwarded: no
+Bug: https://bugzilla.mozilla.org/show_bug.cgi?id=2111687
+Forwarded: https://phabricator.services.mozilla.com/D356078
 Last-Update: 2026-12-29
 ---
 --- a/widget/gtk/nsWindow.cpp
