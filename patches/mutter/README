@@ -229,7 +229,10 @@ restore-maximized-client-monitor.patch
     stored state. The test restore-maximized-other-workspace-client-maximized of
     src/tests/wayland-unit-tests.c, whose client requests being maximized before restoring, as GTK
     does, fails without it, and the session test restore-monitors in tests/session/ checks it with
-    Ptyxis on two monitors. Not checked against upstream's main, not proposed upstream yet.
+    Ptyxis on two monitors. mutter 51.0 fixes it with
+    https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/5033, which applies what a client requests only
+    once its window is set up. It is a large change which does not apply to 50.1. Drop the patch once
+    Ubuntu ships mutter 51.
 
 restore-minimized-state.patch
     mutter saves whether a window is minimized, but ignored it when it read the session file again, as it
@@ -634,7 +637,11 @@ workspace-agnostic-urgent-windows.patch
 Each of the tests of these five patches fails without its patch. The session test restored-attention
 checks the first three with Ptyxis and Firefox. Ubuntu Dock goes through the windows which demand attention
 first, so without the patches, each click on the icon of Firefox or Ptyxis focused another of its windows
-until none was marked anymore. The patches are not reported upstream.
+until none was marked anymore. They are reported as
+https://gitlab.gnome.org/GNOME/mutter/-/issues/5357 (attention-other-workspace.patch),
+https://gitlab.gnome.org/GNOME/mutter/-/issues/5358 (attention-after-activation.patch),
+https://gitlab.gnome.org/GNOME/mutter/-/issues/5359 (attention-restored-windows.patch) and
+https://gitlab.gnome.org/GNOME/mutter/-/issues/5360 (attention-focused-window.patch).
 
 global-menu-symbols.patch (debian-series)
     Lists the functions keep-keyboard-focus.patch, kde-appmenu.patch, shell-shows-menubar.patch,

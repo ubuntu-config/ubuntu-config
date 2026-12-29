@@ -14,6 +14,7 @@ Description: Mark a window as demanding attention only once its client cannot ac
  shown never demands attention, and /wayland/toplevel/attention/token-used-elsewhere that a window demands attention
  once the client used the token for another window. Both fail without the change.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5358
 Forwarded: no
 Last-Update: 2026-12-29
 ---

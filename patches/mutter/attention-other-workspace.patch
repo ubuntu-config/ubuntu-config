@@ -11,6 +11,7 @@ Description: Do not mark a window as demanding attention when its workspace is a
  The test /wayland/toplevel/attention/other-workspace opens two windows on another workspace, activates it, and checks
  that neither demands attention and that the last one has the focus. It fails without the change.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5357
 Forwarded: no
 Last-Update: 2026-12-28
 ---

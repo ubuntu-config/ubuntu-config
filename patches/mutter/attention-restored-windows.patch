@@ -7,6 +7,7 @@ Description: Do not mark a window restored from a session as demanding attention
  The test /wayland/toplevel/attention/restored checks that a new window under the focused one demands attention, and
  that a restored one there does not. It fails without the change.
 Author: Mitar
+Bug: https://gitlab.gnome.org/GNOME/mutter/-/issues/5359
 Forwarded: no
 Last-Update: 2026-12-28
 ---
