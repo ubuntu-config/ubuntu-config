@@ -18,7 +18,7 @@ Description: Let a hidden window with a known monitor and size update its actor 
  buffer, which fails without the change, as the actor is 0x0. They then activate the second workspace and check that
  the window is shown with the same geometry and its actor following it.
 Author: Mitar
-Last-Update: 2026-11-16
+Last-Update: 2026-12-29
 diff --git a/src/core/window.c b/src/core/window.c
 index 312a2de..de4c8f9 100644
 --- a/src/core/window.c
@@ -40,7 +40,7 @@ diff --git a/src/tests/wayland-unit-tests.c b/src/tests/wayland-unit-tests.c
 index a87c576..74ffd58 100644
 --- a/src/tests/wayland-unit-tests.c
 +++ b/src/tests/wayland-unit-tests.c
-@@ -1435,6 +1435,267 @@ toplevel_sessions_restore_changed (void)
+@@ -1435,6 +1435,276 @@ toplevel_sessions_restore_changed (void)
    meta_wayland_test_client_finish (wayland_test_client2);
  }
  
@@ -63,6 +63,15 @@ index a87c576..74ffd58 100644
 +  g_assert_cmpfloat (actor_y, ==, buffer_rect.y);
 +  g_assert_cmpfloat (actor_width, ==, buffer_rect.width);
 +  g_assert_cmpfloat (actor_height, ==, buffer_rect.height);
++}
++
++/* Waits until mutter placed a window which it does not show. The stage may have
++ * nothing to paint for such a window, so waiting for a paint could last forever. */
++static void
++wait_for_hidden_window_placed (MetaWindow *window)
++{
++  while (!window->mapped)
++    g_main_context_iteration (NULL, TRUE);
 +}
 +
 +/* Activates the workspace of a restored window not shown yet, checks that the
@@ -150,10 +159,10 @@ index a87c576..74ffd58 100644
 +                                            NULL);
 +
 +  wait_for_sync_point (0);
-+  wait_for_paint (stage);
 +
 +  window = find_client_window ("toplevel1");
 +  g_assert_nonnull (window);
++  wait_for_hidden_window_placed (window);
 +
 +  g_assert_cmpint (meta_workspace_index (meta_window_get_workspace (window)),
 +                   ==, 1);
@@ -264,10 +273,10 @@ index a87c576..74ffd58 100644
 +                                            NULL);
 +
 +  wait_for_sync_point (0);
-+  wait_for_paint (stage);
 +
 +  window = find_client_window ("toplevel1");
 +  g_assert_nonnull (window);
++  wait_for_hidden_window_placed (window);
 +
 +  g_assert_cmpint (meta_workspace_index (meta_window_get_workspace (window)),
 +                   ==, 1);
@@ -308,7 +317,7 @@ index a87c576..74ffd58 100644
  static void
  toplevel_sessions_restore_fullscreen (void)
  {
-@@ -2512,11 +2773,15 @@ init_tests (void)
+@@ -2512,11 +2782,15 @@ init_tests (void)
                     toplevel_sessions_restore_session_destroyed);
    g_test_add_func ("/wayland/toplevel/sessions/restore-changed",
                     toplevel_sessions_restore_changed);
@@ -324,7 +333,7 @@ index a87c576..74ffd58 100644
    (void)(toplevel_bounds_struts);
    (void)(toplevel_bounds_monitors);
  #else
-@@ -2528,6 +2793,10 @@ init_tests (void)
+@@ -2528,6 +2802,10 @@ init_tests (void)
                     toplevel_sessions_restore_fullscreen);
    g_test_add_func ("/wayland/toplevel/sessions/restore-fullscreen-monitor-removed",
                     toplevel_sessions_restore_fullscreen_monitor_removed);
